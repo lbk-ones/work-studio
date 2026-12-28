@@ -227,7 +227,8 @@ watch(() => result.value?.id, () => {
 .timing { flex-shrink: 0; color: var(--muted); font-size: 11px; padding-right: 5px; }
 .timing span { padding-right: 8px; margin-right: 4px; border-right: 1px solid #d8dbe8; }
 .grid-host { flex: 1; min-width: 0; min-height: 0; display: grid; grid-template-rows: minmax(0, 1fr); grid-template-columns: minmax(0, 1fr); overflow: hidden; }
-.compact .result-head { height: 28px; }
+.contracted .result-head, .compact .result-head { height: 28px; }
+.contracted .result-head { border-bottom: 0; }
 .compact .grid-host { overflow-y: auto; }
 .result-warning { white-space: pre-wrap; overflow: auto; max-height: 30%; padding: 5px 11px; color: #9c6715; background: #fff7e5; font-size: 11px; }
 .result-info { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 9px; padding: 10px 18px; text-align: center; color: #8a93ae; overflow: auto; }

@@ -153,6 +153,23 @@ test('folder and namespace context menus offer a new query without changing the 
   assert.equal(session.connection.schema, 'public')
 })
 
+test('schema and column menus carry PostgreSQL references with each identifier escaped separately', async t => {
+  const references = []
+  const item = { ...table, schema: 'My Schema', name: 'Order.Log' }
+  const session = { profile: { engine: 'postgresql' }, connection: { ...connection('a', ['TABLE']), schema: item.schema } }
+  const { button, find } = await mount(t, async () => ({ objects: [item] }), {
+    session, onConnectionMenu: (_, reference) => references.push(reference),
+    descriptionFor: () => ({ columns: [{ name: 'line"item', type: 'TEXT' }], indexes: [], foreignKeys: [] }),
+    onInsert: () => assert.fail('opening a menu must not insert text'),
+  })
+  const event = { preventDefault() {} }
+  button('模式 My Schema').props.onContextmenu(event)
+  await click(button('展开Order.Log 的成员'))
+  await click(find('member-group'))
+  find('member-item').props.onContextmenu(event)
+  assert.deepEqual(references, ['"My Schema"', '"My Schema"."Order.Log"."line""item"'])
+})
+
 test('Doris inspections are read-only server shortcuts even without ROLE privileges', async t => {
   const opened = []
   const session = { profile: { engine: 'doris' }, connection: {
@@ -505,13 +522,16 @@ test('Redis prefixes merge SCAN pages, navigate visible rows and isolate the sam
       kinds: ['KEY'], namespaces: [{ kind: 'DATABASE', field: 'catalog', selectable: true }],
     } },
   })
-  const calls = [], commands = [], inserts = []
+  const calls = [], commands = [], inserts = [], references = []
   let hints
   const { all, role, folders, button, focused, content } = await mount(t, async req => {
     calls.push([req.catalog, req.offset])
     const names = req.offset ? ['user:1', 'user:2'] : ['user', 'user:1', 'user::name']
     return { objects: names.map(name => ({ type: 'KEY', name, comment: 'string', catalog: req.catalog, schema: '' })), more: !req.offset }
-  }, { session, onCommand: text => commands.push(text), onUpdate: values => { hints = values }, onInsert: name => inserts.push(name) })
+  }, {
+    session, onCommand: text => commands.push(text), onUpdate: values => { hints = values }, onInsert: name => inserts.push(name),
+    onConnectionMenu: (_, reference) => references.push(reference),
+  })
   const picker = all().find(el => el.type === 'scope-picker')
   picker.props['onUpdate:modelValue'](['0', '3'])
   await settle()
@@ -539,6 +559,8 @@ test('Redis prefixes merge SCAN pages, navigate visible rows and isolate the sam
   assert.equal(focused(), item)
   assert.equal(item.props['aria-level'], 3)
   assert.match(content(item), /^name/)
+  item.props.onContextmenu({ preventDefault() {} })
+  assert.deepEqual(references, ['user::name'])
   await key(item, 'Enter')
   await click(button('插入对象名'))
   assert.deepEqual(inserts, ['user::name'])

@@ -3,6 +3,7 @@ import { computed, reactive, ref, shallowRef, watch } from 'vue'
 import { ChevronRight, CornerDownRight, LoaderCircle, RefreshCw } from 'lucide-vue-next'
 import { errorText } from '../studio'
 import type { DBObject, Response } from './api'
+import { qualified, quote } from './dialect'
 import type { CatalogObject, Namespace } from './metadata'
 import { memberGroups } from './objectFolders'
 
@@ -14,7 +15,16 @@ const props = defineProps<{
   loadDescription: (table: DBObject, force?: boolean) => Promise<Response>
   descriptionFor: (table: DBObject) => Response | undefined
 }>()
-const emit = defineEmits<{ insert: [name: string], locate: [table: DBObject] }>()
+const emit = defineEmits<{
+  insert: [name: string]
+  locate: [table: DBObject]
+  menu: [event: MouseEvent | KeyboardEvent, reference: string]
+}>()
+function memberMenu(event: MouseEvent | KeyboardEvent, name: string, target?: DBObject) {
+  const reference = target ? qualified(props.engine, target)
+    : qualified(props.engine, props.entry.object) + '.' + quote(props.engine, name)
+  emit('menu', event, reference)
+}
 const loading = ref(false)
 const problem = ref('')
 const partial = shallowRef<Response>()
@@ -73,6 +83,8 @@ watch(() => props.busy, busy => {
         <button v-for="row in group.rows.slice(0, visible.get(group.kind))" :key="row.id"
           class="member-item truncate" :disabled="!!row.target && busy"
           :title="[row.name, row.detail, row.target ? '定位目标对象' : '插入名称'].filter(Boolean).join(' · ')"
+          aria-haspopup="menu" @contextmenu.prevent="memberMenu($event, row.name, row.target)"
+          @keydown.shift.f10.prevent="memberMenu($event, row.name, row.target)"
           @click="row.target ? emit('locate', row.target) : emit('insert', row.name)">
           <CornerDownRight v-if="row.target" :size="11" />{{ row.name }} <small>{{ row.detail }}</small>
         </button>

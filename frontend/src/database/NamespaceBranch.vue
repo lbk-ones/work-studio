@@ -19,7 +19,7 @@ const props = defineProps<{
 const emit = defineEmits<{
   toggle: [node: Branch]
   activate: [scope: Scope]
-  menu: [event: MouseEvent | KeyboardEvent]
+  menu: [event: MouseEvent | KeyboardEvent, name?: string]
   databases: [names: string[], parent: Scope]
   choose: [owner: Scope, index: number, name: string]
 }>()
@@ -28,6 +28,7 @@ const icons: Record<string, typeof Database> = { DATABASE: Database, CATALOG: La
 const label = computed(() => labels[props.node.kind] || props.node.kind)
 const name = computed(() => props.node.name || '默认' + label.value)
 const group = computed(() => props.node.kind === 'GROUP')
+const menuName = computed(() => !group.value && props.node.name || undefined)
 const open = computed(() => group.value ? props.groups.has(props.node.id) : !props.collapsed.has(props.node.id))
 const placeholder = computed(() => props.node.picker && !props.node.name)
 const activate = () => { if (props.node.owner && !placeholder.value) emit('activate', props.node.owner) }
@@ -39,7 +40,7 @@ const activate = () => { if (props.node.owner && !placeholder.value) emit('activ
       @click.capture="activate" @focusin="activate">
       <span v-if="placeholder" class="placeholder truncate">未选择</span>
       <button v-else class="namespace-node" :aria-label="group ? name : label + ' ' + name" :aria-expanded="open" :title="name"
-        @contextmenu.prevent="emit('menu', $event)" @keydown.shift.f10.prevent="emit('menu', $event)"
+        @contextmenu.prevent="emit('menu', $event, menuName)" @keydown.shift.f10.prevent="emit('menu', $event, menuName)"
         @click="emit('toggle', node)" @keydown.left.prevent="open && emit('toggle', node)"
         @keydown.right.prevent="!open && emit('toggle', node)">
         <ChevronRight class="caret" :size="13" />
@@ -61,7 +62,7 @@ const activate = () => { if (props.node.owner && !placeholder.value) emit('activ
       <slot :node="node" />
       <p v-if="group && !node.serverTools && !node.folders.length && !node.children.length" class="empty">当前驱动未提供此类对象</p>
       <NamespaceBranch v-for="child in node.children" :key="child.id" v-bind="props" :node="child"
-        @toggle="emit('toggle', $event)" @activate="emit('activate', $event)" @menu="emit('menu', $event)"
+        @toggle="emit('toggle', $event)" @activate="emit('activate', $event)" @menu="(event, name) => emit('menu', event, name)"
         @databases="(names, parent) => emit('databases', names, parent)"
         @choose="(owner, index, value) => emit('choose', owner, index, value)">
         <template #default="slotProps"><slot v-bind="slotProps" /></template>

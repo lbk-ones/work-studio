@@ -10,7 +10,7 @@ import type { DBObject, Request, Response } from './api'
 import { previewCommand } from './nativeCommands'
 import type { NativeCreate, NativeCreateTarget } from './nativeCreate'
 import { nativeEngine } from './engineTemplate'
-import { baseTable, objectKey, qualified, scopeNames, sqlEngine, tableSQL, viewKind } from './dialect'
+import { baseTable, objectKey, qualified, quote, scopeNames, sqlEngine, tableSQL, viewKind } from './dialect'
 import type { Detail, Session } from './workspace'
 import { browserScope, lookupScope, relationFolder } from './objectFolders'
 import { capabilities, catalogObject, changeLevel, contextFor, scopedObject, scopeKey, type Scope } from './metadata'
@@ -51,7 +51,7 @@ const emit = defineEmits<{
   refreshFolder: [kind: string, scope: Scope]
   mock: [table: DBObject]
   tableMenu: [event: MouseEvent | KeyboardEvent, table: DBObject]
-  connectionMenu: [event: MouseEvent | KeyboardEvent]
+  connectionMenu: [event: MouseEvent | KeyboardEvent, reference?: string]
   error: [message: string]
 }>()
 const engine = sqlEngine(props.session.profile, props.session.connection.compatibility)
@@ -538,7 +538,10 @@ function tableMenu(event: MouseEvent | KeyboardEvent, folder: FolderState, table
   hover.value = undefined
   select(table)
   if (folder.relation) emit('tableMenu', event, table)
-  else emit('connectionMenu', event)
+  else emit('connectionMenu', event, sqlName.value)
+}
+function namespaceMenu(event: MouseEvent | KeyboardEvent, name?: string) {
+  emit('connectionMenu', event, name && !native ? quote(engine, name) : name)
 }
 async function copyName() {
   try {
@@ -670,7 +673,7 @@ onBeforeUnmount(() => {
         </div>
         <NamespaceBranch :node="tree.root" :current="scopes.length > 1 ? scope : undefined" :collapsed="collapsed" :groups="openGroups"
           :request="request" :revision="revision" :disabled="busy || disabled" @toggle="toggleLevel" @activate="scope = $event"
-          @databases="chooseScopes" @choose="chooseLevel" @menu="emit('connectionMenu', $event)">
+          @databases="chooseScopes" @choose="chooseLevel" @menu="namespaceMenu">
           <template #default="{ node }">
             <div v-if="node.serverTools" class="server-tools">
               <strong><Activity :size="14" />监控管理</strong>
@@ -767,7 +770,7 @@ onBeforeUnmount(() => {
                     </div>
                     <ObjectMembers v-if="folder.relation && expanded.has(id)" :entry="folder.entries[i]" :levels="levels"
                       :engine="engine" :busy="busy || disabled" :load-description="loadDescription" :description-for="descriptionFor"
-                      @insert="emit('insert', $event)" @locate="locate" />
+                      @insert="emit('insert', $event)" @locate="locate" @menu="(event, reference) => emit('connectionMenu', event, reference)" />
                   </template>
                 </div>
                 <p v-if="!folder.entries.length && !folder.problem" class="browser-empty">{{ !folder.loaded ? (folder.loading ? '正在加载…' : '等待读取…') : '暂无匹配对象' }}</p>

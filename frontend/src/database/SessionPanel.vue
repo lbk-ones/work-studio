@@ -8,7 +8,7 @@ import {
   Unplug, View, X, Zap,
 } from 'lucide-vue-next'
 import Modal from '../components/Modal.vue'
-import { api, errorText, useStudio } from '../studio'
+import { api, copyText, errorText, useStudio } from '../studio'
 import { db, localDatabaseID, type Column, type DBObject, type Script } from './api'
 import { analytical, baseTable, objectKey, qualified, quote, scopeNames, viewKind } from './dialect'
 import { parseOrder } from './gridSql'
@@ -134,7 +134,7 @@ async function loadScript(id: string) {
 }
 const tableTool = shallowRef<{ kind: TableAction, table: DBObject, selected: string[] }>()
 const properties = ref(false)
-const contextMenu = shallowRef<{ item: Tab | DBObject | null, x: number, y: number }>()
+const contextMenu = shallowRef<{ item: Tab | DBObject | null, reference?: string, x: number, y: number }>()
 const tabTarget = computed(() => contextMenu.value?.item && 'kind' in contextMenu.value.item ? contextMenu.value.item : undefined)
 const tableTarget = computed(() => contextMenu.value?.item && 'type' in contextMenu.value.item ? contextMenu.value.item : undefined)
 const viewTarget = computed(() => {
@@ -166,7 +166,7 @@ const contextLabel = computed(() => [profile.value.name, scope.value].filter(Boo
 const differentScope = computed(() => first.value && !!tab.value?.origin && tab.value.origin !== scope.value)
 const mainRows = computed(() => {
   if (!first.value || fullscreen.value) return 'minmax(0,1fr)'
-  if (collapse.value) return 'minmax(0,1fr) 34px'
+  if (collapse.value) return 'minmax(0,1fr) max-content'
   // Compact results need 28px for the header, 76px for the grid and 30px for paging.
   return `clamp(88px, calc((100% - 4px) * ${split.value / 100}), calc(100% - 138px)) 4px minmax(0,1fr)`
 })
@@ -329,11 +329,19 @@ watch(() => props.session.connection, () => {
   contextMenu.value = undefined
   tableTool.value = undefined
 })
-function showMenu(event: MouseEvent | KeyboardEvent, item: Tab | DBObject | null) {
+async function copyReference(reference: string) {
+  contextMenu.value = undefined
+  try {
+    await copyText(reference)
+    studio.tell('已复制引用名称')
+  } catch (error) { issue.value = '复制引用名称失败 · ' + errorText(error) }
+}
+function showMenu(event: MouseEvent | KeyboardEvent, item: Tab | DBObject | null, reference?: string) {
   event.preventDefault()
   const rect = (event.currentTarget as HTMLElement).getBoundingClientRect()
   const pointer = event instanceof MouseEvent && (event.clientX || event.clientY)
-  contextMenu.value = { item, x: pointer ? event.clientX : rect.left, y: pointer ? event.clientY : rect.bottom }
+  if (item && 'type' in item) reference = qualified(engine.value, item)
+  contextMenu.value = { item, reference, x: pointer ? event.clientX : rect.left, y: pointer ? event.clientY : rect.bottom }
   void nextTick(() => {
     if (!menu.value || !contextMenu.value) return
     const { width, height } = menu.value.getBoundingClientRect()
@@ -646,7 +654,7 @@ watch(databaseActive, active => {
         :can-locate="!!tab?.table || !!result?.references?.length" @locate="locateResult()" @preview="openPreview"
         @refresh="resetMetadata" @update="items => objects = items" @open="openObject" @query="createQuery" @command="previewNative" @insert="insert" @error="issue = $event"
         @monitor="monitoring = true" @inspect-server="inspectServer"
-        @table-menu="showMenu" @connection-menu="showMenu($event, null)" @mock="startMock" @refresh-folder="invalidateFolder" />
+        @table-menu="showMenu" @connection-menu="(event, reference) => showMenu(event, null, reference)" @mock="startMock" @refresh-folder="invalidateFolder" />
       <ResizeHandle v-if="searchSide" v-model="sidebar" :min="210" :max="490" :reset="245" />
       <section class="workbench">
         <header class="tabs-head">
@@ -834,13 +842,13 @@ watch(databaseActive, active => {
         <button v-if="!tabTarget" role="menuitem" :disabled="navigationBlocked" @click="contextMenu = undefined; createQuery()">
           <Plus :size="14" />新建查询
         </button>
+        <strong v-if="tableTarget" class="truncate" :title="contextMenu.reference">{{ tableTarget.name }}</strong>
+        <button v-if="contextMenu.reference !== undefined" role="menuitem" :title="contextMenu.reference"
+          @click="copyReference(contextMenu.reference)"><Copy :size="14" />复制引用名称</button>
         <button v-if="!contextMenu.item" role="menuitem" @click="contextMenu = undefined; properties = true">
           <Settings2 :size="14" />查看连接属性
         </button>
-        <template v-if="tableTarget">
-          <strong class="truncate" :title="qualified(engine, tableTarget)">{{ tableTarget.name }}</strong>
-          <button role="menuitem" :disabled="gridBusy" @click="openPreview(tableTarget)"><ListTree :size="14" />结构预览</button>
-        </template>
+        <button v-if="tableTarget" role="menuitem" :disabled="gridBusy" @click="openPreview(tableTarget)"><ListTree :size="14" />结构预览</button>
         <template v-if="tableTarget && baseTable(tableTarget)">
           <button role="menuitem" :disabled="busy" @click="tableAction('view')"><View :size="14" />转为视图</button>
           <button role="menuitem" :disabled="busy || readOnly" @click="tableAction('alter')"><TableProperties :size="14" />结构变更</button>

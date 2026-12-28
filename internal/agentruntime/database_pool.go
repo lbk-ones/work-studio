@@ -375,7 +375,9 @@ func (s *databaseSession) run(ctx context.Context, q p.DBRequest) (p.DBResponse,
 		s.mu.Lock()
 		w.op.ctx = ctx
 		if w.lane == "" && q.Lane == "" {
-			w.sticky = w.sticky || q.Sticky
+			// The selected database belongs to this physical connection, even
+			// when a caller omits the client-side session-state hint.
+			w.sticky = w.sticky || q.Sticky || q.Action == "setScope"
 			if !dbdrivers.NativeEngine(s.endpoint.Engine) {
 				switch q.Action {
 				case "query", "batch", "deleteRows":

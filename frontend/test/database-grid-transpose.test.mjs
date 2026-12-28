@@ -150,6 +150,30 @@ test('transpose preserves logical records, NULLs, empty strings and complete lon
   assert.equal(ui.button('删除行'), undefined)
 })
 
+test('copy as IN keeps the selected rows and pairs fields per record after transposing', async t => {
+  const ui = await pane(t, result([['10', "O'Brien"], ['2', null], ['3', 'outside']]))
+  ui.find('db-grid').getBoundingClientRect = () => ({ left: 0, top: 0, width: 800, height: 420 })
+  const mouse = { clientX: 125, clientY: 65, preventDefault() {} }
+  async function copyIn() {
+    await nextTick()
+    const action = ui.find('grid-menu').children.find(el => el.text === '复制为 IN 子句' ||
+      el.childNodes.some(node => node.text?.trim() === '复制为 IN 子句'))
+    assert.ok(action && !action.props.disabled)
+    await ui.click(action)
+    assert.equal(ui.find('grid-menu'), undefined)
+  }
+  await ui.key('ArrowDown', { shiftKey: true })
+  ui.role('gridcell')[0].props.onContextmenu(mouse)
+  await copyIn()
+  assert.deepEqual(ui.copied, ['IN (10, 2)'])
+  await ui.toggle()
+  await ui.key('ArrowDown', { shiftKey: true })
+  ui.find('copy-trigger').props.onClick(mouse)
+  await copyIn()
+  assert.equal(ui.copied[1], "IN ((10, 'O''Brien'), (2, NULL))")
+  assert.deepEqual(ui.selected(), ['10', '2', "O'Brien", 'NULL'])
+})
+
 test('sort, navigation and result tabs use the original page and keep orientation per result', async t => {
   const original = [['10', 'ten'], ['2', 'two']]
   const entry = result(original)

@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { copyRange, gridLayout, sortedPage } from '../src/database/grid.ts'
-import { appliedOrder, copyInserts, formatOrder, parseOrder, tableOrder, updateOrder } from '../src/database/gridSql.ts'
+import { appliedOrder, copyInClause, copyInserts, formatOrder, parseOrder, tableOrder, updateOrder } from '../src/database/gridSql.ts'
 
 const id = { name: 'id', type: 'BIGINT', jdbcType: -5, primaryKey: true }
 const title = { name: 'title', type: 'VARCHAR', jdbcType: 12 }
@@ -50,6 +50,37 @@ test('multi-column drafts preserve priority, cycle independently and only projec
   }
   const rows = [['1', 'B'], ['2', 'A'], ['3', 'B'], ['1', 'A']]
   assert.deepEqual(sortedPage(rows, columns, two), [['2', 'A'], ['1', 'A'], ['3', 'B'], ['1', 'B']])
+})
+
+test('IN preserves display order and type, including large numbers, NULL and quoted text', () => {
+  assert.equal(copyInClause('doris', [id], [['9023372036854775807'], ['3'], [null], ['3'], ['-1.20e3'], [null]]),
+    'IN (9023372036854775807, 3, NULL, -1.20e3)')
+  assert.equal(copyInClause('doris', [title], [['001'], ["O'Brien"], [''], ['001'], ['c:\\data'], ['NULL'], [null]]),
+    "IN ('001', 'O''Brien', '', 'c:\\\\data', 'NULL', NULL)")
+  assert.equal(copyInClause('mysql', [title], [['x\\y']]), "IN (CONVERT(X'785c79' USING utf8mb4))")
+  assert.equal(copyInClause('postgresql', [binary], [['0x0012']]), "IN (decode('0012', 'hex'))")
+  assert.equal(copyInClause('sqlserver', [{ ...title, generated: true }], [['中文']]), "IN (N'中文')")
+  assert.equal(copyInClause('mysql', [id], [["1); '"]]), "IN ('1); ''')")
+})
+
+test('multi-column IN deduplicates whole tuples and honours engine-specific tuple syntax', () => {
+  const rows = [['3', 'a'], ['2', 'a'], ['3', 'a'], ['3', 'b'], ['3', null]]
+  const tuples = "(3, 'a'), (2, 'a'), (3, 'b'), (3, NULL)"
+  assert.equal(copyInClause('postgresql', [id, title], rows), 'IN (' + tuples + ')')
+  assert.equal(copyInClause('sqlite', [id, title], rows), 'IN (VALUES ' + tuples + ')')
+  assert.equal(copyInClause('sqlite', [title], [['a'], ['a']]), "IN ('a')")
+  assert.throws(() => copyInClause('sqlserver', [id, title], rows), /只选择一列/)
+})
+
+test('IN refuses empty, incomplete, unrepresentable or oversized selections', () => {
+  assert.throws(() => copyInClause('mysql', [title], []), /选择/)
+  assert.throws(() => copyInClause('mysql', [], [[]]), /选择/)
+  assert.throws(() => copyInClause('mysql', [id, title], [['1']]), /缺失/)
+  assert.throws(() => copyInClause('doris', [title], [['x…[已截断]']], true), /截断/)
+  assert.equal(copyInClause('doris', [title], [['ok']], true), "IN ('ok')")
+  assert.throws(() => copyInClause('sqlite', [binary], [['0x123']]), /十六进制/)
+  assert.throws(() => copyInClause('postgresql', [title], [['\0']]), /NUL/)
+  assert.throws(() => copyInClause('sqlite', [title], [['字'.repeat(3 << 20)]]), /8 MB/)
 })
 
 test('INSERT preserves selected order, NULL, escaped text, empty strings and integer precision', () => {

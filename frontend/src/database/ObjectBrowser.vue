@@ -43,6 +43,7 @@ const emit = defineEmits<{
   preview: [table: DBObject]
   open: [table: DBObject, detail: Detail | 'data']
   query: [sql: string]
+  generate: [sql: string]
   monitor: []
   inspectServer: [sql: string, label: string]
   command: [text: string, name: string]
@@ -802,8 +803,8 @@ onBeforeUnmount(() => {
           :disabled="busy" title="插入 Mock 数据" aria-label="为选中表生成模拟数据" @click="emit('mock', selected)"><DatabaseZap :size="14" /></button>
         <button class="db-btn" :title="native ? '复制名称' : '复制限定名称'" :aria-label="native ? '复制名称' : '复制限定名称'" @click="copyName"><Check v-if="copied" :size="13" /><Copy v-else :size="13" /></button>
         <button class="db-btn" title="插入到编辑器" aria-label="插入对象名" @click="emit('insert', selected.name, isRelation ? selected : undefined)"><MousePointer2 :size="13" /></button>
-        <button v-if="isRelation" class="db-btn" title="生成 SELECT" aria-label="生成查询" @click="emit('query', tableSQL(engine, selected))"><FileCode2 :size="13" /></button>
-        <button v-if="isRelation" class="db-btn" title="生成 COUNT" aria-label="统计行数" @click="emit('query', 'SELECT COUNT(*) FROM ' + sqlName)"><SquareSigma :size="13" /></button>
+        <button v-if="isRelation" class="db-btn" title="生成 SELECT" aria-label="生成查询" @click="emit('generate', tableSQL(engine, selected))"><FileCode2 :size="13" /></button>
+        <button v-if="isRelation" class="db-btn" title="生成 COUNT" aria-label="统计行数" @click="emit('generate', 'SELECT COUNT(*) FROM ' + sqlName)"><SquareSigma :size="13" /></button>
       </div>
       <small class="truncate" :title="selected.comment">{{ [viewKind(selected) || selected.type, selected.comment].filter(Boolean).join(' · ') }}</small>
       <div v-if="!isRelation && hasDefinition(selected)" class="object-actions">

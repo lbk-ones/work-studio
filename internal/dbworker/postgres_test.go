@@ -387,6 +387,15 @@ func testPostgresReadOnly(t *testing.T, s *Session, cfg Config) {
 		t.Fatal(err)
 	}
 	defer ro.Close()
+	if got := run(t, ro, p.DBRequest{Action: "setScope", Schema: schema}); got.Schema != schema {
+		t.Fatalf("read-only scope change: %+v", got)
+	}
+	if got, err := ro.Call(t.Context(), p.DBRequest{Action: "setScope", Schema: schema + ",public"}); err == nil || got.SQLState != "3F000" {
+		t.Fatal("search_path list was accepted as one schema")
+	}
+	if got := pgQuery(t, ro, "SELECT count(*) FROM target"); got.Schema != schema || *got.Rows[0][0] != "0" {
+		t.Fatal("invalid scope request changed search_path")
+	}
 	for _, transaction := range []bool{false, true} {
 		if transaction {
 			run(t, ro, p.DBRequest{Action: "begin"})

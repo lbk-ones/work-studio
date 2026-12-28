@@ -10,6 +10,7 @@ import { alt, mod } from './sqlShortcuts'
 import RefreshControl from './RefreshControl.vue'
 import QueryTiming from './QueryTiming.vue'
 import DataGrid from './DataGrid.vue'
+import ExecutionLog from './ExecutionLog.vue'
 
 const props = defineProps<{
   tab: Tab
@@ -113,12 +114,12 @@ watch(() => result.value?.id, () => {
         @click="emit('back')"><ArrowLeft :size="14" />返回编辑器</button>
       <div v-if="result" ref="strip" class="result-strip" role="tablist" aria-label="执行结果">
         <div v-for="(item, i) in tab.results" :key="item.id" role="tab" tabindex="0"
-          :class="{ failed: item.error }" :title="item.sql.slice(0, 600)" :aria-selected="i === tab.selected"
+          :class="{ failed: item.error }" :title="item.messages ? '查看语句执行记录' : item.sql.slice(0, 600)" :aria-selected="i === tab.selected"
           @click="activate(i)" @keydown.enter.self="activate(i)" @contextmenu="tab.table && !blocked && emit('tableMenu', $event)">
           <CircleAlert v-if="item.error" :size="13" />
           <Table2 v-else-if="item.pages[item.page]?.response.columns.length" :size="13" />
           <CheckCircle2 v-else :size="13" />
-          {{ item.title }}
+          {{ item.title }}<span v-if="item.messages">({{ item.messages.entries.length }})</span>
           <button v-if="tab.kind === 'query'" class="db-btn" :disabled="busy && !refreshing" title="关闭此结果并释放游标" aria-label="关闭结果" @click.stop="emit('close', i)"><X :size="12" /></button>
         </div>
       </div>
@@ -139,6 +140,7 @@ watch(() => result.value?.id, () => {
       <div v-if="result" class="timing">
         <span v-if="result.pages[0]?.number > 1" title="较早的结果页已从缓存中清理">缓存自第 {{ result.pages[0].number }} 页</span>
         <span v-if="data?.columns.length">{{ data.columns.length }} 列</span>
+        <span v-if="result.messages && tab.timings?.some(sample => sample.resultId === result.id)">最近请求</span>
         <template v-if="!tab.timings?.length"><Clock3 :size="12" />{{ result.duration.toLocaleString() }} ms</template>
       </div>
       <QueryTiming v-if="result && tab.timings?.length" :key="tab.id" :samples="tab.timings" :result-id="result.id" :duration="result.duration" />
@@ -165,6 +167,8 @@ watch(() => result.value?.id, () => {
     <div v-if="waiting" class="result-info" role="status">
       <LoaderCircle :size="20" class="db-spin" /><span>等待当前操作完成后读取「{{ tab.title }}」</span>
     </div>
+    <ExecutionLog v-else-if="result?.messages" :key="result.id" :messages="result.messages" :duration="result.duration"
+      :in-transaction="tab.mode === 'independent' ? !!tab.transaction : session.transaction" />
     <div v-else-if="result?.error" class="result-error" role="alert">
       <div><CircleAlert :size="16" /><b>语句执行失败</b></div>
       <pre>{{ result.error }}</pre>

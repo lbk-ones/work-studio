@@ -153,6 +153,20 @@ test('folder and namespace context menus offer a new query without changing the 
   assert.equal(session.connection.schema, 'public')
 })
 
+test('SELECT and COUNT shortcuts emit insertions separately from explicit new queries', async t => {
+  const generated = [], created = []
+  const { button, role } = await mount(t, async () => ({ objects: [{ ...table, name: 'Order.Log' }] }), {
+    onGenerate: sql => generated.push(sql), onQuery: sql => created.push(sql),
+  })
+  await click(role('treeitem')[0])
+  await click(button('生成查询'))
+  await click(button('统计行数'))
+  assert.deepEqual(generated, ['SELECT * FROM public."Order.Log"', 'SELECT COUNT(*) FROM public."Order.Log"'])
+  assert.deepEqual(created, [])
+  await click(button('新建查询'))
+  assert.deepEqual(created, [''])
+})
+
 test('schema and column menus carry PostgreSQL references with each identifier escaped separately', async t => {
   const references = []
   const item = { ...table, schema: 'My Schema', name: 'Order.Log' }

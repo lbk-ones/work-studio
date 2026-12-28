@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import { computed, inject, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
 import { ElPopover } from 'element-plus'
-import { BookOpenText, Check, ChevronDown, ChevronLeft, ChevronRight, Database, LoaderCircle, Plus, Search, X } from 'lucide-vue-next'
+import { BookOpenText, Check, ChevronDown, ChevronLeft, ChevronRight, Database, Layers3, LoaderCircle, Plus, Search, X } from 'lucide-vue-next'
 import { errorText } from '../studio'
 import type { Request, Response } from './api'
+import type { Scope } from './metadata'
 
 const props = defineProps<{
   modelValue: string[]
@@ -15,15 +16,27 @@ const props = defineProps<{
   request: (req: Request) => Promise<Response>
   revision: number
   disabled: boolean
+  execution?: { independent: boolean, loading: boolean, parent?: keyof Scope }
 }>()
-const emit = defineEmits<{ 'update:modelValue': [names: string[]] }>()
+const emit = defineEmits<{ 'update:modelValue': [names: string[]], switch: [target: Scope] }>()
 const databaseActive = inject('databaseActive', ref(true))
 const popover = ref<InstanceType<typeof ElPopover>>()
 const input = ref<HTMLInputElement>()
 const trigger = ref<HTMLButtonElement>()
 const names = shallowRef<string[]>([])
 const draft = ref<string[]>([])
-const selected = computed(() => new Set(draft.value))
+const parent = computed(() => props.execution?.parent)
+const currentParent = computed(() => parent.value ? props[parent.value] || '' : '')
+const choosingParent = ref(false)
+const catalogName = ref('')
+const selected = computed(() => new Set(choosingParent.value ? [catalogName.value] :
+  catalogName.value === currentParent.value ? draft.value : []))
+const level = computed(() => choosingParent.value ? 'Catalog' : props.label)
+const scopeName = computed(() => [currentParent.value, props.modelValue[0]].filter(Boolean).join(' / '))
+const connection = computed(() => props.execution?.independent ? '独立连接' : '共享连接')
+const title = computed(() => props.execution
+  ? connection.value + ' · 切换 SQL 执行' + props.label + (scopeName.value ? ' · ' + scopeName.value : '')
+  : '选择' + props.label + '，仅影响对象浏览器')
 const nextOffset = ref(0)
 const previous: number[] = []
 const loading = ref(false)
@@ -38,7 +51,14 @@ let timer: ReturnType<typeof setTimeout>
 function open() {
   visible.value = true
   draft.value = [...props.modelValue]
+  catalogName.value = currentParent.value
+  listLevel(!!parent.value && !catalogName.value)
+}
+function listLevel(catalogs: boolean) {
+  clearTimeout(timer)
+  choosingParent.value = catalogs
   search.value = ''
+  input.value?.focus()
   void load()
 }
 function cancelPending() {
@@ -62,7 +82,10 @@ async function load(start = 0) {
   else if (start < offset.value) previous.pop()
   offset.value = start
   try {
-    const response = await props.request({ action: props.action, catalog: props.catalog, schema: props.schema,
+    const action = choosingParent.value ? (parent.value === 'catalog' ? 'catalogs' : 'schemas') : props.action
+    const catalog = action === 'schemas' && !choosingParent.value ? (catalogName.value || props.catalog) : undefined
+    const schema = action === 'catalogs' && !choosingParent.value ? (catalogName.value || (props.execution ? undefined : props.schema)) : undefined
+    const response = await props.request({ action, catalog, schema,
       search: search.value.trim(), limit: pageSize, offset: start })
     if (token !== version) return
     names.value = [...new Set(response.objects.map(item => item.name))]
@@ -86,6 +109,19 @@ function apply(values: string[]) {
 }
 function toggle(name: string) {
   if (!name || loading.value || props.disabled) return
+  if (choosingParent.value) {
+    catalogName.value = name
+    listLevel(false)
+    return
+  }
+  if (props.execution) {
+    close()
+    const target = { catalog: props.catalog || '', schema: props.schema || '' }
+    if (parent.value) target[parent.value] = catalogName.value
+    target[props.action === 'catalogs' ? 'catalog' : 'schema'] = name
+    emit('switch', target)
+    return
+  }
   if (!props.multiple) return apply([name])
   if (selected.value.has(name)) draft.value = draft.value.filter(value => value !== name)
   else draft.value.push(name)
@@ -103,29 +139,38 @@ onBeforeUnmount(cancelPending)
     :show-arrow="false" :offset="6" width="min(290px, calc(100vw - 20px))" popper-class="db-scope-popover"
     @before-enter="open" @after-enter="input?.focus()" @before-leave="cancelPending">
     <template #reference>
-      <button ref="trigger" type="button" class="scope-trigger" :disabled="disabled" :aria-label="'切换' + label"
-        :aria-expanded="visible" :title="'选择' + label + '，仅影响对象浏览器'">
-        <component :is="action === 'catalogs' ? Database : BookOpenText" :size="13" />
-        {{ label }}<span v-if="multiple && modelValue.length > 1">{{ modelValue.length }}</span><ChevronDown :size="13" />
+      <button ref="trigger" type="button" class="scope-trigger" :class="{ 'execution-scope': execution }" :disabled="disabled"
+        :aria-label="execution ? title : '切换' + label" :aria-expanded="visible" :title="title">
+        <LoaderCircle v-if="execution?.loading" class="spin" :size="13" />
+        <component v-else :is="action === 'catalogs' ? Database : BookOpenText" :size="13" />
+        <template v-if="execution">
+          <small v-if="currentParent && modelValue[0]"><span class="truncate">{{ currentParent }}</span> /</small>
+          <b class="truncate">{{ modelValue[0] || (execution.loading ? '正在选择…' : '选择' + label) }}</b>
+        </template>
+        <template v-else>{{ label }}<span v-if="multiple && modelValue.length > 1">{{ modelValue.length }}</span></template>
+        <ChevronDown :size="13" />
       </button>
     </template>
     <div class="scope-panel" @keydown.esc.stop.prevent="close">
-      <header><strong>选择{{ label }}</strong><small v-if="multiple">已选 {{ draft.length }} 项</small></header>
+      <header><strong>选择{{ level }}</strong><small v-if="multiple">已选 {{ draft.length }} 项</small><small v-if="execution">{{ connection }}</small></header>
+      <button v-if="parent && !choosingParent" type="button" class="scope-parent" :title="catalogName" aria-label="切换 Catalog" @click="listLevel(true)">
+        <Layers3 :size="14" /><span class="truncate">{{ catalogName }}</span><ChevronDown :size="13" />
+      </button>
       <label class="scope-search">
         <Search :size="14" />
-        <input ref="input" v-model="search" :aria-label="'搜索' + label" :placeholder="'搜索或输入' + label + '名称'"
+        <input ref="input" v-model="search" :aria-label="'搜索' + level" :placeholder="'搜索或输入' + level + '名称'"
           @input="filter" @keydown.enter="!$event.isComposing && toggle(search.trim())" />
         <button v-if="search" type="button" aria-label="清空筛选" @click="search = ''; filter(); input?.focus()"><X :size="13" /></button>
       </label>
-      <div class="scope-options" :aria-busy="loading" role="group" :aria-label="label + '列表'">
+      <div class="scope-options" :aria-busy="loading" role="group" :aria-label="level + '列表'">
         <div v-if="loading" class="scope-status"><LoaderCircle class="spin" :size="14" />正在加载…</div>
         <template v-else>
           <div v-if="problem" class="scope-status" role="alert">{{ problem }}<button @click="load(offset)">重试</button></div>
-          <div v-else-if="!names.length" class="scope-status">{{ search ? '没有匹配的' + label : '暂无可选' + label }}</div>
+          <div v-else-if="!names.length" class="scope-status">{{ search ? '没有匹配的' + level : '暂无可选' + level }}</div>
           <button v-for="name in names" :key="name" type="button" class="scope-option" :title="name"
             :aria-pressed="selected.has(name)" @click="toggle(name)">
             <span v-if="multiple" class="scope-check"><Check v-if="selected.has(name)" :size="12" :stroke-width="3" /></span>
-            <component v-else :is="action === 'catalogs' ? Database : BookOpenText" :size="14" />
+            <component v-else :is="choosingParent ? Layers3 : action === 'catalogs' ? Database : BookOpenText" :size="14" />
             <span class="truncate">{{ name }}</span>
             <Check v-if="!multiple && selected.has(name)" :size="14" />
           </button>
@@ -142,7 +187,8 @@ onBeforeUnmount(cancelPending)
         <button type="button" :disabled="!nextOffset" aria-label="下一页名称" @click="load(nextOffset)"><ChevronRight :size="14" /></button>
       </div>
       <footer>
-        <button type="button" class="restore" @click="apply([])">恢复默认</button>
+        <small v-if="execution" class="restore">{{ execution.independent ? '仅影响当前脚本' : '同步到使用共享连接的脚本' }}</small>
+        <button v-else type="button" class="restore" @click="apply([])">恢复默认</button>
         <button type="button" @click="close">取消</button>
         <button v-if="multiple" type="button" class="apply" :disabled="disabled || (!modelValue.length && !draft.length)"
           :title="draft.length ? undefined : '清空选择并恢复默认范围'" @click="apply(draft)">应用</button>
@@ -157,13 +203,23 @@ onBeforeUnmount(cancelPending)
   color: var(--accent-dark); background: #f0effd; }
 .scope-trigger:hover, .scope-trigger[aria-expanded=true] { background: #e6e2ff; }
 .scope-trigger[aria-expanded=true] svg:last-child { transform: rotate(180deg); }
-.scope-trigger span { font-size: 10px; background: #fff; min-width: 16px; padding: 1px 4px; border-radius: 5px; }
+.scope-trigger > span { font-size: 10px; background: #fff; min-width: 16px; padding: 1px 4px; border-radius: 5px; }
+.execution-scope { max-width: clamp(92px, 18cqw, 235px); height: 26px; padding: 0 8px; font-size: 12px; }
+.execution-scope small { display: flex; align-items: center; gap: 4px; font-size: 11px; min-width: 0; max-width: 44%; color: #736ca0; }
+.execution-scope b { font-weight: 550; }
+.execution-scope svg { flex: none; }
+@container (max-width: 910px) {
+  .execution-scope small { display: none; }
+  .execution-scope { padding-inline: 5px; }
+}
 .scope-trigger:disabled, .scope-panel button:disabled { cursor: default; opacity: .5; }
 :global(.ep-popover.ep-popper.db-scope-popover) { padding: 0; border: 1px solid var(--line); border-radius: 11px;
   box-shadow: 0 8px 30px #2023421c, 0 2px 6px #2023420a; overflow: hidden; }
 .scope-panel { background: white; color: var(--text); font-size: 12px; padding: 12px 0 0; line-height: 1.45; }
 .scope-panel button { color: inherit; border-radius: 6px; padding: 5px; gap: 7px; }
 .scope-panel button:hover:not(:disabled) { background: #f3f4fa; }
+.scope-panel .scope-parent { display: flex; margin: 0 11px 7px; width: calc(100% - 22px); background: #f5f4ff; color: var(--accent-dark); }
+.scope-parent span { flex: 1; text-align: left; }
 header, footer, .scope-status, .scope-controls, .scope-search { display: flex; align-items: center; gap: 6px; }
 header, .scope-controls { justify-content: space-between; padding: 0 13px 8px; }
 header strong { font-size: 13px; }

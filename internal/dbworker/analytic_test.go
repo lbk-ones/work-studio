@@ -113,6 +113,24 @@ func testCatalogDatabase(t *testing.T, cache string) {
 				run(t, s, p.DBRequest{Action: "batch", SQL: "INSERT INTO " + target + " (`id`) VALUES (?)",
 					ParamTypes: []string{"INT"}, Batch: [][]*string{{val("42")}}})
 			}
+			cfg := Config{CacheDir: cache, Engine: engine, URL: "jdbc:fixture:" + engine,
+				Class: "org.apache.arrow.fixture.AnalyticDriver", Jars: []string{jar}, ReadOnly: true}
+			ro, _, err := Open(t.Context(), cfg)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer ro.Close()
+			if _, err := ro.Call(t.Context(), p.DBRequest{Action: "query", SQL: switchSQL}); err == nil {
+				t.Fatal("read-only connection accepted arbitrary session SQL")
+			}
+			scope := p.DBRequest{Action: "setScope", Schema: external.Schema, Catalog: db.Catalog}
+			if r := run(t, ro, scope); r.Schema != external.Schema || r.Catalog != "sales" || r.Metadata == nil || len(r.Metadata.Namespaces) != 2 {
+				t.Fatalf("qualified switch did not refresh scope: %+v", r)
+			}
+			scope.Catalog = "no_op"
+			if r, err := ro.Call(t.Context(), scope); err == nil || r.SQLState != "08006" {
+				t.Fatal("accepted an unconfirmed database change")
+			}
 			if r := run(t, s, p.DBRequest{Action: "query", SQL: switchSQL}); r.Schema != external.Schema || r.Catalog != "" || r.Metadata == nil {
 				t.Errorf("switch did not refresh namespace: %+v", r)
 			}

@@ -22,7 +22,7 @@ import { baseTable, quote, sqlEngine, tableSQL, viewKind } from './dialect'
 import { columnWindow, copyRange, filterDraft, gridLayout, gutter, headerHeight, inside, measuredWidth, rectangle,
   prettyJSON, revealOffset, rowHeight, rowWindow, searchRows, selectionStats, sortedPage, transposedLayout,
   type CopyFormat, type GridSort, type LayoutColumn, type Point } from './grid'
-import { copyInserts, formatOrder, parseOrder, updateOrder } from './gridSql'
+import { copyInClause, copyInserts, formatOrder, parseOrder, updateOrder } from './gridSql'
 import PageSizeSelect from './PageSizeSelect.vue'
 import SortChoice from './SortChoice.vue'
 import { isView } from './tableActions'
@@ -91,6 +91,7 @@ function directionOf(field: LayoutColumn, applied = false) {
 const rows = computed(() => props.table ? props.result.rows : sortedPage(props.result.rows, props.result.columns, pageSort.value))
 const displayed = computed(() => rows.value === props.result.rows ? props.result : { ...props.result, rows: rows.value })
 const menu = ref<{ x: number; y: number }>()
+const menuPanel = ref<HTMLElement>()
 const anchor = ref<Point>({ row: 0, col: 0 })
 const focus = ref<Point>({ row: 0, col: 0 })
 const focused = computed(() => layout.value.fields[focus.value.col])
@@ -111,9 +112,9 @@ const selectedRows = computed(() => selectedIndexes.value.map(index => rows.valu
 const selectedCount = computed(() => selectedIndexes.value.length)
 const rowMarked = (row: number) => wholeRows.value?.has(row) ?? (row >= range.value.top && row <= range.value.bottom)
 const cellMarked = (row: number, col: number) => wholeRows.value?.has(row) ?? inside(range.value, row, col)
+const selectedFields = computed(() => layout.value.fields.slice(range.value.left, range.value.right + 1))
 const selection = computed(() => {
-  const { left, right } = range.value
-  const fields = layout.value.fields.slice(left, right + 1)
+  const fields = selectedFields.value
   return { columns: fields.map(field => field.column.name),
     rows: selectedRows.value.map(row => fields.map(field => row[field.index])) }
 })
@@ -417,12 +418,21 @@ async function copy(format: CopyFormat = 'value', data?: string) {
     store.tell('已复制到剪贴板')
   } catch (error) { store.tell(errorText(error)) }
 }
+async function copyIn() {
+  menu.value = undefined
+  try {
+    const { rows } = selection.value
+    const sql = copyInClause(engine.value, selectedFields.value.map(field => field.column), rows, props.result.truncated)
+    await copyText(sql)
+    store.tell(rows.some(row => row.includes(null)) ? '已复制 IN 子句，匹配空值请另加 IS NULL' : '已复制 IN 子句')
+  } catch (error) { store.tell(errorText(error)) }
+}
 async function insert(path?: string[]) {
   menu.value = undefined
   const target = props.table ?? path ?? (props.references?.length === 1 ? props.references[0] : undefined)
   if (!target) { insertTarget.value = ''; return }
   try {
-    const fields = layout.value.fields.slice(range.value.left, range.value.right + 1).map(({ column }) => {
+    const fields = selectedFields.value.map(({ column }) => {
       const field = (props.table && byName.value.get(column.name)) || column
       return { ...column, generated: generated(engine.value, field), autoIncrement: field.autoIncrement }
     })
@@ -468,9 +478,16 @@ function openMenu(event: MouseEvent, row?: number, col?: number) {
   if (row !== undefined && col !== undefined && !cellMarked(row, col)) select(row, col)
   const rect = surface.value?.getBoundingClientRect()
   if (!rect) return
-  const width = Math.min(212, rect.width)
-  menu.value = { x: Math.max(0, Math.min(rect.width - width, event.clientX - rect.left)),
-    y: Math.max(0, Math.min(rect.height - 275, event.clientY - rect.top)) }
+  menu.value = { x: event.clientX - rect.left, y: event.clientY - rect.top }
+  // Table and query menus have different numbers of actions. Use the actual
+  // size so scrolling is only needed when the whole grid is shorter.
+  void nextTick(() => {
+    const panel = menuPanel.value
+    if (!panel?.offsetWidth || !menu.value) return
+    menu.value.x = Math.max(0, Math.min(menu.value.x, rect.width - panel.offsetWidth))
+    menu.value.y = Math.max(0, Math.min(menu.value.y, rect.height - panel.offsetHeight))
+    panel.scrollTop = 0
+  })
   viewport.value?.focus({ preventScroll: true })
 }
 function key(e: KeyboardEvent) {
@@ -687,7 +704,7 @@ function draft(direction?: 'ASC' | 'DESC') {
     </footer>
     <SortChoice v-if="chooseFields && databaseActive" local :names="draftSort.map(t => result.columns[t.index].name)"
       @cancel="chooseFields = false" @apply="applyPageSort" />
-    <div v-if="menu" class="grid-menu" :style="{ left: menu.x + 'px', top: menu.y + 'px', maxHeight: 'calc(100% - ' + menu.y + 'px)' }">
+    <div v-if="menu" ref="menuPanel" class="grid-menu" :style="{ left: menu.x + 'px', top: menu.y + 'px' }">
       <template v-if="table && focused">
         <button :disabled="busy || !hasRows || result.truncated || range.left !== range.right" @click="draft()">用选中值填入筛选条件</button>
         <div class="sort-actions">
@@ -696,6 +713,7 @@ function draft(direction?: 'ASC' | 'DESC') {
         </div>
       </template>
       <button :disabled="!selectedCount" @click="copy()"><Copy :size="13" />复制选区 <kbd>Ctrl+C</kbd></button>
+      <button :disabled="!selectedCount" title="按当前页选区生成 IN (…) 并去重，多列按行组合" @click="copyIn">复制为 IN 子句</button>
       <button :disabled="!selectedCount" title="仅复制当前页选区，每行一条语句" @click="insert()">复制为 INSERT 语句</button>
       <button @click="copy('header')">复制所选列名</button>
       <button @click="copy('header', result.columns.map(c => c.name).join(', '))">复制所有列名</button>

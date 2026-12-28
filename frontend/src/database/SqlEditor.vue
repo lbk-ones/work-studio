@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref, watch, nextTick } from 'vue'
-import { acceptCompletion, autocompletion, closeBrackets, closeBracketsKeymap, completionKeymap, snippet, snippetCompletion, startCompletion, type CompletionContext } from '@codemirror/autocomplete'
-import { defaultKeymap, historyKeymap, indentWithTab } from '@codemirror/commands'
+import { acceptCompletion, autocompletion, clearSnippet, closeBrackets, closeBracketsKeymap, closeCompletion, completionKeymap, snippet, snippetCompletion, startCompletion, type CompletionContext } from '@codemirror/autocomplete'
+import { defaultKeymap, historyKeymap, indentWithTab, isolateHistory } from '@codemirror/commands'
 import { bracketMatching, foldGutter, foldKeymap, indentOnInput, HighlightStyle, syntaxHighlighting } from '@codemirror/language'
 import { keywordCompletionSource } from '@codemirror/lang-sql'
 import { highlightSelectionMatches, openSearchPanel, search, searchKeymap } from '@codemirror/search'
@@ -14,18 +14,20 @@ import ResizeHandle from './ResizeHandle.vue'
 import SqlEditorHints from './SqlEditorHints.vue'
 import { sqlCharacterAt, useSqlHover } from './sqlHover'
 import { sqlFontSize, zoomSqlFont } from './sqlFont'
-import { clearScript, lineBelow, mirrorEdits, primaryHistory, sharedHistory } from './sqlSplit'
+import { clearScript, duplicateLine, lineBelow, mirrorEdits, primaryHistory, sharedHistory } from './sqlSplit'
 import { sqlStatementSelection } from './sqlSelection'
+import { showSQLSuccess, sqlExecutionMarks } from './sqlExecutionMarks'
 import { codeOnly, expandStar, identifierJump, irisCompletion, metadataSource, parserFor, type Hints } from './sqlCompletion'
 import { formatSQL } from './sqlFormat'
 import { cleanupSQL, type SQLCleanup } from './sqlCleanup'
-import { templatesFor } from './sqlTemplates'
+import { templatesFor, type SQLTemplate } from './sqlTemplates'
+import { queryInsertion } from './sqlInsertion'
 import { commandHint, nativeStatement } from './nativeCommands'
 import { nativeCommandText, nativeCompletion, nativeLanguage } from './nativeEditor'
 import { nativeEngine } from './engineTemplate'
 import { selectSQL, type RunMode, type Statement } from './sqlScript'
 
-type Document = { sql: string }
+type Document = { sql: string, successOffsets?: number[] }
 const props = defineProps<{
   doc: Document
   engine: string
@@ -51,6 +53,7 @@ const peerHost = ref<HTMLElement>()
 const ratio = ref(50)
 const { language } = dialect(props.engine)
 const native = nativeEngine(props.engine)
+const canMark = !native && !props.readonly && !!props.connection
 const parser = parserFor(props.engine)
 const syntax = native ? nativeLanguage(props.engine) : parser.extension
 type Snapshot = { state: EditorState, scroll: ReturnType<EditorView['scrollSnapshot']> }
@@ -200,10 +203,18 @@ function insert(text: string) {
   view.focus()
 }
 
-function insertTemplate(text: string) {
+function insertQuery(input: string | SQLTemplate) {
   if (!view || props.readonly) return
-  const { from, to } = view.state.selection.main
-  snippet(text)(view, null, from, to)
+  closeCompletion(view)
+  clearSnippet(view)
+  const text = typeof input === 'string' ? input : input.text
+  const edit = queryInsertion(view.state, text, native ? undefined : language)
+  // Generated identifiers can themselves contain snippet-like syntax.
+  if (typeof input !== 'string' && /[#$]\{/.test(text)) snippet(edit.insert)(view, null, edit.from, edit.to)
+  else view.dispatch({
+    changes: edit, selection: { anchor: edit.from + edit.insert.trimEnd().length }, scrollIntoView: true,
+    annotations: isolateHistory.of('full'),
+  })
   view.focus()
 }
 
@@ -218,12 +229,18 @@ function position(state: EditorState) {
 const phrases = EditorState.phrases.of({
   'Find': '查找', 'Replace': '替换', 'next': '下一个', 'previous': '上一个', 'all': '全部',
   'match case': '区分大小写', 'regexp': '正则', 'by word': '全词', 'replace': '替换',
-  'replace all': '全部替换', 'close': '关闭', 'Fold line': '折叠行', 'Unfold line': '展开行',
+  'replace all': '全部替换', 'close': '关闭',
 })
+function foldIcon(open: boolean) {
+  const icon = document.createElement('span')
+  icon.title = open ? '折叠行' : '展开行'
+  if (!open) icon.className = 'cm-fold-closed'
+  return icon
+}
 function createState(doc: string | EditorState['doc'], peer = false) {
   const extensions: Extension[] = [
     phrases, sqlMouse, native ? [] : EditorView.mouseSelectionStyle.of((view, event) => sqlStatementSelection(view, event, language)),
-    lineNumbers(), foldGutter(),
+    lineNumbers(), canMark ? sqlExecutionMarks : [], foldGutter({ markerDOM: foldIcon }),
     drawSelection(), bracketMatching(), rectangularSelection(),
     syntax, syntaxHighlighting(theme), search({ top: true }),
     EditorView.contentAttributes.of({ spellcheck: 'false', 'aria-label': props.readonly ? '对象 DDL' :
@@ -247,7 +264,7 @@ function createState(doc: string | EditorState['doc'], peer = false) {
       maxRenderedOptions: 40, activateOnTypingDelay: 180, defaultKeymap: false,
     }),
     keymap.of([
-      lineBelow,
+      lineBelow, duplicateLine,
       { key: 'Alt-Enter', run: target => { if (native) return false; void expand(target); return true } },
       { key: 'Mod-Enter', run: () => { run(); return true } },
       { key: 'Mod-Shift-Enter', run: () => { run('script'); return true } },
@@ -288,9 +305,16 @@ function closePeer() {
   secondary = undefined
   view = primary
 }
+function syncSuccess() {
+  if (!view || !canMark) return
+  const effects = showSQLSuccess.of(props.doc.successOffsets)
+  primary.dispatch({ effects })
+  secondary?.dispatch({ effects })
+}
 onMounted(() => {
   primary = view = new EditorView({ state: createState(props.doc.sql), parent: host.value, dispatchTransactions })
   if (props.split) openPeer()
+  syncSuccess()
   position(view.state)
 })
 watch([() => props.doc, () => props.split], ([doc, split], [old]) => {
@@ -321,6 +345,9 @@ watch([() => props.doc, () => props.split], ([doc, split], [old]) => {
   }
   position(view.state)
 })
+// Restored editor snapshots and newly split views may predate a completed run.
+watch([() => props.doc, () => props.split, () => props.doc.successOffsets, () => props.doc.successOffsets?.length],
+  syncSuccess, { flush: 'post' })
 function focus() {
   view?.requestMeasure()
   view?.focus()
@@ -331,11 +358,11 @@ watch(sqlFontSize, () => {
   secondary?.requestMeasure()
 }, { flush: 'post' })
 onBeforeUnmount(() => { secondary?.destroy(); primary?.destroy(); view = undefined })
-defineExpose({ run, insert, insertTemplate, selected, format, cleanup, clear, find, focus })
+defineExpose({ run, insert, insertQuery, selected, format, cleanup, clear, find, focus })
 </script>
 
 <template>
-  <div class="sql-editor" :style="{ '--sql-font-size': sqlFontSize + 'px', gridTemplateColumns: split ? ratio + '% 4px minmax(0,1fr)' : 'minmax(0,1fr)' }"
+  <div class="sql-editor" :class="{ 'can-mark': canMark }" :style="{ '--sql-font-size': sqlFontSize + 'px', gridTemplateColumns: split ? ratio + '% 4px minmax(0,1fr)' : 'minmax(0,1fr)' }"
     @wheel.capture="zoomSqlFont" @mouseleave="clearHover">
     <div ref="host" class="sql-pane">
       <SqlEditorHints v-if="!readonly" :connected="!!connection" :expand="!!describe" :native="native" />
@@ -389,6 +416,18 @@ defineExpose({ run, insert, insertTemplate, selected, format, cleanup, clear, fi
 .sql-editor :deep(.cm-content) { padding-block: 10px; }
 .sql-editor :deep(.cm-line) { padding-inline: 12px; }
 .sql-editor :deep(.cm-gutters) { background: #fafbfe; color: #8790a7; border-right: 1px solid #eceef5; }
+.sql-editor.can-mark :deep(.cm-lineNumbers .cm-gutterElement) { position: relative; padding-left: 1.66em; }
+.sql-editor :deep(.cm-sql-success::before) {
+  content: ''; position: absolute; left: .32em; top: 50%; transform: translateY(-50%);
+  width: .95em; height: .95em; pointer-events: none;
+  background: center / contain no-repeat url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Ccircle cx='8' cy='8' r='8' fill='%23169566'/%3E%3Cpath d='m4.4 8 2.4 2.5 4.9-5' fill='none' stroke='white' stroke-width='1.9' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+}
+.sql-editor :deep(.cm-foldGutter span) { display: grid; place-items: center; width: 1.05em; height: 100%; padding: 0; }
+.sql-editor :deep(.cm-foldGutter span::before) {
+  content: ''; width: 1em; height: 1em; background: currentColor;
+  mask: center / contain no-repeat url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='m4 6 4 4 4-4' stroke='black' stroke-width='1.6' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+}
+.sql-editor :deep(.cm-foldGutter .cm-fold-closed::before) { transform: rotate(-90deg); }
 .sql-editor :deep(.cm-activeLine) { background: #7161da0e; }
 .sql-editor :deep(.cm-activeLineGutter) { background: #f1f1fc; color: var(--accent); }
 .sql-editor :deep(.cm-selectionBackground) { background: #dcd8f6 !important; }

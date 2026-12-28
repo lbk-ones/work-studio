@@ -9,9 +9,22 @@ export interface ResultPage {
   bytes: number
   number: number
 }
+export interface BatchMessages {
+  affected?: number
+  entries: {
+    number: number
+    sql: string
+    scope: string
+    affected?: number
+    message: string
+    error: string
+    duration: number
+  }[]
+}
 export interface Result {
   id: number
   sql: string
+  messages?: BatchMessages
   lane?: string // Physical owner at execution time, retained across tab switches.
   references?: string[][]
   // Re-run the original read only. Editor text and filter drafts may have changed.
@@ -37,6 +50,20 @@ export function makeResult(title: string, sql: string, error = ''): Result {
     duration: 0, touched: sequence }
 }
 export function touch(result: Result) { result.touched = ++sequence }
+
+// Keep only statement feedback. The log owns no response pages, cursors or
+// replayable SQL, even when statements in the batch change the default schema.
+export function appendMessage(log: Result, entry: Result, number: number, scope: string) {
+  const messages: BatchMessages = log.messages ??= { entries: [] }
+  const data = entry.pages[0]?.response
+  const affected = data?.affected >= 0 && !entry.error ? data.affected : undefined
+  messages.entries.push({ number, scope, sql: entry.sql, duration: entry.duration, affected,
+    message: data?.message || '', error: entry.error })
+  if (affected != null) messages.affected = (messages.affected ?? 0) + affected
+  log.duration += entry.duration
+  log.error = entry.error
+  touch(log)
+}
 
 export function appendPage(result: Result, response: Response) {
   let bytes = 0

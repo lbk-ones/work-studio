@@ -38,6 +38,15 @@ func TestDatabasePostgreSQLNative(t *testing.T) {
 	d.check("SHOW transaction_read_only", "on")
 	schema := "ws_pg_" + p.ID()[:10]
 	d.create("CREATE SCHEMA "+schema, "DROP SCHEMA "+schema)
+	// Selecting a schema in an independent read-only editor must affect
+	// unqualified SQL there without changing the shared connection.
+	pinned := d.call(d.reader.SessionID, p.DBRequest{Action: "setScope", Lane: "pin:scope", Schema: schema})
+	active := d.call(d.reader.SessionID, p.DBRequest{Action: "query", Lane: "pin:scope", SQL: "SELECT current_schema()"})
+	if pinned.Schema != schema || pinned.WorkerID != active.WorkerID || cellAt(active, 0, 0) != schema {
+		t.Fatalf("schema did not persist on independent connection: %q", active.Schema)
+	}
+	d.check("SELECT current_schema()", d.reader.Schema)
+	d.call(d.reader.SessionID, p.DBRequest{Action: "releaseLane", Lane: "pin:scope"})
 	r := d.exec("SET search_path TO " + schema + ", public")
 	if r.Schema != schema {
 		t.Fatalf("current schema = %q", r.Schema)

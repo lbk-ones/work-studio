@@ -1,5 +1,5 @@
 import { clearSnippet, closeCompletion } from '@codemirror/autocomplete'
-import { history, historyKeymap, insertBlankLine, isolateHistory, redo, undo } from '@codemirror/commands'
+import { copyLineDown, history, historyKeymap, insertBlankLine, isolateHistory, redo, undo } from '@codemirror/commands'
 import { StateField, Transaction, type EditorState } from '@codemirror/state'
 import { EditorView, keymap, type KeyBinding } from '@codemirror/view'
 
@@ -25,6 +25,17 @@ export const lineBelow: KeyBinding = {
   },
 }
 
+// Bind before searchKeymap so Mod-D duplicates lines instead of selecting the next match.
+export const duplicateLine: KeyBinding = {
+  key: 'Mod-d',
+  run(view) {
+    if (view.state.readOnly) return false
+    closeCompletion(view)
+    clearSnippet(view)
+    return copyLineDown(view)
+  },
+}
+
 // Adjacent keystrokes from distinct panes should undo as separate operations.
 const lastEditInPeer = StateField.define({
   create: () => false,
@@ -40,7 +51,8 @@ export function mirrorEdits(state: EditorState, changes: readonly Transaction[])
   const updates: Transaction[] = []
   for (const tr of changes) {
     if (!tr.docChanged) continue
-    const isolation = tr.annotation(isolateHistory)
+    // Mirroring drops the user event. Keep consecutive duplications independently undoable.
+    const isolation = tr.isUserEvent('input.copyline') ? 'full' : tr.annotation(isolateHistory)
     const update = state.update({
       changes: tr.changes,
       annotations: [Transaction.remote.of(true), Transaction.addToHistory.of(tr.annotation(Transaction.addToHistory) !== false),

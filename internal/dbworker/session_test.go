@@ -86,6 +86,35 @@ func TestJDBC(t *testing.T) {
 			t.Run("foreign-keys", func(t *testing.T) { testForeignKeys(t, s, info, item.engine) })
 			t.Run("typed-edit", func(t *testing.T) { testTypedEdit(t, s, info, item.engine, "wst_typed") })
 			if item.engine == "h2" {
+				t.Run("set-scope", func(t *testing.T) {
+					run(t, s, p.DBRequest{Action: "query", SQL: `CREATE SCHEMA "test"";schema"`})
+					run(t, s, p.DBRequest{Action: "query", SQL: `CREATE TABLE "test"";schema".target (id int)`})
+					scope := p.DBRequest{Action: "setScope", Schema: `test";schema`}
+					if got := run(t, s, scope); got.Schema != scope.Schema || got.Catalog != info.Catalog {
+						t.Fatalf("unverified switch: %+v", got)
+					}
+					for _, invalid := range []p.DBRequest{
+						{Action: "setScope", Catalog: "other", Schema: "PUBLIC"},
+						{Action: "setScope", SQL: "SET SCHEMA PUBLIC", Schema: "PUBLIC"},
+						{Action: "setScope", Schema: "missing"},
+						{Action: "setScope"},
+					} {
+						if _, err := s.Call(t.Context(), invalid); err == nil {
+							t.Errorf("accepted invalid context %+v", invalid)
+						}
+					}
+					run(t, s, p.DBRequest{Action: "begin"})
+					reset := p.DBRequest{Action: "setScope", Schema: info.Schema}
+					if got, err := s.Call(t.Context(), reset); err == nil || !got.InTransaction || got.SQLState != "25001" {
+						t.Fatalf("transaction was not protected: %+v %v", got, err)
+					}
+					run(t, s, p.DBRequest{Action: "rollback"})
+					got := run(t, s, p.DBRequest{Action: "query", SQL: "SELECT id FROM target"})
+					if got.Schema != scope.Schema || len(got.Columns) != 1 {
+						t.Fatalf("unqualified query used wrong context: %+v", got)
+					}
+					run(t, s, reset)
+				})
 				t.Run("large-column-comments", func(t *testing.T) {
 					run(t, s, p.DBRequest{Action: "query", SQL: "CREATE TABLE WIDE_DOC (ID BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY, LABEL VARCHAR(12) DEFAULT 'x' NOT NULL, SCORE INT)"})
 					for _, name := range []string{"ID", "LABEL", "SCORE"} {

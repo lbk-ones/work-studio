@@ -8,7 +8,9 @@ import { dialect, objectKey, quote, scopeNames, sqlEngine, tableSQL } from './di
 import { nativeEngine } from './engineTemplate'
 import { nativeCreateCommand, type NativeCreate } from './nativeCreate'
 import { capabilities, relationKind, type Scope } from './metadata'
-import { appendPage, defaultPageSize, dropCursor, makeResult, resizeCachedPages, touch, trimResults, type Result } from './paging'
+import { defaultEditorScope, editorScope, scopeRequest } from './editorScope'
+import { scopeSelection } from './scopeSelection'
+import { appendMessage, appendPage, defaultPageSize, dropCursor, makeResult, resizeCachedPages, touch, trimResults, type Result } from './paging'
 import { parseOrder } from './gridSql'
 import { splitSQL, type RunMode, type Statement } from './sqlScript'
 import { confirmationText, tableCommand, type TableOperation } from './tableActions'
@@ -47,6 +49,7 @@ export type RefreshResult = (entry: Result, signal: AbortSignal, editing: () => 
 type ResultOrigin = { tabId: number; resultId?: number; page?: number; fullscreen: boolean }
 export type Tab = {
   timings?: QuerySample[]
+  successOffsets?: number[]
   mode?: ConnectionMode
   transaction?: boolean
   context?: { catalog: string, schema: string }
@@ -150,7 +153,10 @@ export function useWorkspace(session: Session, visible = () => true) {
   const pendingTableChanges = new Set<string>()
   const transactionLane = (item?: Tab) => parallel.value && item?.mode === 'independent' ? 'pin:' + item.id : ''
   const activeLane = computed(() => transactionLane(tab.value))
-  const busy = computed(() => running.value || (!activeLane.value && tab.value?.kind !== 'object' && changingTransaction.value))
+  const initializedScopes = new Set<string>()
+  const changingScopes = ref(new Set<string>())
+  const switchingScope = computed(() => changingScopes.value.has(activeLane.value))
+  const busy = computed(() => running.value || switchingScope.value || (!activeLane.value && tab.value?.kind !== 'object' && changingTransaction.value))
   const transactionLost = computed(() => lost.value.has(activeLane.value))
   const inTransaction = computed(() => activeLane.value ? !!tab.value?.transaction : session.transaction)
   const transactionBlocked = computed(() => busy.value || transactionLost.value || (!activeLane.value && mainBusy.value))
@@ -354,6 +360,7 @@ export function useWorkspace(session: Session, visible = () => true) {
     await task('恢复连接', async job => {
       await db.run(session.connection.sessionId, { action: 'resetLane', lane })
       lost.value.delete(lane)
+      initializedScopes.delete(lane)
       pendingTableChanges.delete(lane)
       if (lane && job.item) {
         job.item.transaction = false
@@ -377,6 +384,7 @@ export function useWorkspace(session: Session, visible = () => true) {
   function releaseIndependent(item: Tab) {
     const lane = transactionLane(item)
     if (!lane || session.expired) return
+    initializedScopes.delete(lane)
     void db.run(session.connection.sessionId, { action: 'releaseLane', lane })
       .catch(error => { issue.value = errorText(error) })
   }
@@ -450,9 +458,12 @@ export function useWorkspace(session: Session, visible = () => true) {
     invalidateDescriptions(matches)
     if (tab.value?.table && matches(tab.value.table)) return restoreVisibleMetadata()
   }
-  function resetMetadata() {
+  function invalidateMetadata() {
     invalidateDescriptions(() => true)
     objectsRevision.value++
+  }
+  function resetMetadata() {
+    invalidateMetadata()
     return restoreVisibleMetadata()
   }
   function syncContext(response: Response) {
@@ -587,6 +598,58 @@ export function useWorkspace(session: Session, visible = () => true) {
     return item?.mode === 'independent' ? item.context ?? initialContext.value : session.connection
   }
 
+  const scopeLevels = computed(() => capabilities(engine.value, session.connection.metadata, session.profile.database).namespaces)
+  const scopeSpec = computed(() => editorScope(engine.value, scopeLevels.value))
+  // Metadata reads enqueue on serial drivers. Do not disable the picker while
+  // it is fetching its own options, or it would close before they arrive.
+  const scopeBlocked = computed(() => transactionBlocked.value || inTransaction.value)
+
+  // A shared USE/SET must stick to the physical writer, including subsequent
+  // reads that would otherwise be sent to a fresh pooled connection.
+  async function switchScope(target?: Scope) {
+    const item = tab.value, spec = scopeSpec.value, lane = transactionLane(item)
+    if (item?.kind !== 'query' || !spec || scopeBlocked.value) return
+    const context = contextFor(item)
+    const base = { catalog: context.catalog, schema: context.schema }
+    if (!target) {
+      if (initializedScopes.has(lane)) return
+      initializedScopes.add(lane)
+      if (base[spec.field]) return
+    }
+    const saved = scopeSelection(session.profile, engine.value, scopeLevels.value, base)
+    let changed = false
+    await task('切换' + spec.label, async job => {
+      changingScopes.value.add(lane)
+      try {
+        const next = target ?? await defaultEditorScope(spec, base, session.profile.database,
+          saved.editorDefault(), saved.restore(), req => request(req, job))
+        if (!next?.[spec.field] || job.cancelled) return
+        if (next[spec.field] === base[spec.field] && (!spec.parent || next[spec.parent] === base[spec.parent])) {
+          if (!lane && target) saved.rememberEditor(base)
+          return
+        }
+        const response = await request({ ...scopeRequest(spec, next), sticky: true }, job)
+        const { catalog, schema } = response
+        if (!response[spec.field]) throw new Error('驱动未返回切换后的' + spec.label)
+        if (lane) item.context = { catalog, schema }
+        else {
+          sharedContext.value = true
+          // Invalidate with the context update so the tree loads the new
+          // catalog once, instead of loading again after the job finishes.
+          changed = syncContext(response)
+          if (changed) invalidateMetadata()
+          if (target) saved.rememberEditor({ catalog, schema })
+        }
+        if (target && item.sql.trim()) item.origin = scopeNames(engine.value, response).join(' / ')
+      } catch (error) {
+        const detail = errorText(error)
+        const upgrade = /不支持的数据库操作|未知元数据操作/.test(detail) ? '，请升级远程 Agent' : ''
+        item.notice = (target ? '切换' : '自动选择') + spec.label + '失败 · ' + detail + upgrade
+      } finally { changingScopes.value.delete(lane) }
+    }, false, lane, item)
+    if (changed) await restoreVisibleMetadata()
+  }
+
   function record(item: Tab, sample: QuerySample) {
     const id = session.connection.sessionId
     recordQuery(item, sample, () => !disposed && visible() && session.connection.sessionId === id &&
@@ -602,6 +665,10 @@ export function useWorkspace(session: Session, visible = () => true) {
     let changed = false
     const lane = executionLane(item, statements)
     await task('执行 SQL', async job => {
+      const document = item.sql
+      const editorSQL = document.includes('\r') ? document.replace(/\r\n?/g, '\n') : document
+      if (item.kind === 'query' && action === 'query' && !nativeEngine(engine.value)) item.successOffsets = []
+      const successes = action === 'query' ? item.successOffsets : undefined
       // SELECT * may return no rows. Describe separately to retain constraints,
       // key identity and generated-column flags for inserts into empty tables.
       const previous = item.results[item.selected]
@@ -619,6 +686,8 @@ export function useWorkspace(session: Session, visible = () => true) {
       discard(item.results)
       item.results = []
       item.selected = 0
+      let messages: Result | undefined
+      let resultSets = 0
       for (let i = 0; i < total && !job.cancelled; i++) {
         const { sql, verb, write } = statements[i]
         const context = contextFor(item)
@@ -701,9 +770,21 @@ export function useWorkspace(session: Session, visible = () => true) {
           entry.duration = Math.round(performance.now() - started)
         }
         if (item.kind === 'query') log(sql, entry.duration, entry.error, mode, scope, inTransaction)
-        item.results.push(entry)
-        if (item.results.length > 32) discard(item.results.splice(0, 1))
-        item.selected = item.results.length - 1
+        // Column metadata also identifies empty SELECTs and DML with RETURNING.
+        if (total > 1 && !entry.pages[0]?.response.columns.length) {
+          if (!messages) {
+            item.results.push(makeResult('执行记录', ''))
+            messages = item.results[item.results.length - 1]
+          }
+          release(entry.cursor)
+          appendMessage(messages, entry, i + 1, scope)
+          sample.resultId = messages.id
+          item.selected = item.results.indexOf(messages)
+        } else {
+          item.results.push(entry)
+          if (++resultSets > 32) discard(item.results.splice(item.results[0].messages ? 1 : 0, 1))
+          item.selected = item.results.length - 1
+        }
         enforceLimits()
         sample.failed = !!entry.error
         record(item, sample)
@@ -711,9 +792,14 @@ export function useWorkspace(session: Session, visible = () => true) {
           if (i + 1 < total) item.notice = `第 ${i + 1} 条语句失败，剩余 ${total - i - 1} 条未执行`
           break
         }
+        // Editing a running script invalidates all offsets, even after undo.
+        if (successes && successes === item.successOffsets && item.sql === document) {
+          const stmt = statements[i]
+          if (editorSQL.slice(stmt.from, stmt.to) === stmt.sql) successes.push(stmt.codeFrom ?? stmt.from)
+        }
       }
       if (job.cancelled) item.notice = '已请求停止，请检查已完成的语句及事务状态'
-      if (total > 32 && !item.notice) item.notice = '仅保留最近 32 个结果集，可在历史中查看执行记录'
+      if (resultSets > 32 && !item.notice) item.notice = '仅保留最近 32 个结果集，可在历史中查看执行记录'
     }, false, lane, item)
     if (changed) await resetMetadata()
   }
@@ -1011,8 +1097,12 @@ export function useWorkspace(session: Session, visible = () => true) {
     }
   }, { flush: 'sync' })
   watch(() => session.connection.sessionId, () => {
-    for (const item of [...tabs.value, ...closedScripts.value]) item.timings = undefined
+    for (const item of [...tabs.value, ...closedScripts.value]) {
+      item.timings = undefined
+      item.successOffsets = undefined
+    }
     pendingTableChanges.clear()
+    initializedScopes.clear()
     waiting.value = undefined
     initialContext.value = { ...defaultContext(), metadata: session.connection.metadata }
     sharedContext.value = false
@@ -1030,6 +1120,7 @@ export function useWorkspace(session: Session, visible = () => true) {
   return { engine, tabs, tab, current, editor, result, page, history, pageSize, timeout, busy, readOnly, gridBusy, metadataBusy,
     jobs, mainBusy, currentJob, metadataLocked, metadataBlocked, pooled, parallel, transactionLost, transactionBlocked,
     inTransaction, cancelJob, stopping, checkConnections, changeMode, resetLane, contextFor,
+    scopeSpec, scopeBlocked, switchingScope, switchScope,
     scripts, closedScripts, sessionScripts, forgetScript, sourceScript,
     savedScripts, hiddenScripts, availableScripts, recentScripts, scriptTab,
     activateTab, backTarget, goBack, navigationBlocked, waiting, refreshing, runTableOperation, createNative,

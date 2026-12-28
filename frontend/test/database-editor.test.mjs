@@ -5,8 +5,9 @@ import { createServer } from 'vite'
 import { EditorState, EditorSelection, Transaction } from '@codemirror/state'
 import { autocompletion, completionStatus, startCompletion } from '@codemirror/autocomplete'
 import { undo, redo } from '@codemirror/commands'
-import { lineBelow, mirrorEdits, primaryHistory } from '../src/database/sqlSplit.ts'
+import { duplicateLine, lineBelow, mirrorEdits, primaryHistory } from '../src/database/sqlSplit.ts'
 import { sqlStatementSelection } from '../src/database/sqlSelection.ts'
+import { queryInsertion } from '../src/database/sqlInsertion.ts'
 import { sqlFontSize, zoomSqlFont } from '../src/database/sqlFont.ts'
 import { objectKey } from '../src/database/dialect.ts'
 
@@ -17,6 +18,31 @@ const server = await createServer({
 after(() => server.close())
 const { identifierInfo, identifierJump, resolveTable } = await server.ssrLoadModule('/src/database/sqlCompletion.ts')
 const { sqlCharacterAt } = await server.ssrLoadModule('/src/database/sqlHover.ts')
+
+test('generated SQL respects the cursor, selected text and adjacent complete statements', () => {
+  const sql = 'SELECT COUNT(*) FROM internal.dcm.orders'
+  function insert(doc, from = doc.length, to = from) {
+    const state = EditorState.create({ doc, selection: { anchor: from, head: to } })
+    const change = queryInsertion(state, sql, 'doris')
+    return state.update({ changes: change }).state.doc.toString()
+  }
+  assert.equal(insert(''), sql)
+  assert.equal(insert('SELECT 1'), 'SELECT 1;\n' + sql)
+  assert.equal(insert('SELECT 1;'), 'SELECT 1;\n' + sql)
+  assert.equal(insert('SELECT 1\n\n'), 'SELECT 1;\n\n' + sql)
+  assert.equal(insert("SELECT ';';\n"), "SELECT ';';\n" + sql)
+  assert.equal(insert("SELECT '--'"), "SELECT '--';\n" + sql)
+  assert.equal(insert('SELECT 1 -- note;'), 'SELECT 1 -- note;\n;\n' + sql)
+  assert.equal(insert('SELECT 1 # note\n'), 'SELECT 1 # note\n;\n' + sql)
+  assert.equal(insert('SELECT 1; -- note'), 'SELECT 1; -- note\n' + sql)
+  assert.equal(insert('SELECT (\n'), 'SELECT (\n' + sql)
+  assert.equal(insert('SELECT 1;', 0), sql + ';\nSELECT 1;')
+  assert.equal(insert('SELECT 1;\nSELECT 2;', 8), 'SELECT 1;\n' + sql + ';\nSELECT 2;')
+  assert.equal(insert('SELECT 1;\nSELECT 2;', 10), 'SELECT 1;\n' + sql + ';\nSELECT 2;')
+  assert.equal(insert('SELECT () AS total', 8), 'SELECT (' + sql + ') AS total')
+  assert.equal(insert('SELECT (xxx) AS total', 8, 11), 'SELECT (' + sql + ') AS total')
+  assert.equal(insert('replace me', 0, 10), sql)
+})
 
 test('SQL selection leaves double-click words, single-click drags and modified gestures to CodeMirror', () => {
   const view = { posAndSideAtCoords: () => assert.fail('native gestures should not be intercepted') }
@@ -127,6 +153,56 @@ test('Shift+Enter dismisses completion, preserving the active SQL line and movin
     assert.equal(state.selection.main.head, cursor)
     assert.ok(undo(view))
     assert.equal(state.doc.toString(), text)
+  }
+})
+
+test('Ctrl+D duplicates whole SQL lines below, keeping the caret or selection on the copy', () => {
+  assert.equal(duplicateLine.key, 'Mod-d')
+  for (const [doc, anchor, head, expected, shift] of [
+    ['SELECT 1;', 4, 4, 'SELECT 1;\nSELECT 1;', 10],
+    ['  id,\n  name', 2, 4, '  id,\n  id,\n  name', 6],
+    ['a\nb\nc', 4, 0, 'a\nb\na\nb\nc', 4],
+    ['a\nb\nc', 2, 5, 'a\nb\nc\nb\nc', 4],
+    ['', 0, 0, '\n', 1],
+  ]) {
+    let state = EditorState.create({ doc, selection: EditorSelection.single(anchor, head),
+      extensions: [autocompletion({ override: [() => null] }), primaryHistory] })
+    const view = {
+      get state() { return state },
+      dispatch(tr) { state = (tr instanceof Transaction ? tr : state.update(tr)).state },
+    }
+    startCompletion(view)
+    assert.ok(duplicateLine.run(view))
+    assert.equal(completionStatus(state), null)
+    assert.equal(state.doc.toString(), expected)
+    assert.ok(state.selection.eq(EditorSelection.single(anchor + shift, head + shift)))
+    assert.ok(undo(view))
+    assert.equal(state.doc.toString(), doc)
+  }
+  const state = EditorState.create({ doc: 'DDL', extensions: [EditorState.readOnly.of(true)] })
+  assert.equal(duplicateLine.run({ state, dispatch: () => assert.fail('read-only document') }), false)
+})
+
+test('rapid Ctrl+D in the right split keeps separate undo steps in shared history', () => {
+  let primary = EditorState.create({ doc: 'SELECT 1;', extensions: primaryHistory })
+  let peer = EditorState.create({ doc: primary.doc })
+  const right = {
+    get state() { return peer },
+    dispatch(tr) {
+      peer = tr.state
+      primary = mirrorEdits(primary, [tr])[0].state
+    },
+  }
+  assert.ok(duplicateLine.run(right))
+  assert.ok(duplicateLine.run(right))
+  assert.equal(primary.doc.lines, 3)
+  for (const rows of [2, 1]) {
+    assert.ok(undo({ state: primary, dispatch(tr) {
+      primary = tr.state
+      peer = mirrorEdits(peer, [tr])[0].state
+    } }))
+    assert.equal(primary.doc.lines, rows)
+    assert.ok(primary.doc.eq(peer.doc))
   }
 })
 

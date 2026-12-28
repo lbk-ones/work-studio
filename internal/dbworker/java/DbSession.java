@@ -224,6 +224,27 @@ final class DbSession {
         }
     }
 
+    // Some JDBC getters return the login user or a cached initial database
+    // after USE / ALTER SESSION. Read active values from the server when
+    // available, including the new user's default schema on SQL Server.
+    private boolean readServerScope() throws SQLException {
+        String sql = switch (engine) {
+            case "sqlserver" -> "SELECT SCHEMA_NAME(), DB_NAME()";
+            case "oracle" -> "SELECT SYS_CONTEXT('USERENV','CURRENT_SCHEMA') FROM SYS.DUAL";
+            case "dm" -> "SELECT SYS_CONTEXT('USERENV','CURRENT_SCHEMA') FROM DUAL";
+            case "db2" -> "VALUES CURRENT SCHEMA";
+            default -> "";
+        };
+        if (sql.isEmpty()) return false;
+        try (Statement stmt = conn.createStatement(); ResultSet row = stmt.executeQuery(sql)) {
+            if (!row.next()) return false;
+            String active = row.getString(1);
+            if (engine.equals("sqlserver")) catalog = row.getString(2);
+            schema = Objects.toString(active,"");
+            return true;
+        }
+    }
+
     private void refreshContext() {
         if (sqlite) return;
         if (engine.equals("hive")) {
@@ -232,7 +253,8 @@ final class DbSession {
             return;
         }
         catalog = optional(conn::getCatalog,catalog);
-        if (!usesCatalog()) schema = optional(conn::getSchema,engine.equals("postgresql") ? "" : schema);
+        if (!usesCatalog() && !optional(this::readServerScope,false))
+            schema = optional(conn::getSchema,engine.equals("postgresql") ? "" : schema);
         // IRIS returns SQLUSER as the active schema, but SQLUser in getSchemas().
         if (engine.equals("iris") && schema.equalsIgnoreCase("SQLUser")) schema = "SQLUser";
         if (mysql || engine.equals("clickhouse")) {
@@ -261,6 +283,15 @@ final class DbSession {
         out.catalog = catalog;
         out.schema = schema;
         return out;
+    }
+
+    private void refreshContext(Reply result) {
+        String previous = currentNamespace;
+        refreshContext();
+        if (!previous.equals(currentNamespace)) {
+            result.currentNamespace = currentNamespace;
+            result.objectKinds.addAll(objectKinds);
+        }
     }
 
     char identifierQuote() { return identifiers.open(); }
@@ -299,6 +330,7 @@ final class DbSession {
                 && (req.action.equals("fetch") || req.action.equals("release")))) finishExport();
         Reply out = switch (req.action) {
             case "begin","commit","rollback" -> changeTransaction(req.action);
+            case "setScope" -> setScope(op,req);
             case "deleteRows" -> deleteRows(op,req);
             case "fetch","release" -> fetch(op,req);
             case "query","pooledRead","batch","explain","export","browse" -> {
@@ -327,14 +359,7 @@ final class DbSession {
                 // Do not issue a second SELECT after DML. It would invalidate
                 // ROW_COUNT() and similar session-specific diagnostics.
                 switch (parsed.verb()) {
-                    case "USE","SET","RESET","ALTER","DISCARD","SWITCH" -> {
-                        String previous = currentNamespace;
-                        refreshContext();
-                        if (!previous.equals(currentNamespace)) {
-                            result.currentNamespace = currentNamespace;
-                            result.objectKinds.addAll(objectKinds);
-                        }
-                    }
+                    case "USE","SET","RESET","ALTER","DISCARD","SWITCH" -> refreshContext(result);
                 }
                 if (transaction && (mysql || engine.equals("h2") || engine.equals("oracle") || engine.equals("dm"))) {
                     switch (parsed.verb()) {
@@ -349,6 +374,68 @@ final class DbSession {
             default -> new Metadata(this,op,req).execute();
         };
         return withContext(out);
+    }
+
+    // Available on read-only connections too. Never pass caller-supplied SQL
+    // through this path, or change the context of a pending transaction.
+    private Reply setScope(Operation op, Request req) throws SQLException {
+        if (transaction) throw new SQLException("请先提交或回滚事务，再切换数据库或模式","25001");
+        if (sqlite) throw new SQLFeatureNotSupportedException("SQLite 不支持切换默认数据库");
+        if (!req.sql.isEmpty() || req.params.length != 0 || req.batch.length != 0)
+            throw new SQLException("切换数据库或模式时不能传入 SQL 或参数");
+        boolean both = engine.equals("trino") || engine.equals("duckdb");
+        boolean database = usesCatalog() || engine.equals("sqlserver");
+        if ((!both && !database && !req.catalog.isEmpty()) ||
+                (database && !hasCatalogParent() && !req.schema.isEmpty()))
+            throw new SQLException("当前连接不支持切换这一层级");
+        String name = database ? req.catalog : req.schema;
+        String identifier = quote(name);
+        if (isPg(engine)) {
+            // SET search_path silently accepts missing and inaccessible
+            // schemas. Only change it for an exact, usable namespace.
+            String changed = new Metadata(this,op,req).scalar("""
+                SELECT pg_catalog.set_config('search_path',pg_catalog.quote_ident(n.nspname),false)
+                  FROM pg_catalog.pg_namespace n
+                 WHERE n.nspname::text = ? AND n.nspname <> '$user'
+                   AND pg_catalog.has_schema_privilege(n.oid,'USAGE')
+                """,1,name);
+            if (changed == null) throw new SQLException("模式不存在或没有访问权限","3F000");
+        } else if (engine.equals("clickhouse")) {
+            // The HTTP JDBC driver keeps the database in its request
+            // settings. USE alone would only affect one HTTP request.
+            if (new Metadata(this,op,req).scalar("SELECT name FROM system.databases WHERE name = ?",1,name) == null)
+                throw new SQLException("数据库不存在或没有访问权限","3D000");
+            conn.setSchema(name);
+        } else {
+            // A qualified USE changes both levels together. Switching the
+            // parent first would strand the session if the child is invalid.
+            if (identifierQuote() == '`' && (name.contains("\\") || req.schema.contains("\\")))
+                throw new SQLException("数据库或目录名称不支持反斜杠");
+            String sql;
+            if (hasCatalogParent() && !req.schema.isEmpty())
+                sql = "USE " + quote(req.schema) + "." + identifier;
+            else if (both) sql = "USE " + quote(req.catalog) + "." + identifier;
+            else if (database) sql = "USE " + identifier;
+            else sql = switch (engine) {
+                case "oracle" -> "ALTER SESSION SET CURRENT_SCHEMA = " + identifier;
+                case "h2","dm" -> "SET SCHEMA " + identifier;
+                case "db2" -> "SET CURRENT SCHEMA = " + identifier;
+                default -> null;
+            };
+            if (sql == null) conn.setSchema(name);
+            else try (Statement stmt = conn.createStatement()) {
+                op.watch(stmt);
+                op.execute(() -> stmt.execute(sql));
+            }
+        }
+        Reply result = new Reply();
+        refreshContext(result);
+        // Some JDBC drivers silently ignore unsupported setters. Never keep
+        // executing against an unverified target after a successful command.
+        if ((!req.catalog.isEmpty() && !req.catalog.equals(catalog)) ||
+                (!req.schema.isEmpty() && !req.schema.equals(schema)))
+            throw new SQLException("无法确认切换后的数据库或模式，请重置连接后重试","08006");
+        return result;
     }
 
     private Reply firstPage(Operation op, int limit, PageSource source) throws Exception {

@@ -57,8 +57,11 @@ export function appliedOrder(engine: string, sql: string, columns: Column[]) {
 
 type Target = Pick<DBObject, 'catalog' | 'schema' | 'name'> | string[]
 const utf8 = new TextEncoder()
+const sqlCopyLimit = 8 << 20
 
-function literal(engine: string, column: Column, value: Cell) {
+function literal(engine: string, column: Column, value: Cell | undefined, truncated: boolean) {
+  if (value === undefined || (truncated && value?.endsWith('…[已截断]')))
+    throw new Error('选区有缺失或截断的值，请缩小查询范围后重新复制')
   if (value === null) return 'NULL'
   const language = dialect(engine).language
   const pg = language === 'postgresql' || language === 'opengauss' || language === 'opengauss-b'
@@ -89,7 +92,7 @@ function literal(engine: string, column: Column, value: Cell) {
     const hex = Array.from(utf8.encode(value), b => b.toString(16).padStart(2, '0')).join('')
     return "CONVERT(X'" + hex + "' USING utf8mb4)"
   }
-  if (value.includes('\0')) throw new Error('文本含 NUL 字符，无法生成无损的 INSERT 语句')
+  if (value.includes('\0')) throw new Error('文本含 NUL 字符，无法生成无损的 SQL 字面量')
   let prefix = engine === 'sqlserver' ? 'N' : ''
   if (engine === 'oracle' || engine === 'dm') {
     if (column.jdbcType === 91) prefix = 'DATE '
@@ -98,6 +101,26 @@ function literal(engine: string, column: Column, value: Cell) {
   if (pg && value.includes('\\')) prefix = 'E'
   if (pg || ['clickhouse', 'doris', 'starrocks', 'hive'].includes(engine)) value = value.replaceAll('\\', '\\\\')
   return prefix + "'" + value.replaceAll("'", "''") + "'"
+}
+
+// Keep tuple boundaries and display order. Duplicate rows compare equal only
+// after rendering each cell according to its column type and SQL dialect.
+export function copyInClause(engine: string, columns: Column[], rows: Cell[][], truncated = false): string {
+  if (!columns.length || !rows.length) throw new Error('请先选择要复制的单元格')
+  const tuple = columns.length > 1
+  if (tuple && engine === 'sqlserver') throw new Error('SQL Server 不支持多列 IN 子句，请只选择一列')
+  const prefix = tuple && engine === 'sqlite' ? 'IN (VALUES ' : 'IN ('
+  const values = new Set<string>()
+  let remaining = sqlCopyLimit - prefix.length - 1
+  for (const row of rows) {
+    const cells = columns.map((column, index) => literal(engine, column, row[index], truncated))
+    const item = tuple ? '(' + cells.join(', ') + ')' : cells[0]
+    if (values.has(item)) continue
+    remaining -= utf8.encode(item).length + (values.size ? 2 : 0)
+    if (remaining < 0) throw new Error('IN 子句超过 8 MB，请分批选择较少的行或列')
+    values.add(item)
+  }
+  return prefix + [...values].join(', ') + ')'
 }
 
 // Each row is a standalone statement, including on engines without multi-row
@@ -114,14 +137,9 @@ export function copyInserts(engine: string, target: Target, fields: Column[], ro
     throw new Error('所选列有空列名或重名，请设置不同的别名后再复制')
   const prefix = 'INSERT INTO ' + name + ' (' + names.map(s => quote(engine, s)).join(', ') + ') VALUES ('
   const lines: string[] = []
-  let remaining = 8 << 20
+  let remaining = sqlCopyLimit
   for (const row of rows) {
-    const values = selected.map(({ column, index }) => {
-      const value = row[index]
-      if (value === undefined || (truncated && value?.endsWith('…[已截断]')))
-        throw new Error('选区有缺失或截断的值，请缩小查询范围后重新复制')
-      return literal(engine, column, value)
-    })
+    const values = selected.map(({ column, index }) => literal(engine, column, row[index], truncated))
     const line = prefix + values.join(', ') + ');'
     remaining -= utf8.encode(line).length + 1
     if (remaining < 0) throw new Error('INSERT 语句超过 8 MB，请分批选择较少的行或列')

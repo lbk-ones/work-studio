@@ -30,7 +30,12 @@ public final class AnalyticDriver implements Driver {
                         inspection = rows("command",new String[]{sql});
                         yield true;
                     }
-                    if (sql.equals(doris ? "SWITCH `lake``x`" : "SET CATALOG `lake``x`")) {
+                    if (sql.equals("USE `lake``x`.`sales`")) {
+                        parent = "lake`x";
+                        database = "sales";
+                    } else if (sql.equals("USE `lake``x`.`no_op`")) {
+                        // Driver reports success but leaves the old context.
+                    } else if (sql.equals(doris ? "SWITCH `lake``x`" : "SET CATALOG `lake``x`")) {
                         parent = "lake`x";
                         database = null;
                     } else if (!sql.equals("INSERT INTO `lake``x`.`sales`.`orders` (`id`) VALUES (42)"))

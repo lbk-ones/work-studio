@@ -19,6 +19,24 @@ func (w *poolProbe) Call(context.Context, p.DBRequest) (p.DBResponse, error) {
 	return p.DBResponse{}, nil
 }
 
+func TestPoolSelectedScopeStaysOnMain(t *testing.T) {
+	h := &DatabaseExecutor{ctx: t.Context(), dbSlots: make(chan struct{}, 3)}
+	main := newPhysical(&poolProbe{}, p.DBResponse{}, func() {})
+	s := newDatabaseSession(h, agentwire.DatabaseEndpoint{Engine: "postgresql", Pool: p.DBPoolSettings{}.Effective()}, main, false)
+	defer s.stop()
+	for _, lane := range []string{"meta", "read:tab"} {
+		if _, err := s.run(t.Context(), p.DBRequest{Action: "setScope", Schema: "accounts", Lane: lane}); err == nil {
+			t.Fatalf("allowed context switch on %s", lane)
+		}
+	}
+	if _, err := s.run(t.Context(), p.DBRequest{Action: "setScope", Schema: "accounts"}); err != nil || !main.sticky || s.spare(main) {
+		t.Fatalf("selected schema not pinned: %v", err)
+	}
+	if w, _, _, _ := s.pick(&p.DBRequest{Action: "query", Lane: "read:tab"}); w == main {
+		t.Fatal("selected context leaked to a pooled reader")
+	}
+}
+
 func TestPoolColdWorkspaceRouting(t *testing.T) {
 	h := &DatabaseExecutor{ctx: t.Context(), dbSlots: make(chan struct{}, 3)}
 	main := newPhysical(&poolProbe{}, p.DBResponse{}, func() {})

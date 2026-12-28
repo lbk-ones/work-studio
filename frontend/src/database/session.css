@@ -35,8 +35,6 @@
 .action-bar .run, .filter-bar .run { background: #147c5a; color: white; padding: 0 11px; font-weight: 620; }
 .action-bar .run:not(:disabled):hover, .filter-bar .run:not(:disabled):hover { background: #086b48; color: white; }
 .action-bar .stop:not(:disabled) { color: #b22542; background: #fff0f3; }
-.template-label { min-width: 154px; font-size: 12px; }
-.template-key { margin-left: auto; padding-left: 16px; color: var(--muted); font-size: 11px; }
 .query-area { flex: 1; min-width: 0; min-height: 0; overflow: hidden; display: grid; grid-template-columns: minmax(0, 1fr); }
 .query-area > .scripts-handle { grid-area: 1 / 2; }
 .query-area > :is(.script-side, .structure-preview) { grid-area: 1 / 3; }

@@ -17,6 +17,7 @@ const shortcuts = computed(() => [
   { label: '保存脚本', keys: [mod, 'S'] },
   { label: '查找与替换', keys: [mod, 'F'] },
   { label: '在下方插入新行', keys: ['Shift', 'Enter'] },
+  { label: '向下复制当前行或选中行', keys: [mod, 'D'] },
   ...(props.expand && !props.native ? [{ label: '在 * 旁展开字段', keys: [alt, 'Enter'] }] : []),
   ...(!props.native ? [{ label: props.connected ? '查看结构或跳转到定义' : '跳转到定义或同名处', keys: [mod, '单击名称'] }] : []),
   { label: '调整编辑器字号', keys: [mod, '滚轮'] },
@@ -48,7 +49,7 @@ const shortcuts = computed(() => [
   z-index: 1; pointer-events: none; user-select: none; overflow: hidden; container: sql-help / size;
   display: grid; place-items: center; color: #68738c; font-size: 12px; line-height: 1.4;
 }
-.guide { width: min(100%, 608px); height: min(100%, 182px); display: flex; flex-direction: column; }
+.guide { width: min(100%, 608px); height: min(100%, 208px); display: flex; flex-direction: column; }
 .caption { display: flex; align-items: center; gap: 6px; color: #555f7b; font-weight: 600; margin-bottom: 6px; }
 .caption svg { color: var(--accent); }
 .caption::after { content: ''; flex: 1; height: 1px; background: #edf0f6; margin-left: 4px; }
@@ -69,7 +70,7 @@ kbd {
   background: #f7f8fc; color: #586483; font: 500 11px/17px Inter, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
 }
 @container sql-help (width < 520px) {
-  .guide { width: min(100%, 324px); height: min(100%, 320px); }
+  .guide { width: min(100%, 324px); height: min(100%, 376px); }
   .shortcuts { grid-template-columns: minmax(0, 1fr); }
 }
 @container sql-help (height < 150px) or ((width < 520px) and (height < 225px)) {

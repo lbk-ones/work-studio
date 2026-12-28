@@ -328,6 +328,82 @@ test('losing a pooled worker only invalidates its own cursors and retains every 
   assert.equal(ws.transactionLost.value, false)
 })
 
+test('SQL scope selection fills a missing database once and pins future reads to the chosen connection', async t => {
+  const calls = []
+  const ws = pooled(t, async (_, req) => {
+    calls.push(req)
+    if (req.action === 'catalogs') return response({ objects: [{ name: 'information_schema' }, { name: 'work' }] })
+    return response({ catalog: 'work' })
+  })
+  const item = ws.tab.value
+  ws.session.connection.catalog = ''
+  ws.session.connection.readOnly = true
+  await ws.switchScope()
+  await ws.switchScope()
+  assert.equal(ws.contextFor(item).catalog, 'work')
+  assert.equal(item.results.length, 0)
+  assert.equal(ws.history.value.length, 0)
+  const another = ws.newTab('query', 'SELECT * FROM orders')
+  await ws.execute(another, splitSQL(another.sql), 'statement')
+  assert.deepEqual(calls.map(r => [r.action, r.lane]), [['catalogs', ''], ['setScope', ''], ['query', '']])
+  assert.equal(calls[1].catalog, 'work')
+  assert.equal(calls[1].sticky, true)
+  assert.equal(calls[2].sticky, true)
+  assert.equal(ws.history.value[0].scope, 'work')
+})
+
+test('an independent editor changes only its own schema and a failed switch leaves it selected', async t => {
+  const calls = []
+  const ws = pooled(t, async (_, req) => {
+    calls.push(req)
+    if (req.schema === 'missing') throw new Error('schema missing')
+    return response({ schema: req.schema })
+  })
+  ws.session.profile.engine = 'postgresql'
+  const shared = ws.tab.value
+  const pin = ws.newTab('query')
+  ws.changeMode(pin, 'independent')
+  await ws.switchScope({ catalog: 'shop', schema: 'Q1.sales' })
+  assert.equal(calls[0].lane, 'pin:' + pin.id)
+  assert.equal(calls[0].catalog, undefined)
+  assert.equal(ws.contextFor(pin).schema, 'Q1.sales')
+  assert.equal(ws.contextFor(shared).schema, '')
+  await ws.switchScope({ catalog: 'shop', schema: 'missing' })
+  assert.match(pin.notice, /schema missing/)
+  assert.equal(ws.contextFor(pin).schema, 'Q1.sales')
+  pin.transaction = true
+  await ws.switchScope({ catalog: 'shop', schema: 'ignored' })
+  assert.equal(calls.length, 2)
+})
+
+test('execution markers stop at the first failure and cannot return after an edit or reconnect', async t => {
+  const pending = Promise.withResolvers()
+  const ws = open(t, async (_, req) => {
+    if (req.sql.includes('bad')) throw Error('bad')
+    if (req.sql.includes('wait')) return pending.promise
+    return response()
+  })
+  const item = ws.tab.value
+  item.sql = '-- comment\nSELECT 1;\nSELECT 2;\nSELECT bad;\nSELECT 4;'
+  await ws.execute(item, splitSQL(item.sql), 'script')
+  assert.deepEqual(item.successOffsets, [item.sql.indexOf('SELECT 1'), item.sql.indexOf('SELECT 2')])
+  item.sql = 'SELECT wait'
+  const running = ws.execute(item, splitSQL(item.sql), 'statement')
+  assert.deepEqual(item.successOffsets, [])
+  item.sql = 'SELECT something_else'
+  pending.resolve(response())
+  await running
+  assert.deepEqual(item.successOffsets, [])
+  await ws.execute(item, splitSQL(item.sql), 'statement')
+  assert.deepEqual(item.successOffsets, [0])
+  item.sql = 'SELECT 1;\r\n-- header\r\nSELECT 2;'
+  const editorSQL = item.sql.replaceAll('\r\n', '\n')
+  await ws.execute(item, splitSQL(editorSQL), 'script')
+  assert.deepEqual(item.successOffsets, [0, editorSQL.indexOf('SELECT 2')])
+  ws.session.connection = response({ sessionId: 'new' })
+  assert.equal(item.successOffsets, undefined)
+})
+
 test('a catalog switch refreshes the namespace even if the database name stays the same', async t => {
   const metadata = { kinds: ['TABLE'], namespaces: [
     { kind: 'CATALOG', field: 'context', name: 'lake' },
@@ -956,6 +1032,73 @@ test('transaction and expiry invalidate browse cursors while other engines also 
     await ordinary.openObject(table, 'data')
     assert.equal(sent.at(-1).action, 'browse', engine)
   }
+})
+
+test('mixed batches group statuses and errors, keeping empty queries and RETURNING as individual grids', async t => {
+  const { default: ResultPane } = await server.ssrLoadModule('/src/database/ResultPane.vue')
+  const ws = open(t, async (_, req) => {
+    if (req.sql === 'bad') throw Object.assign(new DatabaseError('syntax error'), { result: response({ inTransaction: true }) })
+    if (req.sql.startsWith('SELECT')) return response({ rows: [], columns: [{ name: 'id', type: 'INTEGER' }], inTransaction: true })
+    if (req.sql.endsWith('RETURNING id')) return response({ cursor: 'returning', more: true, inTransaction: true })
+    return response({ rows: [], columns: [], affected: req.sql.startsWith('UPDATE') ? 3 : 0, elapsedMs: 7,
+      message: 'driver feedback', inTransaction: true })
+  })
+  const item = ws.tab.value
+  const sql = 'UPDATE books SET id = 3; SELECT * FROM books WHERE 1 = 0; INSERT INTO books VALUES (2) RETURNING id; DELETE FROM books; bad; SELECT 2;'
+  await ws.execute(item, splitSQL(sql), 'statement')
+  assert.deepEqual(item.results.map(r => r.title), ['执行记录', '2 · SELECT', '3 · INSERT'])
+  const [log, empty, returning] = item.results
+  assert.equal(ws.result.value, log)
+  assert.equal(log.pages.length, 0)
+  assert.equal(log.refresh, undefined)
+  assert.equal(log.messages.affected, 3)
+  assert.deepEqual(log.messages.entries.map(r => [r.number, r.affected, r.error]),
+    [[1, 3, ''], [4, 0, ''], [5, undefined, 'syntax error']])
+  assert.equal(log.duration, 14 + log.messages.entries[2].duration)
+  assert.equal(ws.history.value.length, 5)
+  assert.match(ws.issue.value, /第 5 条语句失败，剩余 1 条未执行/)
+  assert.deepEqual(item.timings.map(r => r.resultId), [log.id, log.id, returning.id, empty.id, log.id])
+  assert.equal(empty.pages[0].response.rows.length, 0)
+  assert.equal(empty.refresh.operation.sql, 'SELECT * FROM books WHERE 1 = 0')
+  assert.equal(returning.cursor, 'returning')
+  assert.equal(returning.refresh, undefined)
+  const render = () => renderToString(h(ResultPane, {
+    session: ws.session, tab: item, busy: false, gridBusy: false, fullscreen: false, collapsed: false,
+  }))
+  const html = await render()
+  assert.equal(html.match(/role="log"/g)?.length, 1)
+  for (const label of ['成功 2 条', '失败 1 条', '影响 3 行', '影响 0 行', '7 ms', 'driver feedback',
+    'UPDATE books SET id = 3', 'syntax error', '当前事务尚未提交']) assert.ok(html.includes(label), label)
+  assert.doesNotMatch(html, /aria-label="下一页"|SELECT 2/)
+  ws.closeResult(item, 0)
+  assert.equal(ws.result.value, empty)
+  assert.match(await render(), /aria-label="下一页"/)
+  assert.equal(returning.cursor, 'returning')
+})
+
+test('the batch log is kept independently of the 32-grid cache limit and is cleared on the next run', async t => {
+  const ws = open(t, async (_, req) => req.sql.startsWith('SELECT') ? response()
+    : response({ rows: [], columns: [], affected: req.sql.startsWith('SET') ? -1 : 2 }))
+  const item = ws.tab.value
+  const updates = Array(60).fill('UPDATE books SET id = 1')
+  await ws.execute(item, splitSQL(['SET foo = 0', ...updates].join(';')), 'script')
+  const log = ws.result.value
+  assert.equal(item.results.length, 1)
+  assert.equal(log.messages.entries.length, 61)
+  assert.equal(log.messages.entries[0].affected, undefined)
+  assert.equal(log.messages.affected, 120)
+  assert.equal(log.duration, 183)
+  assert.equal(ws.issue.value, '')
+  const queries = Array.from({ length: 35 }, (_, i) => 'SELECT ' + i)
+  await ws.execute(item, splitSQL(['SET foo = 1', ...queries, 'DELETE FROM books'].join(';')), 'script')
+  assert.notEqual(ws.result.value, log)
+  assert.deepEqual(ws.result.value.messages.entries.map(r => r.number), [1, 37])
+  assert.deepEqual(item.results.slice(1).map(r => r.sql), queries.slice(-32))
+  assert.match(ws.issue.value, /32 个结果集/)
+  await ws.execute(item, splitSQL('DELETE FROM books'), 'statement')
+  assert.equal(item.results.length, 1)
+  assert.equal(ws.result.value.messages, undefined)
+  assert.equal(ws.page.value.response.affected, 2)
 })
 
 test('script stops on the first failure and preserves the server transaction state', async t => {

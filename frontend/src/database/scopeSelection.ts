@@ -2,10 +2,14 @@ import type { Profile } from './api'
 import type { Namespace, Scope } from './metadata'
 
 const key = (id: string) => 'work-studio.sql.scopes.' + id
+const editorKey = (id: string) => 'work-studio.sql.editorScope.' + id
 
 export function clearScopeSelection(id: string) {
   if (!id) return
-  try { localStorage.removeItem(key(id)) } catch { /* Storage is optional. */ }
+  try {
+    localStorage.removeItem(key(id))
+    localStorage.removeItem(editorKey(id))
+  } catch { /* Storage is optional. */ }
 }
 
 // Only a catalog above a database gets a picker per catalog. A fixed JDBC
@@ -22,6 +26,24 @@ export function scopeSelection(profile: Pick<Profile, 'id' | 'agentId'>, engine:
   const { catalogField } = browserLevels(levels)
   const context = [profile.agentId, engine, ...levels.map(({ kind, field, name, selectable }) =>
     [kind, field, selectable ? true : (field ? base[field] : name)])]
+
+  // A browsing filter and an execution default have different lifetimes.
+  // Never restore a path on another server, database or driver.
+  function editorDefault(): Scope | undefined {
+    if (!profile.id) return
+    try {
+      const value = JSON.parse(localStorage.getItem(editorKey(profile.id)) || 'null')
+      if (JSON.stringify(value?.context) === JSON.stringify(context) &&
+        typeof value.catalog === 'string' && typeof value.schema === 'string')
+        return { catalog: value.catalog, schema: value.schema }
+    } catch { /* Storage is optional. */ }
+  }
+
+  function rememberEditor({ catalog, schema }: Scope) {
+    if (!profile.id) return
+    try { localStorage.setItem(editorKey(profile.id), JSON.stringify({ context, catalog, schema })) }
+    catch { /* Storage is optional. */ }
+  }
 
   function read(): Scope[] {
     if (!profile.id || !fields.length) return []
@@ -61,11 +83,14 @@ export function scopeSelection(profile: Pick<Profile, 'id' | 'agentId'>, engine:
       const other = read().filter(item => item[catalogField] !== parent[catalogField])
       scopes = [...other, ...scopes]
     }
-    if (!scopes.length) return clearScopeSelection(profile.id)
+    if (!scopes.length) {
+      try { localStorage.removeItem(key(profile.id)) } catch { /* Storage is optional. */ }
+      return
+    }
     const paths = scopes.map(scope => fields.map(field => scope[field]))
     try { localStorage.setItem(key(profile.id), JSON.stringify({ context, paths })) }
     catch { /* The current tree remains usable when storage is unavailable. */ }
   }
 
-  return { restore, save }
+  return { restore, save, editorDefault, rememberEditor }
 }

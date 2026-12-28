@@ -160,7 +160,7 @@ func (s *Session) Call(ctx context.Context, req p.DBRequest) (p.DBResponse, erro
 	var empty p.DBResponse
 	switch req.Action {
 	case "validate", "pooledRead", "query", "browse", "export", "fetch", "release", "batch", "deleteRows", "begin", "commit", "rollback",
-		"catalogs", "schemas", "tables", "objects", "describe", "ddl", "explain":
+		"catalogs", "schemas", "tables", "objects", "describe", "ddl", "explain", "setScope":
 	default:
 		return empty, errors.New("不支持的数据库操作")
 	}

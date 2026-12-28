@@ -3,7 +3,7 @@ import { computed, defineAsyncComponent, nextTick, onMounted, provide, ref, shal
 import { ElDropdown, ElDropdownItem, ElDropdownMenu, type InputInstance } from 'element-plus'
 import {
   AlignLeft, BadgeCheck, BookOpen, ChevronDown, CircleAlert, Columns2, Copy, CopyPlus, Download, Eraser, FileCode2, FilePlus2,
-  FolderOpen, GitBranch, History, ListTree, Pencil, LoaderCircle, LockKeyhole, PanelLeftClose, PanelLeftOpen, PanelsTopLeft, Play, Plus, Save,
+  FolderOpen, GitBranch, History, ListTree, Pencil, LoaderCircle, LockKeyhole, PanelLeftClose, PanelLeftOpen, Play, Plus, Save,
   PanelRightClose, PanelRightOpen, RefreshCcw, RotateCcw, Rows3, Search, Settings2, Square, Star, Table2, TableProperties, Trash2,
   Unplug, View, X, Zap,
 } from 'lucide-vue-next'
@@ -14,15 +14,17 @@ import { analytical, baseTable, objectKey, qualified, quote, scopeNames, viewKin
 import { parseOrder } from './gridSql'
 import SortChoice from './SortChoice.vue'
 import PageSizeSelect from './PageSizeSelect.vue'
+import ScopePicker from './ScopePicker.vue'
 import StructurePreview from './StructurePreview.vue'
 import { refreshTasks } from './refreshTasks'
 import { isView, type TableAction } from './tableActions'
 import ConnectionManager from './ConnectionManager.vue'
 import TransactionButtons from './TransactionButtons.vue'
-import { type ConnectionMode, closeTargets, completeColumns, type CloseMode, hasDraft, objectRequest, sessionScope, useWorkspace, type Session, type Tab } from './workspace'
+import { type ConnectionMode, closeTargets, completeColumns, type CloseMode, hasDraft, objectRequest, useWorkspace, type Session, type Tab } from './workspace'
 import { splitSQL, type RunMode, type Statement } from './sqlScript'
 import { resolveTable } from './sqlCompletion'
 import { templatesFor, type SQLTemplate } from './sqlTemplates'
+import SqlTemplateMenu from './SqlTemplateMenu.vue'
 import { alt, shortcutTitle } from './sqlShortcuts'
 import ObjectBrowser from './ObjectBrowser.vue'
 import TabStrip from './TabStrip.vue'
@@ -53,6 +55,7 @@ const {
   activateTab, navigationBlocked, waiting, engine, tabs, tab, current, editor, result, history, pageSize, timeout, busy, readOnly, gridBusy, metadataBusy,
   jobs, mainBusy, currentJob, metadataLocked, metadataBlocked, pooled, parallel, transactionLost, transactionBlocked,
   inTransaction, cancelJob, stopping, checkConnections, changeMode, resetLane, contextFor,
+  scopeSpec, scopeBlocked, switchingScope, switchScope,
   scripts, closedScripts, forgetScript, backTarget, goBack,
   savedScripts, hiddenScripts, availableScripts, scriptTab,
   issue, objectsRevision, cancelled, newTab, closeTab, closeResult, execute, inspect, openObject, browse, reloadColumns, runTableOperation, createNative,
@@ -156,11 +159,16 @@ const fullscreen = ref(false)
 const objects = shallowRef<DBObject[]>([])
 const position = ref({ line: 1, column: 1, selection: 0 })
 const first = computed(() => tab.value?.kind === 'query')
+const executionContext = computed(() => contextFor(tab.value))
+watch([databaseActive, first, scopeBlocked, () => props.session.connection.sessionId, () => tab.value?.id, () => tab.value?.mode],
+  () => {
+    if (databaseActive.value && first.value && !scopeBlocked.value) void switchScope()
+  }, { immediate: true })
 const query = computed(() => first.value && !fullscreen.value)
 const showPreview = computed(() => previewOpen.value && query.value)
 const showList = computed(() => showScripts.value && !fullscreen.value && !showPreview.value)
 const scope = computed(() => {
-  return scopeNames(engine.value, contextFor(tab.value)).join(' / ') || sessionScope(props.session)
+  return scopeNames(engine.value, executionContext.value).join(' / ') || profile.value.database || ''
 })
 const contextLabel = computed(() => [profile.value.name, scope.value].filter(Boolean).join(' · '))
 const differentScope = computed(() => first.value && !!tab.value?.origin && tab.value.origin !== scope.value)
@@ -209,17 +217,22 @@ function askClear() {
     },
   }
 }
-async function useTemplate(item: SQLTemplate) {
+async function insertQuery(input: string | SQLTemplate) {
   if (gridBusy.value || !databaseActive.value) return
-  // Preserve any previous query, its caret and results.
-  if (tab.value?.kind !== 'query' || tab.value.sql.trim() || tab.value.results.length) createQuery('', item.detail)
+  // The editor ref also survives behind table and structure tabs. Only the
+  // active query may receive the insertion, never a hidden background draft.
+  const current = tab.value
+  // Native editors execute one command or JSON document at a time.
+  if (current?.kind !== 'query' || (native.value && (current.sql.trim() || current.results.length)))
+    createQuery('', typeof input === 'string' ? '' : input.detail)
   fullscreen.value = false
   const target = tab.value
   await nextTick()
-  if (databaseActive.value && target === tab.value) sqlEditor.value?.insertTemplate(item.text)
+  if (databaseActive.value && target === tab.value) sqlEditor.value?.insertQuery(input)
 }
 function changeSQL(value: string) {
   if (!editor.value) return
+  if (editor.value.sql !== value) editor.value.successOffsets = undefined
   if (!value.trim()) editor.value.origin = ''
   else if (!editor.value.origin) editor.value.origin = scope.value
   editor.value.sql = value
@@ -294,9 +307,12 @@ function run(mode: RunMode, statements: Statement[], started = performance.now()
   if (busy.value || transactionLost.value || target?.kind !== 'query') return
   const originalSession = props.session.connection.sessionId
   const originalTransaction = inTransaction.value
+  const originalContext = executionContext.value
+  const originalSQL = target.sql
   const go = () => {
-    if (target !== tab.value || originalSession !== props.session.connection.sessionId || originalTransaction !== inTransaction.value) {
-      issue.value = '连接或事务状态已改变，请重新确认后执行'
+    if (target !== tab.value || originalSession !== props.session.connection.sessionId || originalTransaction !== inTransaction.value ||
+        originalContext !== executionContext.value || originalSQL !== target.sql) {
+      issue.value = '连接、事务或 SQL 已改变，请重新确认后执行'
       return
     }
     fullscreen.value = false
@@ -652,7 +668,8 @@ watch(databaseActive, active => {
       <ObjectBrowser ref="browser" :key="engine" v-show="searchSide" initially-collapsed :session="session" :revision="objectsRevision" :request="metadata" :disabled="navigationBlocked" :busy="metadataBlocked"
         :visible="searchSide && databaseActive" :load-description="loadDescription" :description-for="descriptionFor" :create-native="createNative"
         :can-locate="!!tab?.table || !!result?.references?.length" @locate="locateResult()" @preview="openPreview"
-        @refresh="resetMetadata" @update="items => objects = items" @open="openObject" @query="createQuery" @command="previewNative" @insert="insert" @error="issue = $event"
+        @refresh="resetMetadata" @update="items => objects = items" @open="openObject" @query="createQuery" @generate="insertQuery"
+        @command="previewNative" @insert="insert" @error="issue = $event"
         @monitor="monitoring = true" @inspect-server="inspectServer"
         @table-menu="showMenu" @connection-menu="(event, reference) => showMenu(event, null, reference)" @mock="startMock" @refresh-folder="invalidateFolder" />
       <ResizeHandle v-if="searchSide" v-model="sidebar" :min="210" :max="490" :reset="245" />
@@ -689,7 +706,14 @@ watch(databaseActive, active => {
             </template>
           </TabStrip>
           <button class="db-btn" :title="shortcutTitle('新建查询', alt, 'T')" aria-label="新建查询" :disabled="gridBusy" @click="createQuery()"><Plus :size="16" /></button>
-          <span v-if="pooled || !first" class="db-divider" />
+          <SqlTemplateMenu v-if="!first && databaseActive" :items="templates" :native="native" :disabled="gridBusy" @choose="insertQuery" />
+          <span v-if="pooled || !first || scopeSpec" class="db-divider" />
+          <ScopePicker v-if="tab && first && scopeSpec" :key="tab.id" :label="scopeSpec.label"
+            :model-value="executionContext[scopeSpec.field] ? [executionContext[scopeSpec.field]] : []"
+            :catalog="executionContext.catalog" :schema="executionContext.schema"
+            :action="scopeSpec.field === 'catalog' ? 'catalogs' : 'schemas'"
+            :execution="{ independent, loading: switchingScope, parent: scopeSpec.parent }"
+            :request="metadata" :revision="objectsRevision" :disabled="scopeBlocked" @switch="switchScope" />
           <el-dropdown v-if="tab && first && databaseActive && parallel && !native" trigger="click" placement="bottom-end" :disabled="busy || !!tab.transaction || transactionLost">
             <button class="db-btn script-mode" :class="{ picked: mode.key !== 'auto' }" :title="mode.detail" aria-label="脚本连接模式" :disabled="busy || !!tab.transaction || transactionLost">
               <GitBranch :size="14" />{{ mode.label }}<ChevronDown :size="12" />
@@ -720,19 +744,7 @@ watch(databaseActive, active => {
           <button v-if="!native" class="db-btn" :disabled="busy || transactionLost || !tab.sql.trim()" title="查看执行计划" aria-label="执行计划" @click="sqlEditor?.run('explain')"><Zap :size="14" /><span class="label">计划</span></button>
           <button v-if="!native" class="db-btn" :title="shortcutTitle('格式化 SQL', 'Shift', 'F')" aria-label="格式化" @click="sqlEditor?.format()"><AlignLeft :size="15" /><span class="label">格式化</span></button>
           <SqlCleanupButtons :native="native" :disabled="!query || !tab.sql" :clean="sqlEditor?.cleanup" @clear="askClear" />
-          <el-dropdown v-if="databaseActive && templates.length" trigger="click" placement="bottom-start" :max-height="336" :disabled="gridBusy">
-            <button class="db-btn" :disabled="gridBusy" :title="(native ? '命令' : 'SQL ') + '模板，插入后用 Tab 依次填写'" :aria-label="native ? '命令模板' : 'SQL 模板'">
-              <PanelsTopLeft :size="14" /><span class="label">模板</span>
-            </button>
-            <template #dropdown>
-              <el-dropdown-menu>
-                <el-dropdown-item v-for="(item, index) in templates" :key="item.label" :divided="index > 0 && item.label === 'sel'"
-                  @click="useTemplate(item)">
-                  <span class="template-label">{{ item.detail }}</span><code class="template-key">{{ item.label }}</code>
-                </el-dropdown-item>
-              </el-dropdown-menu>
-            </template>
-          </el-dropdown>
+          <SqlTemplateMenu v-if="databaseActive" :items="templates" :native="native" :disabled="gridBusy" @choose="insertQuery" />
           <button class="db-btn" :title="shortcutTitle('查找与替换', 'F')" aria-label="查找与替换" @click="sqlEditor?.find()"><Search :size="14" /></button>
           <button class="db-btn" title="复制查询到新标签" aria-label="复制查询" :disabled="gridBusy" @click="createQuery(tab.sql)"><Copy :size="14" /></button>
           <button class="db-btn" :class="{ picked: tab.split }" :title="tab.split ? '合并编辑窗口' : '左右拆分同一脚本'"

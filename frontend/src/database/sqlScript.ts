@@ -3,6 +3,10 @@ import type { EditorLanguage } from './dialect'
 export interface Statement {
   sql: string
   from: number
+  // The text sent to the driver may start with comments, including a comment
+  // after the previous delimiter. Show execution status on the first SQL token.
+  codeFrom?: number
+  endsInLineComment?: boolean
   to: number
   end: number
   verb: string
@@ -63,13 +67,14 @@ function scanSQL(text: string, language: EditorLanguage, tokens?: Token[], visit
   const db2 = language === 'db2'
   const sqlite = language === 'sqlite'
   const statements: Statement[] = []
-  let start = 0, i = 0, delimiter = ';'
+  let start = 0, i = 0, delimiter = ';', lineCommentEnd = 0
   let words: string[] = [], refs: string[][] = []
   let aliases: Statement['aliases']
   let depth = 0
   const fromDepths = new Set<number>()
   let path: string[] | undefined
-  let component = false, executable = false, writes = false, block = false, level = 0
+  let codeFrom: number | undefined
+  let component = false, writes = false, block = false, level = 0
   let routine = false, afterEnd = false
   let unsafeReplay = false, nextWord = false
   let inspection = false, gaussDefinition = false
@@ -78,21 +83,23 @@ function scanSQL(text: string, language: EditorLanguage, tokens?: Token[], visit
   function finish(to: number, end: number) {
     const raw = visitor && !tokens ? '' : text.slice(start, to)
     const sql = raw.trim()
-    if (executable && sql) {
+    if (codeFrom !== undefined && sql) {
       const from = start + raw.length - raw.trimStart().length
       const adminCheck = words[0] === 'ADMIN' && (
         (language === 'tidb' && ((words[1] === 'CHECK' && /^(TABLE|INDEX)$/.test(words[2])) ||
           (words[1] === 'CHECKSUM' && words[2] === 'TABLE') || (words[1] === 'SHOW' && words[2] === 'DDL'))) ||
         (olap && words[1] === 'SHOW' && words[2] === 'REPLICA' && /^(STATUS|DISTRIBUTION)$/.test(words[3])))
-      statements.push({ sql, from, to: from + sql.length, end, verb: words[0] || 'SQL',
+      statements.push({ sql, from, codeFrom, to: from + sql.length, end, verb: words[0] || 'SQL',
         write: writes || (!!readArgument && readArgument !== 'column') || (!read.test(words[0]) && !adminCheck) || (inspection && !olapInspection.test(words.join(' '))) ||
           (hive && sql.includes('${')),
         references: refs.filter(parts => parts.length), aliases })
       if (unsafeReplay) statements[statements.length - 1].unsafeReplay = true
+      if (lineCommentEnd >= from + sql.length) statements[statements.length - 1].endsInLineComment = true
     }
     start = i = end
     unsafeReplay = nextWord = false
-    executable = writes = block = component = inspection = gaussDefinition = false
+    codeFrom = undefined
+    writes = block = component = inspection = gaussDefinition = false
     readArgument = undefined
     words = []
     refs = []
@@ -197,13 +204,14 @@ function scanSQL(text: string, language: EditorLanguage, tokens?: Token[], visit
       const line = text.slice(i, end).trim()
       // SQL*Plus accepts this directive without a semicolon. Keep it
       // separate from the following DECLARE/BEGIN block on the same session.
-      if (!executable && language === 'plsql' && /^SET\s+SERVEROUTPUT\s+(?:ON|OFF)(?:\s+SIZE\s+(?:UNLIMITED|\d+))?$/i.test(line)) {
-        executable = writes = true
+      if (codeFrom === undefined && language === 'plsql' && /^SET\s+SERVEROUTPUT\s+(?:ON|OFF)(?:\s+SIZE\s+(?:UNLIMITED|\d+))?$/i.test(line)) {
+        codeFrom = i + text.slice(i, end).search(/\S/)
+        writes = true
         words.push('SET')
         finish(end, end)
         continue
       }
-      const command = !executable && (db2 ? /^--#SET\s+TERMINATOR\s+(\S+)\s*$/i.exec(line)
+      const command = codeFrom === undefined && (db2 ? /^--#SET\s+TERMINATOR\s+(\S+)\s*$/i.exec(line)
         : mysql && /^DELIMITER\s+(\S+)\s*$/i.exec(line))
       if (command || (tsql && /^GO(?:\s+--.*)?$/i.test(line)) || ((oracle || gauss) && /^\/(?:\s*--.*)?$/.test(line))) {
         if (command) delimiter = command[1]
@@ -224,12 +232,16 @@ function scanSQL(text: string, language: EditorLanguage, tokens?: Token[], visit
     if ((c === '-' && next === '-' && (olap || dolphin || !mysql || !text[i + 2] || /\s/.test(text[i + 2]))) || ((mysql || clickhouse) && c === '#')) {
       const from = i
       while (i < text.length && text[i] !== '\r' && text[i] !== '\n') i++
+      lineCommentEnd = i
       if (lineComment && c === '-') lineComment(from, i)
       continue
     }
     if (c === '/' && next === '*') {
-      if (mysql && /^\/\*(?:M)?!/.test(text.slice(i, i + 4))) executable = writes = true
-      if (language === 'tidb' && /^\/\*T!/i.test(text.slice(i, i + 4))) executable = writes = true
+      if ((mysql && /^\/\*(?:M)?!/.test(text.slice(i, i + 4))) ||
+          (language === 'tidb' && /^\/\*T!/i.test(text.slice(i, i + 4)))) {
+        codeFrom ??= i
+        writes = true
+      }
       i += 2
       let depth = 1
       while (depth && i < text.length) {
@@ -247,7 +259,7 @@ function scanSQL(text: string, language: EditorLanguage, tokens?: Token[], visit
       else if (readArgument === 'function' ? c !== '(' : !showCreateObject(text.slice(i, i + 12), language)) writes = true
       readArgument = undefined
     }
-    executable = true
+    codeFrom ??= i
     if (c === '$' && (postgres || clickhouse || language === 'sql')) {
       tag.lastIndex = i
       const token = tag.exec(text)?.[0]
@@ -573,7 +585,7 @@ export function selectSQL(text: string, language: EditorLanguage, from: number, 
   if (mode === 'script') return splitSQL(text, language)
   if (from !== to) {
     return splitSQL(text.slice(from, to), language).map(stmt => ({
-      ...stmt, from: stmt.from + from, to: stmt.to + from, end: stmt.end + from,
+      ...stmt, from: stmt.from + from, codeFrom: (stmt.codeFrom ?? stmt.from) + from, to: stmt.to + from, end: stmt.end + from,
     }))
   }
   const selected = atCursor(splitSQL(text, language), from)

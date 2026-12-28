@@ -187,7 +187,7 @@ func (fileOperation) execute(ctx context.Context, input stepExecution) error {
 			}
 			return root.Rename(source, destFromSourceVolume)
 		}
-		staging := filepath.Join(filepath.Dir(dest), ".buildstudio-copy-"+id())
+		staging := filepath.Join(filepath.Dir(dest), ".workstudio-copy-"+id())
 		if err := destRoot.Mkdir(staging, 0700); err != nil {
 			return err
 		}

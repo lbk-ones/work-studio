@@ -29,37 +29,37 @@ import * as agentprotocol$0 from "../../pkg/agentprotocol/models.js";
 import * as $models from "./models.js";
 
 export function AddAgent(request: studio$0.AgentNodeRequest): $CancellablePromise<studio$0.AgentNode> {
-    return $Call.ByID(2338600228, request);
+    return $Call.ByID(614411297, request);
 }
 
 /**
  * AddTool 登记自定义工具及其可执行文件路径。未提供版本检测参数时，核心服务使用 --version。
  */
 export function AddTool(item: studio$0.ToolDefinition): $CancellablePromise<void> {
-    return $Call.ByID(321424473, item);
+    return $Call.ByID(244842042, item);
 }
 
 /**
  * AddToolVersion 为指定工具登记已经存在的本地可执行文件及其版本号。
  */
 export function AddToolVersion(name: string, version: string, path: string): $CancellablePromise<void> {
-    return $Call.ByID(3732063747, name, version, path);
+    return $Call.ByID(2478392006, name, version, path);
 }
 
 export function AgentControllerCertificate(id: string): $CancellablePromise<string> {
-    return $Call.ByID(3869769924, id);
+    return $Call.ByID(275358085, id);
 }
 
 export function AgentExecutions(id: string, page: number): $CancellablePromise<studio$0.AgentExecutionPage> {
-    return $Call.ByID(547089610, id, page);
+    return $Call.ByID(606948025, id, page);
 }
 
 export function AgentMonitorHistory(id: string): $CancellablePromise<studio$0.AgentSample[] | null> {
-    return $Call.ByID(1418543539, id);
+    return $Call.ByID(422598708, id);
 }
 
 export function AgentOperations(id: string, page: number): $CancellablePromise<studio$0.AgentOperationPage> {
-    return $Call.ByID(3159402983, id, page);
+    return $Call.ByID(316546060, id, page);
 }
 
 /**
@@ -67,23 +67,23 @@ export function AgentOperations(id: string, page: number): $CancellablePromise<s
  * so it must never be used to determine the latest stable desktop or Agent build.
  */
 export function AgentReleaseTags(): $CancellablePromise<string[] | null> {
-    return $Call.ByID(2331599311);
+    return $Call.ByID(1674947014);
 }
 
 export function AgentTerminalOpen(id: string, cols: number, rows: number, filesOnly: boolean): $CancellablePromise<studio$0.SSHConnection> {
-    return $Call.ByID(3086421973, id, cols, rows, filesOnly);
+    return $Call.ByID(2487658834, id, cols, rows, filesOnly);
 }
 
 export function AgentToolPresets(id: string): $CancellablePromise<studio$0.AgentToolPreset[] | null> {
-    return $Call.ByID(3964823185, id);
+    return $Call.ByID(2722356400, id);
 }
 
 export function AgentUpdateCredentials(id: string): $CancellablePromise<studio$0.Credential[] | null> {
-    return $Call.ByID(1823338810, id);
+    return $Call.ByID(2458897811, id);
 }
 
 export function Agents(): $CancellablePromise<studio$0.AgentNode[] | null> {
-    return $Call.ByID(2090053482);
+    return $Call.ByID(3414586835);
 }
 
 /**
@@ -91,72 +91,72 @@ export function Agents(): $CancellablePromise<studio$0.AgentNode[] | null> {
  * executionID 为空时返回所有分组，否则只查询该次执行的制品。
  */
 export function ArtifactGroups(executionID: string): $CancellablePromise<studio$0.ArtifactGroup[] | null> {
-    return $Call.ByID(523749430, executionID);
+    return $Call.ByID(3268762607, executionID);
 }
 
 /**
  * Artifacts 返回所有已登记制品，按创建时间从新到旧排列。
  */
 export function Artifacts(): $CancellablePromise<studio$0.Artifact[] | null> {
-    return $Call.ByID(2711428007);
+    return $Call.ByID(271266340);
 }
 
 /**
- * AutostartEnabled reports whether Build Studio is registered to run at login.
+ * AutostartEnabled reports whether Work Studio is registered to run at login.
  */
 export function AutostartEnabled(): $CancellablePromise<boolean> {
-    return $Call.ByID(53338842);
+    return $Call.ByID(2553090759);
 }
 
 /**
  * Cancel 按执行 ID 请求取消排队中或已开始的任务，最终执行状态可通过 Execution 查询。
  */
 export function Cancel(id: string): $CancellablePromise<void> {
-    return $Call.ByID(1689562726, id);
+    return $Call.ByID(1392005591, id);
 }
 
 /**
  * CancelToolInstall 请求取消指定工具正在进行的安装。当前无安装任务时直接返回。
  */
 export function CancelToolInstall(name: string): $CancellablePromise<void> {
-    return $Call.ByID(3308461395, name);
+    return $Call.ByID(1873615764, name);
 }
 
 /**
  * CheckAllTools 检测所有已找到的工具及已登记的可用版本。
  */
 export function CheckAllTools(): $CancellablePromise<studio$0.Tool[] | null> {
-    return $Call.ByID(3893286390);
+    return $Call.ByID(1152703905);
 }
 
 export function CheckForUpdate(): $CancellablePromise<$models.UpdateInfo | null> {
-    return $Call.ByID(2381466274);
+    return $Call.ByID(3218767639);
 }
 
 /**
  * CheckTool 解析工具当前使用的可执行文件并运行版本检测命令，返回路径和检测到的版本信息。
  */
 export function CheckTool(name: string): $CancellablePromise<studio$0.Tool> {
-    return $Call.ByID(3925474774, name);
+    return $Call.ByID(1116428709, name);
 }
 
 export function ClearAgentOperations(id: string): $CancellablePromise<void> {
-    return $Call.ByID(3205543756, id);
+    return $Call.ByID(2316560577, id);
 }
 
 /**
  * Components 返回流水线编辑器可用的步骤组件定义，例如命令、脚本和归档。
  */
 export function Components(): $CancellablePromise<studio$0.Component[] | null> {
-    return $Call.ByID(1145043312);
+    return $Call.ByID(3830642117);
 }
 
 export function CopyProject(sourceID: string, p: studio$0.Project): $CancellablePromise<studio$0.Project> {
-    return $Call.ByID(3095747298, sourceID, p);
+    return $Call.ByID(3551288261, sourceID, p);
 }
 
 export function CreateAgentConfig(): $CancellablePromise<string> {
-    return $Call.ByID(3385462483);
+    return $Call.ByID(308123884);
 }
 
 /**
@@ -164,77 +164,77 @@ export function CreateAgentConfig(): $CancellablePromise<string> {
  * 传入的流水线必须是新定义，创建和项目关联由核心服务在同一事务完成。
  */
 export function CreateProjectPipeline(projectID: string, p: studio$0.Pipeline): $CancellablePromise<studio$0.Pipeline> {
-    return $Call.ByID(3992491507, projectID, p);
+    return $Call.ByID(735967724, projectID, p);
 }
 
 /**
  * Credentials 返回可供项目导入和流水线选择的凭证元数据。密码、令牌和私钥保存在凭证存储中。
  */
 export function Credentials(): $CancellablePromise<studio$0.Credential[] | null> {
-    return $Call.ByID(1096510738);
+    return $Call.ByID(3865987773);
 }
 
 export function DatabaseCancel(id: string): $CancellablePromise<void> {
-    return $Call.ByID(3037398647, id);
+    return $Call.ByID(1934112150, id);
 }
 
 export function DatabaseClose(id: string): $CancellablePromise<void> {
-    return $Call.ByID(3539309911, id);
+    return $Call.ByID(4017927368, id);
 }
 
 export function DatabaseDeleteScript(profileID: string, id: string, revision: string): $CancellablePromise<void> {
-    return $Call.ByID(1476152461, profileID, id, revision);
+    return $Call.ByID(2443025288, profileID, id, revision);
 }
 
 export function DatabaseDrivers(agentID: string): $CancellablePromise<dbdrivers$0.Driver[] | null> {
-    return $Call.ByID(213023608, agentID);
+    return $Call.ByID(513895867, agentID);
 }
 
 export function DatabaseExport(req: studio$0.DatabaseExport): $CancellablePromise<studio$0.DatabaseFileProgress | null> {
-    return $Call.ByID(2251865807, req);
+    return $Call.ByID(1545563266, req);
 }
 
 export function DatabaseForgetFile(token: string): $CancellablePromise<void> {
-    return $Call.ByID(1712271006, token);
+    return $Call.ByID(2859070915, token);
 }
 
 export function DatabaseImport(req: studio$0.DatabaseImport): $CancellablePromise<studio$0.DatabaseFileProgress> {
-    return $Call.ByID(3912276064, req);
+    return $Call.ByID(3162592761, req);
 }
 
 export function DatabaseInstall(agentID: string, driverID: string): $CancellablePromise<void> {
-    return $Call.ByID(3263067324, agentID, driverID);
+    return $Call.ByID(1581140399, agentID, driverID);
 }
 
 export function DatabaseMarkScriptOpened(profileID: string, id: string, revision: string): $CancellablePromise<void> {
-    return $Call.ByID(2857696538, profileID, id, revision);
+    return $Call.ByID(2453754075, profileID, id, revision);
 }
 
 export function DatabaseMock(req: studio$0.DatabaseMock): $CancellablePromise<studio$0.DatabaseFileProgress> {
-    return $Call.ByID(4073301199, req);
+    return $Call.ByID(254900466, req);
 }
 
 export function DatabaseMockPreview(req: studio$0.DatabaseMock): $CancellablePromise<studio$0.DatabaseMockPreview> {
-    return $Call.ByID(2849734937, req);
+    return $Call.ByID(1417677838, req);
 }
 
 export function DatabaseNotes(id: string): $CancellablePromise<string> {
-    return $Call.ByID(2873228358, id);
+    return $Call.ByID(3549884681, id);
 }
 
 export function DatabaseOpen(id: string): $CancellablePromise<agentprotocol$0.DBResponse> {
-    return $Call.ByID(1540726693, id);
+    return $Call.ByID(4081891156, id);
 }
 
 /**
  * Opening a script only produces an editor buffer. It never executes SQL.
  */
 export function DatabaseOpenScript(): $CancellablePromise<$models.DatabaseScript | null> {
-    return $Call.ByID(2842691178);
+    return $Call.ByID(747854767);
 }
 
 export function DatabasePickFile(): $CancellablePromise<string> {
-    return $Call.ByID(2079790954);
+    return $Call.ByID(3926084523);
 }
 
 /**
@@ -242,140 +242,140 @@ export function DatabasePickFile(): $CancellablePromise<string> {
  * file later by token, but cannot supply an arbitrary local filesystem path.
  */
 export function DatabasePreview(options: dbfile$0.Options): $CancellablePromise<studio$0.DatabasePreview | null> {
-    return $Call.ByID(3205886291, options);
+    return $Call.ByID(249747824, options);
 }
 
 export function DatabaseProfiles(): $CancellablePromise<studio$0.DatabaseProfile[] | null> {
-    return $Call.ByID(3956154491);
+    return $Call.ByID(491940406);
 }
 
 export function DatabaseReadScript(profileID: string, id: string): $CancellablePromise<studio$0.SQLScript> {
-    return $Call.ByID(2546498230, profileID, id);
+    return $Call.ByID(3925903291, profileID, id);
 }
 
 export function DatabaseRemove(id: string): $CancellablePromise<void> {
-    return $Call.ByID(2989019401, id);
+    return $Call.ByID(546301412, id);
 }
 
 export function DatabaseRun(id: string, req: agentprotocol$0.DBRequest): $CancellablePromise<agentprotocol$0.DBResponse> {
-    return $Call.ByID(8052838, id, req);
+    return $Call.ByID(3821267889, id, req);
 }
 
 export function DatabaseSave(settings: studio$0.DatabaseSettings): $CancellablePromise<studio$0.DatabaseProfile> {
-    return $Call.ByID(896003468, settings);
+    return $Call.ByID(396431377, settings);
 }
 
 export function DatabaseSaveNotes(id: string, notes: string): $CancellablePromise<void> {
-    return $Call.ByID(3813936145, id, notes);
+    return $Call.ByID(2267409198, id, notes);
 }
 
 export function DatabaseSaveScript(script: $models.DatabaseScript): $CancellablePromise<string> {
-    return $Call.ByID(3075759735, script);
+    return $Call.ByID(3665455262, script);
 }
 
 export function DatabaseScripts(profileID: string): $CancellablePromise<studio$0.SQLScript[] | null> {
-    return $Call.ByID(3054835743, profileID);
+    return $Call.ByID(3988351380, profileID);
 }
 
 export function DatabaseStopTransfer(sessionID: string): $CancellablePromise<void> {
-    return $Call.ByID(102024106, sessionID);
+    return $Call.ByID(2624026271, sessionID);
 }
 
 export function DatabaseStoreScript(script: studio$0.SQLScript): $CancellablePromise<studio$0.SQLScript> {
-    return $Call.ByID(3155659673, script);
+    return $Call.ByID(2254150538, script);
 }
 
 export function DatabaseTest(settings: studio$0.DatabaseSettings): $CancellablePromise<agentprotocol$0.DBResponse> {
-    return $Call.ByID(2258675217, settings);
+    return $Call.ByID(2290211440, settings);
 }
 
 export function DeleteAgent(id: string): $CancellablePromise<void> {
-    return $Call.ByID(1004767316, id);
+    return $Call.ByID(1672938443, id);
 }
 
 /**
  * DeleteAllArtifacts 清理全部归档文件及对应的制品记录，返回删除的记录数。
  */
 export function DeleteAllArtifacts(): $CancellablePromise<number> {
-    return $Call.ByID(2133401257);
+    return $Call.ByID(47996984);
 }
 
 /**
  * DeleteArtifact 按制品 ID 删除归档文件和数据库记录，ctx 传入核心删除流程。
  */
 export function DeleteArtifact(id: string): $CancellablePromise<void> {
-    return $Call.ByID(4224980321, id);
+    return $Call.ByID(2439358332, id);
 }
 
 /**
  * DeleteCredential 按 ID 删除凭证。流水线仍在引用该凭证时，核心服务会返回错误。
  */
 export function DeleteCredential(id: string): $CancellablePromise<void> {
-    return $Call.ByID(46794086, id);
+    return $Call.ByID(3051458811, id);
 }
 
 /**
  * DeleteGlobalVariable 删除指定的自定义变量。默认变量受保护。
  */
 export function DeleteGlobalVariable(id: string): $CancellablePromise<void> {
-    return $Call.ByID(78212460, id);
+    return $Call.ByID(571849873, id);
 }
 
 /**
  * DeletePipeline 按 ID 删除自定义流水线。若它仍是项目的构建流水线或执行工作流，核心服务会返回错误。
  */
 export function DeletePipeline(id: string): $CancellablePromise<void> {
-    return $Call.ByID(1867315849, id);
+    return $Call.ByID(2108327048, id);
 }
 
 /**
  * DeletePipelineTag 删除指定标签。默认开发标签和仍被流水线引用的标签会触发错误。
  */
 export function DeletePipelineTag(id: string): $CancellablePromise<void> {
-    return $Call.ByID(2475889039, id);
+    return $Call.ByID(2956282776, id);
 }
 
 /**
  * DeleteProject 按 ID 删除项目登记。
  */
 export function DeleteProject(id: string): $CancellablePromise<void> {
-    return $Call.ByID(2357370252, id);
+    return $Call.ByID(2922982815, id);
 }
 
 /**
  * DeployAgent 只允许上传本次生成的证书私钥和桌面端内置的 Agent，不接受前端传入的本机路径。
  */
 export function DeployAgent(request: studio$0.AgentDeployRequest): $CancellablePromise<studio$0.AgentDeployResult> {
-    return $Call.ByID(390492780, request);
+    return $Call.ByID(151949351, request);
 }
 
 export function DownloadUpdate(): $CancellablePromise<void> {
-    return $Call.ByID(2444527565);
+    return $Call.ByID(2018814452);
 }
 
 /**
  * Execution 按 ID 返回一条执行记录，包括当前任务状态和各步骤的结果。
  */
 export function Execution(id: string): $CancellablePromise<studio$0.Execution> {
-    return $Call.ByID(520305538, id);
+    return $Call.ByID(1556507505, id);
 }
 
 /**
  * ExecutionPage 返回执行中心当前页的记录及匹配总数。
  */
 export function ExecutionPage(page: number, status: string, projectID: string, keyword: string): $CancellablePromise<studio$0.ExecutionPage> {
-    return $Call.ByID(2199586729, page, status, projectID, keyword);
+    return $Call.ByID(2255540914, page, status, projectID, keyword);
 }
 
 /**
  * Executions 返回历史执行列表，按创建时间从新到旧排列。
  */
 export function Executions(): $CancellablePromise<studio$0.Execution[] | null> {
-    return $Call.ByID(3273088099);
+    return $Call.ByID(240808998);
 }
 
 export function ExportEnvironment(password: string): $CancellablePromise<boolean> {
-    return $Call.ByID(1555341871, password);
+    return $Call.ByID(1857116824, password);
 }
 
 /**
@@ -383,25 +383,25 @@ export function ExportEnvironment(password: string): $CancellablePromise<boolean
  * 对话框返回空路径时结束操作。选定路径后，由核心服务将日志导出到新文件。
  */
 export function ExportLog(id: string): $CancellablePromise<void> {
-    return $Call.ByID(2141376504, id);
+    return $Call.ByID(2807906175, id);
 }
 
 export function FetchSSHHostKey(host: string): $CancellablePromise<studio$0.SSHHostKey> {
-    return $Call.ByID(3364261967, host);
+    return $Call.ByID(1920401472, host);
 }
 
 /**
  * GenerateAgentCertificate 在用户选择的目录下生成独立的 Agent 证书目录。
  */
 export function GenerateAgentCertificate(host: string): $CancellablePromise<studio$0.AgentCertificate | null> {
-    return $Call.ByID(3741061479, host);
+    return $Call.ByID(3992119282, host);
 }
 
 /**
  * GlobalVariables 返回工作区的默认变量、自定义变量及其原始值。
  */
 export function GlobalVariables(): $CancellablePromise<studio$0.GlobalVariable[] | null> {
-    return $Call.ByID(1246281292);
+    return $Call.ByID(2456609759);
 }
 
 /**
@@ -409,30 +409,30 @@ export function GlobalVariables(): $CancellablePromise<studio$0.GlobalVariable[]
  * ctx 随调用传入构建引擎，可用于取消克隆和导入期间的 Git 状态查询。
  */
 export function Import(r: studio$0.ImportRequest): $CancellablePromise<studio$0.Project> {
-    return $Call.ByID(620572585, r);
+    return $Call.ByID(2584756160, r);
 }
 
 export function ImportEnvironment(password: string): $CancellablePromise<boolean> {
-    return $Call.ByID(1131970430, password);
+    return $Call.ByID(40259953, password);
 }
 
 /**
  * Info 返回当前平台、构建引擎使用的数据目录、系统托盘开关和应用版本。
  */
 export function Info(): $CancellablePromise<$models.DesktopInfo> {
-    return $Call.ByID(1130976088);
+    return $Call.ByID(734554241);
 }
 
 export function InspectAgentTools(id: string): $CancellablePromise<void> {
-    return $Call.ByID(1064265400, id);
+    return $Call.ByID(2556105379, id);
 }
 
 export function InstallAgentTool(request: studio$0.AgentToolInstall): $CancellablePromise<void> {
-    return $Call.ByID(1609739550, request);
+    return $Call.ByID(1958984215, request);
 }
 
 export function InstallAgentToolPresets(id: string, name: string, versions: string[] | null): $CancellablePromise<number> {
-    return $Call.ByID(2033240442, id, name, versions);
+    return $Call.ByID(1606222537, id, name, versions);
 }
 
 /**
@@ -440,46 +440,46 @@ export function InstallAgentToolPresets(id: string, name: string, versions: stri
  * 同一工具同时只允许一次安装，单个版本失败后仍会尝试其余选定版本并汇总错误。
  */
 export function InstallToolVersions(name: string, versions: string[] | null): $CancellablePromise<void> {
-    return $Call.ByID(353304368, name, versions);
+    return $Call.ByID(3585803227, name, versions);
 }
 
 /**
  * MoveProject 保存项目相对于目标项目的位置。
  */
 export function MoveProject(projectID: string, anchorID: string, after: boolean): $CancellablePromise<void> {
-    return $Call.ByID(804792218, projectID, anchorID, after);
+    return $Call.ByID(1334098605, projectID, anchorID, after);
 }
 
 export function MoveProjectInGroup(projectID: string, anchorID: string, after: boolean): $CancellablePromise<void> {
-    return $Call.ByID(3508842284, projectID, anchorID, after);
+    return $Call.ByID(3448431193, projectID, anchorID, after);
 }
 
 /**
  * OpenArtifactFolder 按制品 ID 查找归档路径，再通过系统文件管理器打开文件所在目录。
  */
 export function OpenArtifactFolder(id: string): $CancellablePromise<void> {
-    return $Call.ByID(1534447102, id);
+    return $Call.ByID(286806407, id);
 }
 
 /**
  * OpenDataFolder 通过系统文件管理器打开当前构建引擎的数据根目录。
  */
 export function OpenDataFolder(): $CancellablePromise<void> {
-    return $Call.ByID(2243230872);
+    return $Call.ByID(3918766397);
 }
 
 /**
  * Overview 返回首页所需的项目、最近执行、运行和排队数量、制品统计及近七天趋势。
  */
 export function Overview(): $CancellablePromise<studio$0.Overview> {
-    return $Call.ByID(3102441543);
+    return $Call.ByID(2939346174);
 }
 
 /**
  * PickAgentCertificate 只导入服务器的公钥证书。
  */
 export function PickAgentCertificate(): $CancellablePromise<studio$0.AgentCertificate | null> {
-    return $Call.ByID(2067623769);
+    return $Call.ByID(1834610048);
 }
 
 /**
@@ -487,25 +487,25 @@ export function PickAgentCertificate(): $CancellablePromise<studio$0.AgentCertif
  * 返回选择的路径或对话框错误，后续由 Import 校验目录并登记项目。
  */
 export function PickFolder(): $CancellablePromise<string> {
-    return $Call.ByID(969976021);
+    return $Call.ByID(1680515272);
 }
 
 export function PipelineHistory(pipelineID: string): $CancellablePromise<studio$0.Pipeline[] | null> {
-    return $Call.ByID(2006192418, pipelineID);
+    return $Call.ByID(2040928409, pipelineID);
 }
 
 /**
  * PipelineTags 按登记顺序返回流水线标签，供编辑器选择。
  */
 export function PipelineTags(): $CancellablePromise<studio$0.PipelineTag[] | null> {
-    return $Call.ByID(1955804427);
+    return $Call.ByID(578196218);
 }
 
 /**
  * Pipelines 返回自定义流水线的当前版本及内置模板，供列表和编辑器使用。
  */
 export function Pipelines(): $CancellablePromise<studio$0.Pipeline[] | null> {
-    return $Call.ByID(1919430787);
+    return $Call.ByID(189299484);
 }
 
 /**
@@ -513,21 +513,21 @@ export function Pipelines(): $CancellablePromise<studio$0.Pipeline[] | null> {
  * 计划中的 Problems 用于展示配置问题，Approval 供用户确认后提交给 Start。
  */
 export function Preview(r: studio$0.RunRequest): $CancellablePromise<studio$0.Plan> {
-    return $Call.ByID(1166627616, r);
+    return $Call.ByID(669191987, r);
 }
 
 /**
  * ProjectImportHistory 返回添加项目时可以复用的最近来源。
  */
 export function ProjectImportHistory(): $CancellablePromise<studio$0.ProjectImportSource[] | null> {
-    return $Call.ByID(1785487624);
+    return $Call.ByID(4145346417);
 }
 
 /**
  * Projects 按项目管理中的顺序读取已登记项目。
  */
 export function Projects(): $CancellablePromise<studio$0.Project[] | null> {
-    return $Call.ByID(3202816430);
+    return $Call.ByID(2794375923);
 }
 
 /**
@@ -535,92 +535,92 @@ export function Projects(): $CancellablePromise<studio$0.Project[] | null> {
  * exit 遵循窗口关闭设置。quit 对应用户明确确认的退出程序操作。
  */
 export function Quit(action: string): $CancellablePromise<void> {
-    return $Call.ByID(3076610595, action);
+    return $Call.ByID(54979274, action);
 }
 
 export function ReadAgentShell(id: string, runID: string): $CancellablePromise<agentprotocol$0.ShellEvent> {
-    return $Call.ByID(978826309, id, runID);
+    return $Call.ByID(542206212, id, runID);
 }
 
 /**
  * ReadLog 从指定字节偏移读取一页执行日志。前端可使用返回的 Offset 继续读取新增内容。
  */
 export function ReadLog(id: string, offset: number): $CancellablePromise<studio$0.LogPage> {
-    return $Call.ByID(3769100010, id, offset);
+    return $Call.ByID(1079266405, id, offset);
 }
 
 export function RemoveAgentTool(id: string, name: string, version: string): $CancellablePromise<void> {
-    return $Call.ByID(3772829535, id, name, version);
+    return $Call.ByID(105678412, id, name, version);
 }
 
 /**
  * RestartAgent 使用原部署账户重启已安装的 Agent，并重新连接测试。
  */
 export function RestartAgent(request: studio$0.AgentUpdateRequest): $CancellablePromise<studio$0.AgentUpdateResult> {
-    return $Call.ByID(873441956, request);
+    return $Call.ByID(1634609137, request);
 }
 
 export function RestartForUpdate(): $CancellablePromise<void> {
-    return $Call.ByID(3704155811);
+    return $Call.ByID(1902576046);
 }
 
 export function RestorePipelineVersion(pipelineID: string, version: number, currentVersion: number): $CancellablePromise<studio$0.Pipeline> {
-    return $Call.ByID(575121476, pipelineID, version, currentVersion);
+    return $Call.ByID(2186479749, pipelineID, version, currentVersion);
 }
 
 export function SSHCancelTransfer(id: string): $CancellablePromise<void> {
-    return $Call.ByID(158439959, id);
+    return $Call.ByID(2847110344, id);
 }
 
 export function SSHClose(id: string): $CancellablePromise<void> {
-    return $Call.ByID(1844164314, id);
+    return $Call.ByID(3182703003, id);
 }
 
 export function SSHDownload(id: string, remote: string): $CancellablePromise<boolean> {
-    return $Call.ByID(2217045206, id, remote);
+    return $Call.ByID(1571611137, id, remote);
 }
 
 export function SSHList(id: string, directory: string): $CancellablePromise<studio$0.SSHDirectory> {
-    return $Call.ByID(1351791674, id, directory);
+    return $Call.ByID(1131388201, id, directory);
 }
 
 export function SSHMkdir(id: string, path: string): $CancellablePromise<void> {
-    return $Call.ByID(3422359341, id, path);
+    return $Call.ByID(3222226944, id, path);
 }
 
 export function SSHOpen(credentialID: string, revision: string, confirmedFingerprint: string, cols: number, rows: number, filesOnly: boolean): $CancellablePromise<studio$0.SSHConnection> {
-    return $Call.ByID(867715822, credentialID, revision, confirmedFingerprint, cols, rows, filesOnly);
+    return $Call.ByID(1967366481, credentialID, revision, confirmedFingerprint, cols, rows, filesOnly);
 }
 
 export function SSHRead(id: string): $CancellablePromise<studio$0.SSHOutput> {
-    return $Call.ByID(930234982, id);
+    return $Call.ByID(2376342285, id);
 }
 
 export function SSHRemove(id: string, path: string): $CancellablePromise<void> {
-    return $Call.ByID(3036853962, id, path);
+    return $Call.ByID(2085067749, id, path);
 }
 
 export function SSHRename(id: string, path: string, newPath: string): $CancellablePromise<void> {
-    return $Call.ByID(519982120, id, path, newPath);
+    return $Call.ByID(3697630651, id, path, newPath);
 }
 
 export function SSHResize(id: string, cols: number, rows: number): $CancellablePromise<void> {
-    return $Call.ByID(4129166690, id, cols, rows);
+    return $Call.ByID(630981865, id, cols, rows);
 }
 
 /**
  * 只有原生文件对话框能指定本机读写路径，前端仅传递会话标识和远程路径。
  */
 export function SSHUpload(id: string, directory: string): $CancellablePromise<boolean> {
-    return $Call.ByID(823398915, id, directory);
+    return $Call.ByID(892035716, id, directory);
 }
 
 export function SSHWrite(id: string, data: string): $CancellablePromise<void> {
-    return $Call.ByID(1149996201, id, data);
+    return $Call.ByID(501738148, id, data);
 }
 
 export function SaveAgent(request: studio$0.AgentNodeRequest): $CancellablePromise<studio$0.AgentNode> {
-    return $Call.ByID(1851503834, request);
+    return $Call.ByID(1077415141, request);
 }
 
 /**
@@ -628,14 +628,14 @@ export function SaveAgent(request: studio$0.AgentNodeRequest): $CancellablePromi
  * 返回值包含凭证元数据和新的修订号，供后续编辑或执行计划引用。
  */
 export function SaveCredential(request: studio$0.CredentialRequest): $CancellablePromise<studio$0.Credential> {
-    return $Call.ByID(656528884, request);
+    return $Call.ByID(3599215853, request);
 }
 
 /**
  * SaveGlobalVariable 新建或更新供流水线预览使用的自定义变量。
  */
 export function SaveGlobalVariable(variable: studio$0.GlobalVariable): $CancellablePromise<studio$0.GlobalVariable> {
-    return $Call.ByID(771556558, variable);
+    return $Call.ByID(2141116207, variable);
 }
 
 /**
@@ -643,14 +643,14 @@ export function SaveGlobalVariable(variable: studio$0.GlobalVariable): $Cancella
  * 更新时核心服务校验提交的版本号，检测编辑期间发生的其他保存。
  */
 export function SavePipeline(p: studio$0.Pipeline): $CancellablePromise<studio$0.Pipeline> {
-    return $Call.ByID(4148189423, p);
+    return $Call.ByID(4173371498, p);
 }
 
 /**
  * SavePipelineTag 创建或更新流水线标签。核心服务校验名称及标签标识，并返回保存后的标签。
  */
 export function SavePipelineTag(tag: studio$0.PipelineTag): $CancellablePromise<studio$0.PipelineTag> {
-    return $Call.ByID(1878458405, tag);
+    return $Call.ByID(3800338482, tag);
 }
 
 /**
@@ -658,77 +658,77 @@ export function SavePipelineTag(tag: studio$0.PipelineTag): $CancellablePromise<
  * 核心服务会保留原有的项目来源和根目录，校验工作目录及关联流水线。
  */
 export function SaveProject(p: studio$0.Project): $CancellablePromise<studio$0.Project> {
-    return $Call.ByID(4168343786, p);
+    return $Call.ByID(3773255233, p);
 }
 
 /**
  * SetAutostart changes the login registration for the current Windows user.
  */
 export function SetAutostart(enabled: boolean): $CancellablePromise<void> {
-    return $Call.ByID(933838745, enabled);
+    return $Call.ByID(1518761904, enabled);
 }
 
 /**
  * SetBuildConcurrency 保存控制端可以同时运行的本机构建数量。
  */
 export function SetBuildConcurrency(limit: number): $CancellablePromise<void> {
-    return $Call.ByID(2224163027, limit);
+    return $Call.ByID(2114682680, limit);
 }
 
 /**
  * SetBuildTimeoutMinutes 保存新提交构建的整体时限，单位为分钟。
  */
 export function SetBuildTimeoutMinutes(minutes: number): $CancellablePromise<void> {
-    return $Call.ByID(1696827420, minutes);
+    return $Call.ByID(465359065, minutes);
 }
 
 /**
  * SetQuitOnClose 保存当前工作区的窗口关闭行为。
  */
 export function SetQuitOnClose(enabled: boolean): $CancellablePromise<void> {
-    return $Call.ByID(3860753618, enabled);
+    return $Call.ByID(1297043663, enabled);
 }
 
 /**
  * SetTool 配置工具的全局可执行文件路径。空路径会清除显式配置，恢复核心服务的自动查找。
  */
 export function SetTool(name: string, path: string): $CancellablePromise<void> {
-    return $Call.ByID(25040502, name, path);
+    return $Call.ByID(1903233417, name, path);
 }
 
 /**
  * SetToolVersion 将某个已登记且路径可用的版本设为工具的全局默认版本。
  */
 export function SetToolVersion(name: string, version: string): $CancellablePromise<void> {
-    return $Call.ByID(1081579674, name, version);
+    return $Call.ByID(2839836659, name, version);
 }
 
 /**
  * Start 提交已确认的执行请求。核心服务重新生成计划并校验 Approval，校验通过后返回已入队的执行记录。
  */
 export function Start(r: studio$0.RunRequest): $CancellablePromise<studio$0.Execution> {
-    return $Call.ByID(1541965960, r);
+    return $Call.ByID(4028817915, r);
 }
 
 export function StartAgentShell(id: string, name: string): $CancellablePromise<string> {
-    return $Call.ByID(1251434069, id, name);
+    return $Call.ByID(2750459802, id, name);
 }
 
 export function StopAgentShell(id: string, runID: string): $CancellablePromise<void> {
-    return $Call.ByID(980505089, id, runID);
+    return $Call.ByID(2471264820, id, runID);
 }
 
 export function TestAgent(id: string): $CancellablePromise<void> {
-    return $Call.ByID(1515802817, id);
+    return $Call.ByID(2541566826, id);
 }
 
 /**
  * Tools 返回工具目录及各工具的当前解析路径、已登记版本和可安装的预设版本。
  */
 export function Tools(): $CancellablePromise<studio$0.Tool[] | null> {
-    return $Call.ByID(139498295);
+    return $Call.ByID(3921182440);
 }
 
 export function UpdateAgent(request: studio$0.AgentUpdateRequest): $CancellablePromise<studio$0.AgentUpdateResult> {
-    return $Call.ByID(2843246598, request);
+    return $Call.ByID(77840377, request);
 }

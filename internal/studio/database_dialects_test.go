@@ -4,13 +4,13 @@ import (
 	"strings"
 	"testing"
 
-	"build-studio/internal/agentruntime"
-	p "build-studio/pkg/agentprotocol"
+	"work-studio/internal/agentruntime"
+	p "work-studio/pkg/agentprotocol"
 )
 
 func verifyMySQLComments(t *testing.T, d *nativeDatabase) {
 	t.Helper()
-	prefix := "bs_note_" + p.ID()[:8]
+	prefix := "ws_note_" + p.ID()[:8]
 	for _, suffix := range []string{"a", "b"} {
 		name := prefix + suffix
 		d.create("CREATE TABLE "+name+" (id INT PRIMARY KEY, title VARCHAR(32) COMMENT '书名') COMMENT='图书"+suffix+"'", "DROP TABLE "+name)
@@ -29,7 +29,7 @@ func verifyMySQLComments(t *testing.T, d *nativeDatabase) {
 func TestDatabaseMySQLNative(t *testing.T) {
 	d, cfg := openNativeDatabase(t, "mysql")
 	verifyMySQLComments(t, d)
-	table := "bs_my_" + p.ID()[:8]
+	table := "ws_my_" + p.ID()[:8]
 	if cfg.SSL && cellAt(d.read("SHOW STATUS LIKE 'Ssl_cipher'"), 0, 1) == "" {
 		t.Fatal("MySQL session did not negotiate TLS")
 	}
@@ -66,7 +66,7 @@ func TestDatabaseMySQLNative(t *testing.T) {
 func TestDatabaseMariaDBNative(t *testing.T) {
 	d, _ := openNativeDatabase(t, "mariadb")
 	verifyMySQLComments(t, d)
-	table := "bs_ma_" + p.ID()[:8]
+	table := "ws_ma_" + p.ID()[:8]
 	seq := table + "_seq"
 	d.create("CREATE TABLE "+table+" (id INT PRIMARY KEY,val VARCHAR(64)) WITH SYSTEM VERSIONING", "DROP TABLE "+table)
 	if cellAt(d.exec("INSERT INTO "+table+" VALUES(1,'保留') RETURNING val"), 0, 0) != "保留" {
@@ -93,7 +93,7 @@ func TestDatabaseMariaDBNative(t *testing.T) {
 
 func TestDatabaseOceanBaseNative(t *testing.T) {
 	d, _ := openNativeDatabase(t, "oceanbase")
-	table := "bs_ob_" + p.ID()[:8]
+	table := "ws_ob_" + p.ID()[:8]
 	d.create("CREATE TABLE "+table+" (id BIGINT NOT NULL,city VARCHAR(32),amount DECIMAL(18,2),PRIMARY KEY(id)) PARTITION BY HASH(id) PARTITIONS 4", "DROP TABLE "+table)
 	d.exec("INSERT INTO " + table + " SELECT 1,'杭州',1.20 FROM DUAL")
 	d.exec("INSERT INTO " + table + " VALUES (1,'深圳',12.34) ON DUPLICATE KEY UPDATE city=VALUES(city)")
@@ -111,7 +111,7 @@ func TestDatabaseOceanBaseNative(t *testing.T) {
 
 func TestDatabaseClickHouseNative(t *testing.T) {
 	d, _ := openNativeDatabase(t, "clickhouse")
-	table := "bs_ch_" + p.ID()[:8]
+	table := "ws_ch_" + p.ID()[:8]
 	d.create("CREATE TABLE "+table+` (day Date,id UInt64,rev UInt32,tags Array(String),doc String)
  ENGINE=ReplacingMergeTree(rev) PARTITION BY toYYYYMM(day) ORDER BY (day,id)`, "DROP TABLE "+table)
 	d.exec("INSERT INTO " + table + ` VALUES ('2026-02-01',18446744073709551615,1,['旧'],'{}'),

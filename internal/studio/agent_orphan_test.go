@@ -29,13 +29,13 @@ func TestClearOrphanedUnit(t *testing.T) {
 		{"user", "/fixture/.config/systemd/user", "default.target.wants", "systemctl --user --no-ask-password"},
 	} {
 		t.Run(scope.name, func(t *testing.T) {
-			host := deployHost{root: scope.name == "root", dir: "/fixture/buildstudio-agent-18765"}
+			host := deployHost{root: scope.name == "root", dir: "/fixture/workstudio-agent-18765"}
 			if err := host.clearOrphanedUnit(conn); err != nil {
 				t.Fatal(err)
 			}
 			script := <-scripts
 			for _, want := range []string{
-				"dir=" + host.dir, "unit=buildstudio-agent-18765.service",
+				"dir=" + host.dir, "unit=workstudio-agent-18765.service",
 				"link=" + scope.base + "/$unit", "wants=" + scope.base + "/" + scope.wants + "/$unit",
 				scope.ctl + " daemon-reload", scope.ctl + " show --property=LoadState",
 			} {
@@ -98,9 +98,9 @@ func testOrphanLinks(t *testing.T, script, wantsDir string) {
 		{"live unit", "inactive", ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			const unit = "buildstudio-agent-18765.service"
+			const unit = "workstudio-agent-18765.service"
 			dir := t.TempDir()
-			target := filepath.Join(dir, "buildstudio-agent-18765", unit)
+			target := filepath.Join(dir, "workstudio-agent-18765", unit)
 			link := filepath.Join(dir, "units", unit)
 			wants := filepath.Join(dir, "units", wantsDir, unit)
 			if err := os.MkdirAll(filepath.Dir(wants), 0700); err != nil {

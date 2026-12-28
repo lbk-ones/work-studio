@@ -6,9 +6,9 @@ import (
 	"strings"
 	"testing"
 
-	"build-studio/internal/agentruntime"
-	"build-studio/internal/dbdrivers"
-	p "build-studio/pkg/agentprotocol"
+	"work-studio/internal/agentruntime"
+	"work-studio/internal/dbdrivers"
+	p "work-studio/pkg/agentprotocol"
 )
 
 // Run only on disposable instances with permission to create namespaces.
@@ -26,7 +26,7 @@ func TestDatabaseNamespaceIdentity(t *testing.T) {
 	mysql := cfg.Engine == "mysql" || cfg.Engine == "mariadb"
 	quoted := func(name string) string { return quote + strings.ReplaceAll(name, quote, quote+quote) + quote }
 	name := "图_表% ." + quote + "x"
-	prefix := "bs_" + p.ID()[:8] + "_"
+	prefix := "ws_" + p.ID()[:8] + "_"
 	var targets []p.DBRequest
 	for i := 1; i <= 2; i++ {
 		owner := fmt.Sprintf("%s%d", prefix, i)
@@ -158,7 +158,7 @@ func TestDatabaseMetadata(t *testing.T) {
 		t.Errorf("relation accepted by non-relation endpoint: %v (%s)", err, bad.SQLState)
 	}
 
-	name := "bsm_" + p.ID()[:8]
+	name := "wsm_" + p.ID()[:8]
 	table, view := name+"_t", name+"_v"
 	create, _ := databaseTestTable(cfg.Engine, table)
 	d.create(create, "DROP TABLE "+table)

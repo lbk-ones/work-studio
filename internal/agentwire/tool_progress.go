@@ -4,7 +4,7 @@ import (
 	"io"
 	"time"
 
-	p "build-studio/pkg/agentprotocol"
+	p "work-studio/pkg/agentprotocol"
 )
 
 // ToolProgress 接收一条工具链安装进度。回调为 nil 时可通过 Step 跳过上报。

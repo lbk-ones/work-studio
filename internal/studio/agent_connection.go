@@ -14,9 +14,10 @@ import (
 	"sync/atomic"
 	"time"
 
-	"build-studio/internal/agentruntime"
-	"build-studio/internal/agentwire"
-	p "build-studio/pkg/agentprotocol"
+	"work-studio/internal/agentruntime"
+	"work-studio/internal/agentwire"
+	p "work-studio/pkg/agentprotocol"
+
 	"github.com/coder/websocket"
 	"github.com/gogf/gf/v2/database/gdb"
 )

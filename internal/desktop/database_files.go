@@ -6,8 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 
-	"build-studio/internal/dbfile"
-	"build-studio/internal/studio"
+	"work-studio/internal/dbfile"
+	"work-studio/internal/studio"
 )
 
 func (s *Service) databaseProgress(progress studio.DatabaseFileProgress) {

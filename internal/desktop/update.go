@@ -20,7 +20,7 @@ type UpdateInfo struct {
 }
 
 func isReleaseBuild() bool {
-	return productionBuild && os.Getenv("BUILD_STUDIO_DEV") != "1"
+	return productionBuild && os.Getenv("WORK_STUDIO_DEV") != "1"
 }
 
 // ConfigureUpdater connects production builds to the project's GitHub Releases.

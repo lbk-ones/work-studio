@@ -1,13 +1,13 @@
 [Desktop Entry]
 Version=1.0
-Name=Build Studio
+Name=Work Studio
 Comment=Local build workspace
 # The Exec line includes %u to pass the URL to the application
-Exec=/usr/local/bin/buildstudio %u
+Exec=/usr/local/bin/workstudio %u
 Terminal=false
 Type=Application
-Icon=buildstudio
+Icon=workstudio
 Categories=Utility;
-StartupWMClass=buildstudio
+StartupWMClass=workstudio
 
  

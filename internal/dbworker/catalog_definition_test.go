@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	p "build-studio/pkg/agentprotocol"
+	p "work-studio/pkg/agentprotocol"
 )
 
 // The real worker runs against H2 fixtures in a private JVM. These tests

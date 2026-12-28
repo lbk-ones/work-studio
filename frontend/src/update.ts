@@ -1,6 +1,6 @@
 import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
-import type { UpdateInfo } from '../bindings/build-studio/internal/desktop/models'
+import type { UpdateInfo } from '../bindings/work-studio/internal/desktop/models'
 import { api, errorText } from './studio'
 
 type UpdateStage = 'idle' | 'checking' | 'current' | 'available' | 'downloading' | 'ready' | 'restarting'

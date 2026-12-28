@@ -12,7 +12,7 @@ import (
 	"time"
 	"unicode/utf8"
 
-	p "build-studio/pkg/agentprotocol"
+	p "work-studio/pkg/agentprotocol"
 )
 
 type mockValue func(row int64) string

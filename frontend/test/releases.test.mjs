@@ -2,12 +2,12 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { agentDownloadURL, releaseTag } from '../src/releases.ts'
 
-const releases = 'https://github.com/lbk-ones/build-studio/releases'
+const releases = 'https://github.com/lbk-ones/work-studio/releases'
 
 test('Agent downloads use official release assets for all six targets, even without a version list', () => {
   for (const os of ['windows', 'darwin', 'linux']) {
     for (const arch of ['amd64', 'arm64']) {
-      const name = 'buildstudio-agent-' + os + '-' + arch + (os === 'windows' ? '.exe' : '.tar.gz')
+      const name = 'workstudio-agent-' + os + '-' + arch + (os === 'windows' ? '.exe' : '.tar.gz')
       assert.equal(agentDownloadURL('latest', os, arch), releases + '/latest/download/' + name)
       for (const version of ['1.0.32', ' v1.0.32 '])
         assert.equal(agentDownloadURL(version, os, arch), releases + '/download/v1.0.32/' + name)

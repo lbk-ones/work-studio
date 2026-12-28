@@ -123,7 +123,7 @@ function set(key: string, value: string) {
         <ReferenceInput :model-value="settings.remoteExecutable" placeholder="默认 act（SSH 主机的 PATH）" @update:model-value="set('remoteExecutable', $event)" />
       </el-form-item>
       <el-form-item label="远程数据目录">
-        <ReferenceInput :model-value="settings.remoteDataDir" placeholder="默认 ~/.build-studio" @update:model-value="set('remoteDataDir', $event)" />
+        <ReferenceInput :model-value="settings.remoteDataDir" placeholder="默认 ~/.work-studio" @update:model-value="set('remoteDataDir', $event)" />
       </el-form-item>
     </div>
     <el-form-item label="归档上传到 Act 的制品">

@@ -14,7 +14,7 @@ import (
 	"runtime"
 	"strings"
 
-	"build-studio/internal/process"
+	"work-studio/internal/process"
 )
 
 //go:embed java/*.java
@@ -31,7 +31,7 @@ var javaEnv = JDBCEnvironment()
 func JDBCEnvironment() []string {
 	env := []string{
 		"_JAVA_OPTIONS=", "JAVA_TOOL_OPTIONS=", "JDK_JAVA_OPTIONS=", "JDK_JAVAC_OPTIONS=",
-		"CLASSPATH=", "BUILD_STUDIO_AGENT_PASSWORD=",
+		"CLASSPATH=", "WORK_STUDIO_AGENT_PASSWORD=",
 	}
 	if runtime.GOOS == "linux" {
 		locale := cmp.Or(os.Getenv("LC_ALL"), os.Getenv("LC_CTYPE"), os.Getenv("LANG"))

@@ -1,6 +1,6 @@
 import { ref } from 'vue'
 
-const key = 'build-studio.sql.font-size'
+const key = 'work-studio.sql.font-size'
 const minimum = 10, maximum = 28
 
 // All mounted SQL views, including the other half of a split, use this size.

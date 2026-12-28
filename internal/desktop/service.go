@@ -1,7 +1,6 @@
 package desktop
 
 import (
-	"build-studio/internal/studio"
 	"context"
 	"fmt"
 	"os"
@@ -10,6 +9,8 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+
+	"work-studio/internal/studio"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
@@ -353,8 +354,8 @@ func (s *Service) openFolder(path string) error {
 }
 
 func (s *Service) ExportEnvironment(ctx context.Context, password string) (bool, error) {
-	path, err := dialogSelection(s.app.Dialog.SaveFile().SetFilename("BuildStudio-environment.zip").
-		AddFilter("Build Studio 环境备份", "*.zip").AttachToWindow(s.window).PromptForSingleSelection())
+	path, err := dialogSelection(s.app.Dialog.SaveFile().SetFilename("WorkStudio-environment.zip").
+		AddFilter("Work Studio 环境备份", "*.zip").AttachToWindow(s.window).PromptForSingleSelection())
 	if err != nil || path == "" {
 		return false, err
 	}
@@ -367,7 +368,7 @@ func (s *Service) ExportEnvironment(ctx context.Context, password string) (bool,
 
 func (s *Service) ImportEnvironment(ctx context.Context, password string) (bool, error) {
 	path, err := dialogSelection(s.app.Dialog.OpenFile().SetTitle("导入环境配置").
-		AddFilter("Build Studio 环境备份", "*.zip").AttachToWindow(s.window).PromptForSingleSelection())
+		AddFilter("Work Studio 环境备份", "*.zip").AttachToWindow(s.window).PromptForSingleSelection())
 	if err != nil || path == "" {
 		return false, err
 	}

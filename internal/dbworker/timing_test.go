@@ -7,8 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	"build-studio/internal/queryclock"
-	p "build-studio/pkg/agentprotocol"
+	"work-studio/internal/queryclock"
+	p "work-studio/pkg/agentprotocol"
 )
 
 // Exercise a fresh JDBC connection against an in-memory H2 database. No

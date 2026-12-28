@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	p "build-studio/pkg/agentprotocol"
+	p "work-studio/pkg/agentprotocol"
 )
 
 // Import uses JDBC metadata verbatim. Row editing binds the row as previously

@@ -14,9 +14,10 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"build-studio/internal/agentwire"
-	"build-studio/internal/dbdrivers"
-	p "build-studio/pkg/agentprotocol"
+	"work-studio/internal/agentwire"
+	"work-studio/internal/dbdrivers"
+	p "work-studio/pkg/agentprotocol"
+
 	"github.com/redis/go-redis/v9"
 )
 

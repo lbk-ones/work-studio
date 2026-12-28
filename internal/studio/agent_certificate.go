@@ -20,7 +20,7 @@ import (
 	"strings"
 	"time"
 
-	"build-studio/internal/agentwire"
+	"work-studio/internal/agentwire"
 )
 
 // AgentCertificate 只包含公钥证书和展示信息，私钥内容不返回界面。

@@ -15,8 +15,8 @@ import (
 	"strings"
 	"testing"
 
-	"build-studio/internal/process"
-	p "build-studio/pkg/agentprotocol"
+	"work-studio/internal/process"
+	p "work-studio/pkg/agentprotocol"
 )
 
 func TestResolveForTargetPlatform(t *testing.T) {
@@ -156,7 +156,7 @@ func TestNodeCLIPresets(t *testing.T) {
 }
 
 func TestNodeCLIRegistryInstall(t *testing.T) {
-	if os.Getenv("BUILDSTUDIO_TEST_NPM_REGISTRY") != "1" {
+	if os.Getenv("WORKSTUDIO_TEST_NPM_REGISTRY") != "1" {
 		t.Skip("requires npm registry access and Node.js >= 22.13")
 	}
 	for _, name := range []string{"pnpm", "yarn"} {

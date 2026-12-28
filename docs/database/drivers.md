@@ -135,16 +135,16 @@
 
 在项目根目录用 PowerShell 运行。常规单元测试不依赖外网、Java 或容器。联网探针使用临时目录，完整下载约 491 MiB，使用 JDK 21+ 启动独立 JVM 进行类加载、URL 解析、回环地址连接以及文件库查询。只检查 PostgreSQL 和 Doris 时可将 `-run` 的表达式替换为 `'^TestJDBCDownloads$/^(postgresql|doris)@'`。
 
-默认跳过 IRIS 下载。确认上述驱动许可后，可额外设置 `$env:BUILD_STUDIO_TEST_IRIS_JDBC = '1'` 再执行联网测试，结束后清除该环境变量。
+默认跳过 IRIS 下载。确认上述驱动许可后，可额外设置 `$env:WORK_STUDIO_TEST_IRIS_JDBC = '1'` 再执行联网测试，结束后清除该环境变量。
 
 ```powershell
 go test -count=1 ./internal/dbdrivers
 go vet ./internal/dbdrivers
-$env:BUILD_STUDIO_TEST_JDBC = '1'
+$env:WORK_STUDIO_TEST_JDBC = '1'
 try {
     go test -count=1 -parallel 4 -timeout 15m -run '^TestJDBCDownloads$' -v ./internal/dbdrivers
 } finally {
-    Remove-Item Env:BUILD_STUDIO_TEST_JDBC
+    Remove-Item Env:WORK_STUDIO_TEST_JDBC
 }
 ```
 
@@ -155,9 +155,9 @@ try {
 以下示例假设 Oracle Free 容器已经从 Kiri 的现有镜像启动，1521 端口映射至 `127.0.0.1` 的动态端口。测试时不需要挂载主机目录。口令通过当前进程传递，不要把包含口令的 JSON 写入仓库或日志。
 
 ```powershell
-$port = [int]((kiri port bsdb-drivers-oracle 1521/tcp).Split(':')[-1])
+$port = [int]((kiri port wsdb-drivers-oracle 1521/tcp).Split(':')[-1])
 $credential = Get-Credential -UserName SYSTEM -Message '请输入临时实例账号'
-$env:BUILD_STUDIO_DATABASE_TEST = @{
+$env:WORK_STUDIO_DATABASE_TEST = @{
     engine = 'oracle'
     driverId = 'oracle@23.26.4.0.0'
     host = '127.0.0.1'
@@ -169,7 +169,7 @@ $env:BUILD_STUDIO_DATABASE_TEST = @{
 try {
     go test -count=1 -timeout 5m -run '^TestDatabaseServer$' -v ./internal/studio
 } finally {
-    Remove-Item Env:BUILD_STUDIO_DATABASE_TEST
+    Remove-Item Env:WORK_STUDIO_DATABASE_TEST
     Remove-Variable credential
 }
 ```
@@ -199,11 +199,11 @@ Kiri 的 Linux 环境使用 JDK 21，实测 DuckDB 两版与 Trino 两版 JDBC �
 [目录测试](../../internal/studio/database_catalog_jdbc_test.go)分别通过本机直连和 Agent 验证两级目录、跨目录读取、表和视图定义、分页及执行计划。DuckDB 还验证了同名表的列隔离、索引、序列和宏定义。宏根据参数及函数体重建，修改前应核对参数和重载。Trino 使用支持写入的 `memory/default` 和只读的 `system/jdbc`。复测示例使用 PowerShell，Trino 端口按实际映射调整。
 
 ```powershell
-$env:BUILD_STUDIO_DATABASE_TEST = '{"engine":"duckdb","database":":memory:"}'
+$env:WORK_STUDIO_DATABASE_TEST = '{"engine":"duckdb","database":":memory:"}'
 go test -count=1 -run '^TestDatabase(CatalogJDBC|Server|Metadata)$' ./internal/studio
-$env:BUILD_STUDIO_DATABASE_TEST = '{"engine":"trino","host":"127.0.0.1","port":8080,"user":"trino","database":"memory/default"}'
+$env:WORK_STUDIO_DATABASE_TEST = '{"engine":"trino","host":"127.0.0.1","port":8080,"user":"trino","database":"memory/default"}'
 go test -count=1 -run '^TestDatabase(CatalogJDBC|Server|Metadata)$' ./internal/studio
-Remove-Item Env:BUILD_STUDIO_DATABASE_TEST
+Remove-Item Env:WORK_STUDIO_DATABASE_TEST
 ```
 
 ### HiveServer2 实测
@@ -213,7 +213,7 @@ Remove-Item Env:BUILD_STUDIO_DATABASE_TEST
 - [原生语句测试](../../internal/studio/database_hive_test.go)覆盖数据库、分区列、视图、`SHOW CREATE TABLE`、`DESCRIBE FORMATTED`、`SHOW PARTITIONS`、`ALTER TABLE ADD COLUMNS`、`EXPLAIN`、数组与映射、定点数和二进制批写、2001 行分页及只读限制。[通用测试](../../internal/studio/database_server_test.go)覆盖 CSV 和 JSON 流式导出、预览、倒序列映射导入和 15 行回读。Hive 不提供可回滚的 JDBC 事务。
 - Apache Hive [4.2.1](https://github.com/apache/hive/blob/rel/release-4.2.1/common/src/java/org/apache/hadoop/hive/common/auth/HiveAuthUtils.java#L128-L141) 和 [4.1.0](https://github.com/apache/hive/blob/rel/release-4.1.0/common/src/java/org/apache/hadoop/hive/common/auth/HiveAuthUtils.java#L128-L141) 的 `HiveAuthUtils` 会关闭回环地址的端点识别。[工作进程](../../internal/dbworker/java/HiveTLS.java) 在当前连接专属的 JVM 内强制启用 [JSSE 主机名校验](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/javax/net/ssl/X509ExtendedTrustManager.html)。实测使用受信 CA 及 `localhost` 连接成功，改用证书未声明的 `127.0.0.1` 或移除受信 CA 后均被拒绝。无需 Hive 实例即可运行 `go test -count=1 -run '^TestHiveTLSLoopback$' ./internal/dbworker` 复查校验和会话隔离。
 
-复测时在 `BUILD_STUDIO_DATABASE_TEST` 中填写 `engine=hive`、`driverId=hive@4.2.1` 或 `hive@4.1.0`、`database=default`、`host=localhost`、映射端口及专用账号，启用 `ssl=true` 并将 CA 的 PEM 文本填入 `trustedCertificate`。账号需有建库和读写权限。执行 `go test -count=1 -timeout 5m -run '^(TestDatabaseServer|TestDatabaseHiveNative)$' -v ./internal/studio`。
+复测时在 `WORK_STUDIO_DATABASE_TEST` 中填写 `engine=hive`、`driverId=hive@4.2.1` 或 `hive@4.1.0`、`database=default`、`host=localhost`、映射端口及专用账号，启用 `ssl=true` 并将 CA 的 PEM 文本填入 `trustedCertificate`。账号需有建库和读写权限。执行 `go test -count=1 -timeout 5m -run '^(TestDatabaseServer|TestDatabaseHiveNative)$' -v ./internal/studio`。
 
 ### IRIS 实测
 
@@ -224,7 +224,7 @@ Remove-Item Env:BUILD_STUDIO_DATABASE_TEST
 - [原生语句测试](../../internal/studio/database_iris_test.go)覆盖 `INSERT OR UPDATE`、`TOP`、`%ID`、`%STARTSWITH`、`$PIECE`、`$LENGTH`、`$NAMESPACE`、`EXPLAIN`、读写隔离和复合索引。表定义基于 JDBC 元数据重建并标注来源，已实测回放带单引号字符串、定点数和日期默认值。任意 ObjectScript 默认表达式不会直接拼入 SQL。视图定义来自 [INFORMATION_SCHEMA.VIEWS](https://docs.intersystems.com/irislatest/csp/documatic/%25CSP.Documatic.cls?CLASSNAME=INFORMATION.SCHEMA.VIEWS)，已验证带列别名的视图可回放。服务器的 [ExportDDL](https://docs.intersystems.com/irislatest/csp/documatic/%25CSP.Documatic.cls?CLASSNAME=%25SYSTEM.SQL.Schema) 会写服务器文件，面板不调用它。
 - TLS 测试为 [SuperServer](https://community.intersystems.com/post/programmatic-configuration-ssl-connections-superserver) 配置临时 CA 签发的证书。3.11.1 和 3.11.0 均能连接主机名匹配且 CA 受信任的服务器，均拒绝无关 CA 和受信 CA 签发的其他主机证书。本次 3.10.5 对主机名不匹配的证书未拒绝，因此未列入目录。
 
-复测时按上面的测试夹具设置 `BUILD_STUDIO_DATABASE_TEST`，选择 `engine=iris`、`driverId=iris@3.11.1` 或 `iris@3.11.0`，填写专用账号、可写命名空间、主机名和映射端口。启用 TLS 时填写 `ssl=true` 和 `trustedCertificate` 的 PEM 文本。执行 `go test -count=1 -timeout 5m -run '^(TestDatabaseServer|TestDatabaseIRISNative)$' -v ./internal/studio`。
+复测时按上面的测试夹具设置 `WORK_STUDIO_DATABASE_TEST`，选择 `engine=iris`、`driverId=iris@3.11.1` 或 `iris@3.11.0`，填写专用账号、可写命名空间、主机名和映射端口。启用 TLS 时填写 `ssl=true` 和 `trustedCertificate` 的 PEM 文本。执行 `go test -count=1 -timeout 5m -run '^(TestDatabaseServer|TestDatabaseIRISNative)$' -v ./internal/studio`。
 
 ### 达梦 DM8 与华为 GaussDB 实测
 

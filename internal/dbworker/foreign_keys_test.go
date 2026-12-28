@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	p "build-studio/pkg/agentprotocol"
+	p "work-studio/pkg/agentprotocol"
 )
 
 func testUnsupportedKeys(t *testing.T, cfg Config, classes string) {

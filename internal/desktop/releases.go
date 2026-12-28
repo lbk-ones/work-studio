@@ -15,7 +15,7 @@ import (
 	"golang.org/x/mod/semver"
 )
 
-const releasesPage = "https://github.com/lbk-ones/build-studio/releases"
+const releasesPage = "https://github.com/lbk-ones/work-studio/releases"
 
 // Only version discovery uses /latest. Both files must come from the same
 // release, even if another version is published before the user confirms.
@@ -32,11 +32,11 @@ func validReleaseTag(tag string) bool {
 func releaseAsset(platform, arch string) (name, filetype string) {
 	switch {
 	case platform == "windows" && arch == "amd64":
-		return "buildstudio-windows-amd64.exe", "exe"
+		return "workstudio-windows-amd64.exe", "exe"
 	case platform == "linux" && arch == "amd64":
-		return "buildstudio-linux-amd64.tar.gz", "tar.gz"
+		return "workstudio-linux-amd64.tar.gz", "tar.gz"
 	case platform == "darwin" && (arch == "amd64" || arch == "arm64"):
-		return "buildstudio-darwin-universal.zip", "zip"
+		return "workstudio-darwin-universal.zip", "zip"
 	default:
 		return "", ""
 	}
@@ -144,7 +144,7 @@ func (p releaseProvider) Check(ctx context.Context, req updater.CheckRequest) (*
 		return nil, err
 	}
 	return &updater.Release{
-		Version: strings.TrimPrefix(tag, "v"), Name: "Build Studio " + tag, Channel: "stable",
+		Version: strings.TrimPrefix(tag, "v"), Name: "Work Studio " + tag, Channel: "stable",
 		Artifact: updater.Artifact{
 			Filename: filename, Filetype: filetype, Platform: req.Platform, Arch: req.Arch,
 		},

@@ -25,8 +25,8 @@ const guide = ref(false)
 const windows = ref(false)
 const restricted = ref(false)
 const sample = computed(() => JSON.stringify({
-  tlsCertFile: windows.value ? 'C:/BuildStudio/tls/server.crt' : '/etc/buildstudio/tls/server.crt',
-  tlsKeyFile: windows.value ? 'C:/BuildStudio/tls/server.key' : '/etc/buildstudio/tls/server.key',
+  tlsCertFile: windows.value ? 'C:/WorkStudio/tls/server.crt' : '/etc/workstudio/tls/server.crt',
+  tlsKeyFile: windows.value ? 'C:/WorkStudio/tls/server.key' : '/etc/workstudio/tls/server.key',
   shell: restricted.value ? {
     enabled: true, allowlistEnabled: true,
     allowlist: windows.value

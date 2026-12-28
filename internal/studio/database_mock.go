@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"strings"
 
-	p "build-studio/pkg/agentprotocol"
+	p "work-studio/pkg/agentprotocol"
 )
 
 // Only the generation rules cross the desktop bridge. The Agent sees the same

@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	p "build-studio/pkg/agentprotocol"
+	p "work-studio/pkg/agentprotocol"
 )
 
 func TestDatabaseIRISNative(t *testing.T) {
@@ -26,7 +26,7 @@ func TestDatabaseIRISNative(t *testing.T) {
 		}
 		t.Log("IRIS TLS connection succeeded and rejected an unrelated certificate")
 	}
-	name := "bs_iris_" + p.ID()[:8]
+	name := "ws_iris_" + p.ID()[:8]
 	view, index := name+"_v", name+"_ix"
 	d.create("CREATE TABLE "+name+` (
 		id INTEGER NOT NULL PRIMARY KEY,

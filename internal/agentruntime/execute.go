@@ -18,9 +18,10 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"build-studio/internal/agentwire"
-	"build-studio/internal/workflow"
-	p "build-studio/pkg/agentprotocol"
+	"work-studio/internal/agentwire"
+	"work-studio/internal/workflow"
+	p "work-studio/pkg/agentprotocol"
+
 	"github.com/bmatcuk/doublestar/v4"
 )
 
@@ -228,7 +229,7 @@ func (r *Runtime) runProcess(ctx context.Context, task *taskJournal, spec p.Task
 			return nil, fmt.Errorf("script file is unavailable: %s", name)
 		}
 		for i, arg := range args {
-			if arg == "__BUILDSTUDIO_SCRIPT_FILE__" {
+			if arg == "__WORKSTUDIO_SCRIPT_FILE__" {
 				args[i] = filepath.Join(cwd, name)
 				break
 			}
@@ -241,7 +242,7 @@ func (r *Runtime) runProcess(ctx context.Context, task *taskJournal, spec p.Task
 		if len(args) <= index {
 			return nil, fmt.Errorf("invalid script argument position")
 		}
-		f, err := os.CreateTemp(cwd, ".buildstudio-*"+ext)
+		f, err := os.CreateTemp(cwd, ".workstudio-*"+ext)
 		if err != nil {
 			return nil, err
 		}

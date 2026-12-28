@@ -1,7 +1,6 @@
 package studio
 
 import (
-	"build-studio/internal/process"
 	"context"
 	"errors"
 	"fmt"
@@ -10,12 +9,14 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+
+	"work-studio/internal/process"
 )
 
 // componentScript 供各脚本组件共用，统一校验脚本来源并运行已解析的解释器。
 type componentScript struct{}
 
-// The script languages have their own ${...} syntax. Expand only Build Studio references.
+// The script languages have their own ${...} syntax. Expand only Work Studio references.
 var scriptReference = regexp.MustCompile(`\$\{(?:params|vars|global|current|project|git|runtime)\.[A-Za-z0-9_.-]+\}`)
 
 // normalize 校验脚本来源和解释器版本格式，清理脚本组件用不到的字段。
@@ -88,7 +89,7 @@ func planScript(p componentPlan, step Step, result *PlannedStep, interpreter str
 		}
 		settings["file"] = filepath.Clean(file)
 		if p.remote {
-			result.Args = append(result.Args, "__BUILDSTUDIO_SCRIPT_FILE__")
+			result.Args = append(result.Args, "__WORKSTUDIO_SCRIPT_FILE__")
 			settings["remoteScriptMode"] = "file"
 		} else {
 			result.Args = append(result.Args, filepath.Join(p.dir, settings["file"]))

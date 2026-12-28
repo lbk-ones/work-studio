@@ -100,7 +100,7 @@ func (s *Studio) agentDeploySSH(ctx context.Context, host, credentialID, revisio
 }
 
 func (target deployHost) program(programs fs.FS) ([]byte, error) {
-	packed, err := fs.ReadFile(programs, "agentbin/buildstudio-agent-linux-"+target.arch+".zst")
+	packed, err := fs.ReadFile(programs, "agentbin/workstudio-agent-linux-"+target.arch+".zst")
 	if err != nil || len(packed) == 0 {
 		return nil, fmt.Errorf("桌面端未内置 Linux %s Agent，请重新构建桌面程序", target.arch)
 	}
@@ -217,7 +217,7 @@ func (s *Studio) DeployAgent(ctx context.Context, request AgentDeployRequest, ce
 	}
 	defer clear(data)
 	files := []deployFile{
-		{"buildstudio-agent", program, 0700},
+		{"workstudio-agent", program, 0700},
 		{"server.crt", []byte(cert.PEM), 0600},
 		{"server.key", key, 0600},
 		{"agent.json", data, 0600},

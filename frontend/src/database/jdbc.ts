@@ -143,7 +143,7 @@ export function formatJdbc(profile: Fields, driver?: Driver) {
   const params = new Map<string, string>()
   let separator = '?'
   if (protocol === 'h2') {
-    url = urlPrefix + (database === ':memory:' ? 'mem:buildstudio' : 'file:' + database)
+    url = urlPrefix + (database === ':memory:' ? 'mem:workstudio' : 'file:' + database)
     separator = ';'
   } else if (protocol === 'duckdb') url = urlPrefix + (database === ':memory:' ? '' : database)
   else if (protocol === 'sqlite') url = urlPrefix + database

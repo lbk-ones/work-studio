@@ -1,7 +1,6 @@
 package studio
 
 import (
-	p "build-studio/pkg/agentprotocol"
 	"context"
 	"crypto/sha256"
 	"encoding/json"
@@ -14,6 +13,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	p "work-studio/pkg/agentprotocol"
 
 	"github.com/gogf/gf/v2/database/gdb"
 )

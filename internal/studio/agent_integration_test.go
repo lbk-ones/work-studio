@@ -23,9 +23,9 @@ import (
 	"testing"
 	"time"
 
-	"build-studio/internal/agentruntime"
-	"build-studio/internal/toolpreset"
-	p "build-studio/pkg/agentprotocol"
+	"work-studio/internal/agentruntime"
+	"work-studio/internal/toolpreset"
+	p "work-studio/pkg/agentprotocol"
 )
 
 func testServerCertificate(t *testing.T) *AgentCertificate {
@@ -235,9 +235,9 @@ func TestRemoteAgentBuildAndRecovery(t *testing.T) {
 	source := t.TempDir()
 	config := agentruntime.Config{Listen: listener.Addr().String(), AgentID: nodeID, Password: password,
 		TLSCertFile: cert.CertificatePath, TLSKeyFile: cert.KeyPath, ControllerCertificates: generated.ControllerCertificates,
-		MaxConcurrency: 2, RedactEnv: []string{"BUILDSTUDIO_TEST_SECRET"},
+		MaxConcurrency: 2, RedactEnv: []string{"WORKSTUDIO_TEST_SECRET"},
 		Directories: map[string]string{"fixture": source}}
-	t.Setenv("BUILDSTUDIO_TEST_SECRET", "secret-test-value")
+	t.Setenv("WORKSTUDIO_TEST_SECRET", "secret-test-value")
 	ctx, cancel := context.WithTimeout(context.Background(), 55*time.Second)
 	defer cancel()
 	agent, err := agentruntime.Open(agentRoot, "test", config)
@@ -918,9 +918,9 @@ func TestMain(m *testing.M) {
 }
 
 func TestRemoteAgentProcessRestart(t *testing.T) {
-	if root := os.Getenv("BUILDSTUDIO_TEST_AGENT_CHILD"); root != "" {
+	if root := os.Getenv("WORKSTUDIO_TEST_AGENT_CHILD"); root != "" {
 		var cfg agentruntime.Config
-		if err := json.Unmarshal([]byte(os.Getenv("BUILDSTUDIO_TEST_AGENT_CONFIG")), &cfg); err != nil {
+		if err := json.Unmarshal([]byte(os.Getenv("WORKSTUDIO_TEST_AGENT_CONFIG")), &cfg); err != nil {
 			t.Fatal(err)
 		}
 		cfg.SuperviseProcesses = true
@@ -973,7 +973,7 @@ func TestRemoteAgentProcessRestart(t *testing.T) {
 	}
 	runChild := func() *exec.Cmd {
 		cmd := exec.CommandContext(ctx, self, "-test.run=^TestRemoteAgentProcessRestart$")
-		cmd.Env = append(os.Environ(), "BUILDSTUDIO_TEST_AGENT_CHILD="+root, "BUILDSTUDIO_TEST_AGENT_CONFIG="+string(data))
+		cmd.Env = append(os.Environ(), "WORKSTUDIO_TEST_AGENT_CHILD="+root, "WORKSTUDIO_TEST_AGENT_CONFIG="+string(data))
 		cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
 		if err := cmd.Start(); err != nil {
 			t.Fatal(err)

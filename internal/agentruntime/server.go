@@ -14,8 +14,9 @@ import (
 	"sync"
 	"time"
 
-	"build-studio/internal/agentwire"
-	p "build-studio/pkg/agentprotocol"
+	"work-studio/internal/agentwire"
+	p "work-studio/pkg/agentprotocol"
+
 	"github.com/coder/websocket"
 )
 
@@ -167,7 +168,7 @@ func (r *Runtime) Serve(parent context.Context, listener net.Listener) error {
 			defer handlers.Done()
 			owner := r.authorized(req)
 			if owner == nil {
-				w.Header().Set("WWW-Authenticate", `Basic realm="BuildStudio Agent"`)
+				w.Header().Set("WWW-Authenticate", `Basic realm="Work Studio Agent"`)
 				http.Error(w, "Agent credentials required", http.StatusUnauthorized)
 				return
 			}

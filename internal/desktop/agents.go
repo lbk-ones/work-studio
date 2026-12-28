@@ -3,8 +3,8 @@ package desktop
 import (
 	"context"
 
-	"build-studio/internal/studio"
-	p "build-studio/pkg/agentprotocol"
+	"work-studio/internal/studio"
+	p "work-studio/pkg/agentprotocol"
 )
 
 func (s *Service) Agents() ([]studio.AgentNode, error) {

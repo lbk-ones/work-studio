@@ -11,7 +11,7 @@ import (
 	"runtime"
 	"strings"
 
-	"build-studio/internal/process"
+	"work-studio/internal/process"
 )
 
 const gitComponent = "git-vcs"

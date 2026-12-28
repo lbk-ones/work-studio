@@ -11,7 +11,7 @@ import { defaultDatabaseConnections } from '../database/connectionPool'
 const emit = defineEmits<{ close: [addedID: string] }>()
 const store = useStudio()
 const target = ref('')
-const directory = ref('/etc/buildstudio/tls')
+const directory = ref('/etc/workstudio/tls')
 const name = ref('')
 const tags = ref('')
 const max = ref(1)
@@ -52,7 +52,7 @@ const json = computed(() => setup.value
   : '')
 const ready = computed(() => !databaseIssue.value && !!name.value.trim() && !!max.value && (ssh.value ? !!target.value.trim() : !!json.value))
 const port = computed(() => agentPort(target.value) || '443')
-const remoteDirectory = computed(() => '~/buildstudio-agent-' + port.value)
+const remoteDirectory = computed(() => '~/workstudio-agent-' + port.value)
 
 let unsubscribe: (() => void) | undefined
 onMounted(async () => {
@@ -218,7 +218,7 @@ async function retryTest() {
         </div>
         <el-form v-else label-position="top" :disabled="!!busy || !!addedID" @submit.prevent>
           <el-form-item label="服务器上的证书目录">
-            <el-input v-model="directory" placeholder="/etc/buildstudio/tls 或 D:\Agent\tls" />
+            <el-input v-model="directory" placeholder="/etc/workstudio/tls 或 D:\Agent\tls" />
             <small v-if="setup && !json && !databaseIssue" class="warning" role="alert">请填写服务器上的绝对路径。</small>
           </el-form-item>
         </el-form>

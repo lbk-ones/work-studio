@@ -19,9 +19,9 @@ import (
 	"testing"
 	"time"
 
-	"build-studio/internal/agentruntime"
-	"build-studio/internal/agentwire"
-	p "build-studio/pkg/agentprotocol"
+	"work-studio/internal/agentruntime"
+	"work-studio/internal/agentwire"
+	p "work-studio/pkg/agentprotocol"
 )
 
 func TestAgentCertificateHost(t *testing.T) {

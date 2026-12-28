@@ -10,10 +10,10 @@ import (
 	"strings"
 	"testing"
 
-	"build-studio/internal/agentruntime"
-	"build-studio/internal/dbdrivers"
-	"build-studio/internal/dbworker"
-	p "build-studio/pkg/agentprotocol"
+	"work-studio/internal/agentruntime"
+	"work-studio/internal/dbdrivers"
+	"work-studio/internal/dbworker"
+	p "work-studio/pkg/agentprotocol"
 )
 
 const genericTestH2 = "h2@2.3.232"
@@ -37,7 +37,7 @@ func genericTestDrivers(t *testing.T) func(*testing.T) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cache := os.Getenv("BUILD_STUDIO_DATABASE_TEST_CACHE"); cache != "" {
+	if cache := os.Getenv("WORK_STUDIO_DATABASE_TEST_CACHE"); cache != "" {
 		seedDatabaseTestDrivers(t, cache, build)
 	}
 	drivers, err := dbdrivers.New(build)
@@ -85,8 +85,8 @@ func genericTestDrivers(t *testing.T) func(*testing.T) string {
 }
 
 func TestDatabaseGenericJDBC(t *testing.T) {
-	if os.Getenv("BUILD_STUDIO_DATABASE_E2E") != "1" {
-		t.Skip("set BUILD_STUDIO_DATABASE_E2E=1 to test custom and built-in JDBC drivers")
+	if os.Getenv("WORK_STUDIO_DATABASE_E2E") != "1" {
+		t.Skip("set WORK_STUDIO_DATABASE_E2E=1 to test custom and built-in JDBC drivers")
 	}
 	newRoot := genericTestDrivers(t)
 	t.Run("local", func(t *testing.T) {

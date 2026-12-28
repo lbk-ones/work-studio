@@ -11,8 +11,8 @@ import (
 
 func TestWindowsUpdateRefusesModifiedStagedPackageBeforeExit(t *testing.T) {
 	root := t.TempDir()
-	target := filepath.Join(root, "当前 [Build Studio] & 工具.exe")
-	staged := filepath.Join(root, "已下载 [Build Studio] & 工具.exe")
+	target := filepath.Join(root, "当前 [Work Studio] & 工具.exe")
+	staged := filepath.Join(root, "已下载 [Work Studio] & 工具.exe")
 	for path, contents := range map[string]string{target: "current executable", staged: "modified package"} {
 		if err := os.WriteFile(path, []byte(contents), 0600); err != nil {
 			t.Fatal(err)

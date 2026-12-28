@@ -13,11 +13,11 @@ import (
 	"testing"
 	"time"
 
-	"build-studio/internal/agentruntime"
-	"build-studio/internal/agentwire"
-	"build-studio/internal/dbdrivers"
-	"build-studio/internal/dbfile"
-	p "build-studio/pkg/agentprotocol"
+	"work-studio/internal/agentruntime"
+	"work-studio/internal/agentwire"
+	"work-studio/internal/dbdrivers"
+	"work-studio/internal/dbfile"
+	p "work-studio/pkg/agentprotocol"
 )
 
 func TestDatabaseCertificateFile(t *testing.T) {
@@ -348,8 +348,8 @@ func TestDatabasePreviewAndMapping(t *testing.T) {
 // This optional suite uses the Agent download manager, a real JVM and TLS.
 // Normal go test runs never need public network connectivity or a JDK.
 func TestDatabaseRelayLifecycle(t *testing.T) {
-	if os.Getenv("BUILD_STUDIO_DATABASE_E2E") != "1" {
-		t.Skip("set BUILD_STUDIO_DATABASE_E2E=1 to run the Agent/JDBC integration suite")
+	if os.Getenv("WORK_STUDIO_DATABASE_E2E") != "1" {
+		t.Skip("set WORK_STUDIO_DATABASE_E2E=1 to run the Agent/JDBC integration suite")
 	}
 	ctx := t.Context()
 	s, id, agentRoot := databaseTestAgent(t, agentruntime.DatabaseConfig{Enabled: true, FileAccess: true, MaxSessions: 2, AllowedHosts: []string{"127.0.0.1:3306"}})
@@ -526,8 +526,8 @@ func TestDatabaseRelayLifecycle(t *testing.T) {
 }
 
 func TestDatabaseReadOnlyFiles(t *testing.T) {
-	if os.Getenv("BUILD_STUDIO_DATABASE_E2E") != "1" {
-		t.Skip("set BUILD_STUDIO_DATABASE_E2E=1 to run the Agent/JDBC integration suite")
+	if os.Getenv("WORK_STUDIO_DATABASE_E2E") != "1" {
+		t.Skip("set WORK_STUDIO_DATABASE_E2E=1 to run the Agent/JDBC integration suite")
 	}
 	ctx := t.Context()
 	s, id, root := databaseTestAgent(t, agentruntime.DatabaseConfig{Enabled: true, FileAccess: true})
@@ -710,7 +710,7 @@ func TestDatabasePolicyIsolation(t *testing.T) {
 	g.mu.Unlock()
 	_, err = s.DatabaseTest(t.Context(), DatabaseSettings{Profile: DatabaseProfile{
 		AgentID: id, Name: "options", Engine: "sqlserver", Host: "localhost", Port: 1433,
-		DriverID: "sqlserver@13.6.3.jre11", Options: map[string]string{"applicationName": "Build Studio"},
+		DriverID: "sqlserver@13.6.3.jre11", Options: map[string]string{"applicationName": "Work Studio"},
 	}})
 	if err == nil || !strings.Contains(err.Error(), "升级 Agent") {
 		t.Fatal("Agent without support for JDBC options must reject the connection", err)
@@ -726,8 +726,8 @@ func TestDatabasePolicyIsolation(t *testing.T) {
 	}
 }
 func TestDatabaseIdleExpiry(t *testing.T) {
-	if os.Getenv("BUILD_STUDIO_DATABASE_IDLE") != "1" {
-		t.Skip("set BUILD_STUDIO_DATABASE_IDLE=1 for the 1 minute Agent idle/rollback test")
+	if os.Getenv("WORK_STUDIO_DATABASE_IDLE") != "1" {
+		t.Skip("set WORK_STUDIO_DATABASE_IDLE=1 for the 1 minute Agent idle/rollback test")
 	}
 	ctx := t.Context()
 	s, id, _ := databaseTestAgent(t, agentruntime.DatabaseConfig{Enabled: true, FileAccess: true, MaxSessions: 1, IdleMinutes: 1})

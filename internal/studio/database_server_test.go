@@ -14,17 +14,17 @@ import (
 	"testing"
 	"time"
 
-	"build-studio/internal/agentruntime"
-	"build-studio/internal/agentwire"
-	"build-studio/internal/dbdrivers"
-	"build-studio/internal/dbfile"
-	p "build-studio/pkg/agentprotocol"
+	"work-studio/internal/agentruntime"
+	"work-studio/internal/agentwire"
+	"work-studio/internal/dbdrivers"
+	"work-studio/internal/dbfile"
+	p "work-studio/pkg/agentprotocol"
 )
 
 func databaseTestAgent(t *testing.T, cfg agentruntime.DatabaseConfig) (*Studio, string, string) {
 	t.Helper()
 	root := t.TempDir()
-	if cache := os.Getenv("BUILD_STUDIO_DATABASE_TEST_CACHE"); cfg.Enabled && cache != "" {
+	if cache := os.Getenv("WORK_STUDIO_DATABASE_TEST_CACHE"); cfg.Enabled && cache != "" {
 		seedDatabaseTestDrivers(t, cache, root)
 	}
 	return databaseTestAgentAt(t, cfg, root)
@@ -136,9 +136,9 @@ type databaseServerSpec struct {
 
 func databaseServerFixture(t *testing.T, engine string) databaseServerSpec {
 	t.Helper()
-	raw := os.Getenv("BUILD_STUDIO_DATABASE_TEST")
+	raw := os.Getenv("WORK_STUDIO_DATABASE_TEST")
 	if raw == "" {
-		t.Skip("set BUILD_STUDIO_DATABASE_TEST to a JSON connection for a disposable test instance")
+		t.Skip("set WORK_STUDIO_DATABASE_TEST to a JSON connection for a disposable test instance")
 	}
 	var cfg databaseServerSpec
 	if err := json.Unmarshal([]byte(raw), &cfg); err != nil {
@@ -247,7 +247,7 @@ func testDatabaseServer(t *testing.T, s *Studio, agentID string, cfg databaseSer
 		t.Logf("probe completed in %dms (%d rows)", got.ElapsedMS, len(got.Rows))
 		return
 	}
-	name := "bs_" + p.ID()[:8]
+	name := "ws_" + p.ID()[:8]
 	create, analytical := databaseTestTable(cfg.Engine, name)
 	query(create)
 	defer func() {

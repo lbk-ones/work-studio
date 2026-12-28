@@ -55,7 +55,7 @@ case "$release/" in
     *) deploy_error '请在 DEPLOY_ROOT/releases 下的独立发布目录中执行' ;;
 esac
 
-exec 9>"$root/.buildstudio-deploy.lock"
+exec 9>"$root/.workstudio-deploy.lock"
 flock 9
 state=$(systemctl show --property=LoadState --value -- "$DEPLOY_SERVICE")
 [ "$state" = loaded ] || deploy_error "服务未加载：$DEPLOY_SERVICE"
@@ -75,7 +75,7 @@ esac
 entry="./$DEPLOY_ENTRY"
 [ -f "$entry" ] || deploy_error "找不到部署入口：$DEPLOY_ENTRY"`
 
-const deploymentActivate = `pending=$(mktemp -d -- "$root/.buildstudio-deploy.XXXXXXXX")
+const deploymentActivate = `pending=$(mktemp -d -- "$root/.workstudio-deploy.XXXXXXXX")
 trap 'rm -f -- "$pending/current"; rmdir -- "$pending"' EXIT
 ln -s -- "$release" "$pending/current"
 mv -Tf -- "$pending/current" "$current"

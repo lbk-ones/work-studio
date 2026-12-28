@@ -4,7 +4,8 @@ import (
 	"testing"
 	"testing/fstest"
 
-	p "build-studio/pkg/agentprotocol"
+	p "work-studio/pkg/agentprotocol"
+
 	"github.com/klauspost/compress/zstd"
 )
 
@@ -22,7 +23,7 @@ func TestBundledAgentCompression(t *testing.T) {
 	for _, arch := range []string{"amd64", "arm64"} {
 		target := deployHost{arch: arch}
 		data := compressedAgent(t, []byte(arch))
-		bundle := fstest.MapFS{"agentbin/buildstudio-agent-linux-" + arch + ".zst": {Data: data}}
+		bundle := fstest.MapFS{"agentbin/workstudio-agent-linux-" + arch + ".zst": {Data: data}}
 		raw, err := target.program(bundle)
 		if err != nil || string(raw) != arch {
 			t.Fatalf("unpack %s: %v", arch, err)
@@ -57,9 +58,9 @@ func TestAgentVersionStatus(t *testing.T) {
 
 func TestAgentVersionListAndBatchGuard(t *testing.T) {
 	programs := fstest.MapFS{
-		"agentbin/buildstudio-agent-linux-amd64.zst":   {Data: compressedAgent(t, []byte("amd64"))},
-		"agentbin/buildstudio-agent-linux-arm64.zst":   {Data: compressedAgent(t, []byte("arm64"))},
-		"agentbin/buildstudio-agent-linux-version.txt": {Data: []byte("1.2.3\r\n")},
+		"agentbin/workstudio-agent-linux-amd64.zst":   {Data: compressedAgent(t, []byte("amd64"))},
+		"agentbin/workstudio-agent-linux-arm64.zst":   {Data: compressedAgent(t, []byte("arm64"))},
+		"agentbin/workstudio-agent-linux-version.txt": {Data: []byte("1.2.3\r\n")},
 	}
 	var nodes []AgentNode
 	for _, platform := range []p.Platform{{OS: "linux", Arch: "amd64"}, {OS: "linux", Arch: "arm64"}, {OS: "linux", Arch: "386"}, {OS: "windows", Arch: "amd64"}, {}} {
@@ -91,7 +92,7 @@ func TestAgentVersionListAndBatchGuard(t *testing.T) {
 			t.Fatalf("accepted changed or unsafe versions %v", pair)
 		}
 	}
-	delete(programs, "agentbin/buildstudio-agent-linux-arm64.zst")
+	delete(programs, "agentbin/workstudio-agent-linux-arm64.zst")
 	DescribeAgentVersions(nodes, programs)
 	if nodes[0].BundledVersion != "" || nodes[0].VersionStatus != "unbundled" {
 		t.Fatal("incomplete bundle still shown as available")

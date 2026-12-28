@@ -10,8 +10,8 @@ import (
 	"testing"
 	"time"
 
-	"build-studio/internal/dbdrivers"
-	p "build-studio/pkg/agentprotocol"
+	"work-studio/internal/dbdrivers"
+	p "work-studio/pkg/agentprotocol"
 )
 
 // TestPostgres only connects to explicitly supplied disposable instances.
@@ -114,7 +114,7 @@ func pgQuery(t *testing.T, s *Session, sql string) p.DBResponse {
 
 func testPostgresDDL(t *testing.T, s *Session, opened p.DBResponse) {
 	query := func(sql string) p.DBResponse { t.Helper(); return pgQuery(t, s, sql) }
-	key := "bs_pg_" + p.ID()[:10]
+	key := "ws_pg_" + p.ID()[:10]
 	schema, other, table := key+"_%A\"B", key+"_parent", "Work_%"
 	name, parent := pgQuote(schema)+"."+pgQuote(table), other+".parent"
 	query("CREATE SCHEMA " + pgQuote(schema))
@@ -223,7 +223,7 @@ func replayPostgres(t *testing.T, s *Session, script string) {
 
 func testPostgresTypes(t *testing.T, s *Session, opened p.DBResponse) {
 	query := func(sql string) p.DBResponse { t.Helper(); return pgQuery(t, s, sql) }
-	schema := "bs_types_" + p.ID()[:10]
+	schema := "ws_types_" + p.ID()[:10]
 	name := schema + ".typed"
 	query("CREATE SCHEMA " + schema)
 	query("CREATE TYPE " + schema + ".state AS ENUM ('draft','已发布')")
@@ -317,7 +317,7 @@ func testPostgresTypes(t *testing.T, s *Session, opened p.DBResponse) {
 
 func testPostgresPartitions(t *testing.T, s *Session, opened p.DBResponse) {
 	query := func(sql string) p.DBResponse { t.Helper(); return pgQuery(t, s, sql) }
-	schema := "bs_parts_" + p.ID()[:10]
+	schema := "ws_parts_" + p.ID()[:10]
 	query("CREATE SCHEMA " + schema)
 	parent := schema + ".events"
 	child := schema + ".events_1"
@@ -341,7 +341,7 @@ func testPostgresPartitions(t *testing.T, s *Session, opened p.DBResponse) {
 }
 
 func testPostgresStream(t *testing.T, s *Session, opened p.DBResponse) {
-	schema := "bs_stream_" + p.ID()[:10]
+	schema := "ws_stream_" + p.ID()[:10]
 	pgQuery(t, s, "CREATE SCHEMA "+schema)
 	seq := schema + ".pos"
 	pgQuery(t, s, "CREATE SEQUENCE "+seq)
@@ -376,7 +376,7 @@ func testPostgresStream(t *testing.T, s *Session, opened p.DBResponse) {
 }
 
 func testPostgresReadOnly(t *testing.T, s *Session, cfg Config) {
-	schema := "bs_ro_" + p.ID()[:10]
+	schema := "ws_ro_" + p.ID()[:10]
 	pgQuery(t, s, "CREATE SCHEMA "+schema)
 	defer pgQuery(t, s, "DROP SCHEMA "+schema+" CASCADE")
 	pgQuery(t, s, "CREATE TABLE "+schema+".target (id int)")

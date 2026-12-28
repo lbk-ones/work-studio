@@ -13,9 +13,9 @@ type windowsAgentService struct {
 	run func(context.Context) error
 }
 
-// runService 以 BuildStudioAgent 为服务名注册 run 回调并进入服务循环。
+// runService 以 WorkStudioAgent 为服务名注册 run 回调并进入服务循环。
 func runService(run func(context.Context) error) error {
-	return svc.Run("BuildStudioAgent", windowsAgentService{run: run})
+	return svc.Run("WorkStudioAgent", windowsAgentService{run: run})
 }
 
 // Execute 接收服务控制请求并向 Windows 上报状态。

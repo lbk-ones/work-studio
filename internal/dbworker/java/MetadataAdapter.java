@@ -152,7 +152,7 @@ record MetadataAdapter(String engine, Reader catalogs, Reader schemas, Reader ta
         switch (engine) {
             case "trino" -> {
                 // SHOW FUNCTIONS existed before the scoped FROM form.
-                if (!supports(conn,"SHOW FUNCTIONS FROM system.jdbc LIKE 'BuildStudioMetadataProbe'"))
+                if (!supports(conn,"SHOW FUNCTIONS FROM system.jdbc LIKE 'WorkStudioMetadataProbe'"))
                     kinds.remove("FUNCTION");
                 if (!supports(conn,"SELECT node_id,node_version FROM system.runtime.nodes WHERE false"))
                     kinds.remove("NODE");

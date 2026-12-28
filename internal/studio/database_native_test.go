@@ -7,8 +7,8 @@ import (
 	"testing"
 	"time"
 
-	"build-studio/internal/agentruntime"
-	p "build-studio/pkg/agentprotocol"
+	"work-studio/internal/agentruntime"
+	p "work-studio/pkg/agentprotocol"
 )
 
 // These tests use two authenticated Agent sessions against the same disposable
@@ -122,7 +122,7 @@ func (d *nativeDatabase) await(sql string, ready func(p.DBResponse) bool) {
 
 func TestDatabaseDorisNative(t *testing.T) {
 	d, _ := openNativeDatabase(t, "doris")
-	n := "bs_d_" + p.ID()[:8]
+	n := "ws_d_" + p.ID()[:8]
 	table, async, syncMV := n+"_orders", n+"_async", n+"_sync"
 	d.create("CREATE TABLE "+table+` (
   order_day DATE NOT NULL,

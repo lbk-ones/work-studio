@@ -29,7 +29,7 @@ func (c componentGroovy) plan(p componentPlan, step Step, result *PlannedStep) e
 
 func (c componentGroovy) execute(ctx context.Context, input stepExecution) error {
 	if input.step.Settings["source"] == "inline" {
-		return runInlineScriptFile(ctx, input, "buildstudio-*.groovy", 0)
+		return runInlineScriptFile(ctx, input, "workstudio-*.groovy", 0)
 	}
 	return c.componentScript.execute(ctx, input)
 }

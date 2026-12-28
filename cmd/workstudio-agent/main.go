@@ -10,8 +10,8 @@ import (
 	"path/filepath"
 	"syscall"
 
-	"build-studio/internal/agentruntime"
-	"build-studio/internal/agentwire"
+	"work-studio/internal/agentruntime"
+	"work-studio/internal/agentwire"
 )
 
 // version 是 Agent 上报和 -version 输出的版本号。发布构建通过链接参数覆盖默认值。
@@ -31,13 +31,13 @@ func main() {
 // run 解析启动参数、加载配置，并管理 Agent 的启动和退出。
 func run() error {
 	userConfig, err := os.UserConfigDir()
-	if err != nil && os.Getenv("BUILD_STUDIO_AGENT_HOME") == "" {
+	if err != nil && os.Getenv("WORK_STUDIO_AGENT_HOME") == "" {
 		return err
 	}
 	// 数据目录优先使用 --home，其次使用环境变量，最后使用当前账户的配置目录。
-	defaultRoot := os.Getenv("BUILD_STUDIO_AGENT_HOME")
+	defaultRoot := os.Getenv("WORK_STUDIO_AGENT_HOME")
 	if defaultRoot == "" {
-		defaultRoot = filepath.Join(userConfig, "BuildStudioAgent")
+		defaultRoot = filepath.Join(userConfig, "WorkStudioAgent")
 	}
 	root := flag.String("home", defaultRoot, "Agent data directory")
 	configPath := flag.String("config", "", "Configuration file (default: <home>/agent.json)")
@@ -58,12 +58,12 @@ func run() error {
 	config.ConfigPath = *configPath
 	// 让 Agent 的构建命令由独立辅助进程监管，以便取消时处理整个进程树。
 	config.SuperviseProcesses = true
-	if password, ok := os.LookupEnv("BUILD_STUDIO_AGENT_PASSWORD"); ok {
+	if password, ok := os.LookupEnv("WORK_STUDIO_AGENT_PASSWORD"); ok {
 		// 环境变量仅覆盖顶层 agentId 对应的口令。读取后清除，避免被构建子进程继承。
 		if config.AgentID != "" {
 			config.Password = password
 		}
-		if err := os.Unsetenv("BUILD_STUDIO_AGENT_PASSWORD"); err != nil {
+		if err := os.Unsetenv("WORK_STUDIO_AGENT_PASSWORD"); err != nil {
 			return err
 		}
 	}

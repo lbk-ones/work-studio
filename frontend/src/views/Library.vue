@@ -36,7 +36,7 @@ const environmentPassword = ref('')
 const environmentBusy = ref(false)
 const environmentProblem = ref('')
 const localDirectories = [
-  { label: '应用数据库', path: 'data/build-studio.db', description: '项目和流水线配置、执行记录、Agent 节点与加密凭据。' },
+  { label: '应用数据库', path: 'data/work-studio.db', description: '项目和流水线配置、执行记录、Agent 节点与加密凭据。' },
   { label: '日志', path: 'logs', description: '应用日志 app.log，以及本机执行和 Agent 回传的任务日志。' },
   { label: '制品', path: 'artifacts', description: '按项目和执行 ID 归档，包含 Agent 回传并校验后的制品。' },
   { label: '项目工作区', path: 'workspaces', description: '从 Git 导入的托管项目。以本地目录导入的项目仍使用所选目录。' },
@@ -225,7 +225,7 @@ async function transferEnvironment() {
       <header class="page-heading"><div><h1>设置</h1><p>查看数据目录、备份和应用设置。</p></div></header>
       <section class="card settings-card">
         <div class="card-heading"><div><h2>桌面端目录</h2><p>下方路径基于这台桌面端的实际数据目录。</p></div></div>
-        <div class="settings-row"><div><strong>数据根目录</strong><code>{{ store.info?.dataDir ?? '—' }}</code><small>可在启动桌面端前设置 <code>BUILD_STUDIO_HOME</code>。</small></div><el-button @click="openDataFolder"><ExternalLink :size="15" />打开目录</el-button></div>
+        <div class="settings-row"><div><strong>数据根目录</strong><code>{{ store.info?.dataDir ?? '—' }}</code><small>可在启动桌面端前设置 <code>WORK_STUDIO_HOME</code>。</small></div><el-button @click="openDataFolder"><ExternalLink :size="15" />打开目录</el-button></div>
         <details class="directory-details">
           <summary>桌面端目录明细</summary>
           <div v-for="item in localDirectories" :key="item.path" class="settings-row">
@@ -244,7 +244,7 @@ async function transferEnvironment() {
             <el-button text :aria-label="'复制 ' + node.name + ' 的节点 ID'" @click="copySetting(node.id, '节点 ID 已复制')">复制节点 ID</el-button>
           </div>
         </details>
-        <div class="settings-row"><div><strong>数据根目录</strong><small>默认在 Agent 运行账户的用户配置目录下，目录名为 <code>BuildStudioAgent</code>。可通过 <code>--home</code> 或 <code>BUILD_STUDIO_AGENT_HOME</code> 指定。</small></div></div>
+        <div class="settings-row"><div><strong>数据根目录</strong><small>默认在 Agent 运行账户的用户配置目录下，目录名为 <code>WorkStudioAgent</code>。可通过 <code>--home</code> 或 <code>WORK_STUDIO_AGENT_HOME</code> 指定。</small></div></div>
         <details class="directory-details">
           <summary>Agent 目录明细</summary>
           <div class="settings-row"><small>路径相对于 Agent 机器上的数据根目录。目录中的节点 ID 对应该控制端登记的 Agent。</small></div>
@@ -266,7 +266,7 @@ async function transferEnvironment() {
         <div class="settings-row">
           <div>
             <strong>应用版本</strong>
-            <span>{{ store.info?.version ? 'Build Studio v' + store.info.version : '—' }}</span>
+            <span>{{ store.info?.version ? 'Work Studio v' + store.info.version : '—' }}</span>
             <small v-if="update.status" role="status">{{ update.status }}</small>
           </div>
           <div v-if="store.info?.updatesEnabled" class="row-actions">

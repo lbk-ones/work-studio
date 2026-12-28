@@ -129,9 +129,9 @@ Doris 和 StarRocks 的数据库名继续使用 JDBC 的 `catalog` 字段，独�
 
 `TestPostgres` 使用同样数组格式的 `DBWORKER_POSTGRES_TEST`。在 PostgreSQL 12 及更高版本的一次性测试库验证建表脚本重放、分区、跨模式复合外键、字段原值更新、只读和取消。流式分页测试使用独立序列观察服务端实际计算的行数，并逐行核对 50,000 条结果。超限测试在单独连接上降低驱动缓存，验证错误详情和会话释放。
 
-Hive 的 `TestDatabaseHiveNative` 复用 `BUILD_STUDIO_DATABASE_TEST` 和认证 Agent 连接，测试独立数据库、ORC 表、分区、视图、复杂类型、聚合和多页结果。可用 [Apache 官方 HiveServer2 镜像](https://hive.apache.org/docs/latest/admin/setting-up-hive-with-docker/) 启动一次性环境。只在明确允许测试读写及建库的实例上运行。
+Hive 的 `TestDatabaseHiveNative` 复用 `WORK_STUDIO_DATABASE_TEST` 和认证 Agent 连接，测试独立数据库、ORC 表、分区、视图、复杂类型、聚合和多页结果。可用 [Apache 官方 HiveServer2 镜像](https://hive.apache.org/docs/latest/admin/setting-up-hive-with-docker/) 启动一次性环境。只在明确允许测试读写及建库的实例上运行。
 
-`internal/studio/database_enterprise_test.go` 的原生语句测试也复用 `BUILD_STUDIO_DATABASE_TEST`。以下六组驱动与服务端组合在 Kiri 临时实例中分别运行了 `TestDatabaseServer` 和对应的专项测试。基线覆盖 Agent 安装驱动、连接、分页、外键、事务回滚及 CSV 与 JSON 导出、预览、按列映射导入和回读。
+`internal/studio/database_enterprise_test.go` 的原生语句测试也复用 `WORK_STUDIO_DATABASE_TEST`。以下六组驱动与服务端组合在 Kiri 临时实例中分别运行了 `TestDatabaseServer` 和对应的专项测试。基线覆盖 Agent 安装驱动、连接、分页、外键、事务回滚及 CSV 与 JSON 导出、预览、按列映射导入和回读。
 
 | 服务端 | 验证的 JDBC 版本 | 原生语句与专项测试 |
 | --- | --- | --- |

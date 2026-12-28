@@ -2,12 +2,12 @@ import { defineStore } from 'pinia'
 import { ref } from 'vue'
 import { Clipboard } from '@wailsio/runtime'
 import type { FormItemRule } from 'element-plus'
-import * as api from '../bindings/build-studio/internal/desktop/service'
-import type { DesktopInfo } from '../bindings/build-studio/internal/desktop/models'
-import type { Overview, RunRequest } from '../bindings/build-studio/internal/studio/models'
+import * as api from '../bindings/work-studio/internal/desktop/service'
+import type { DesktopInfo } from '../bindings/work-studio/internal/desktop/models'
+import type { Overview, RunRequest } from '../bindings/work-studio/internal/studio/models'
 
 export { api }
-export type * from '../bindings/build-studio/internal/studio/models'
+export type * from '../bindings/work-studio/internal/studio/models'
 
 export function errorText(error: unknown) {
   return error instanceof Error ? error.message : String(error)

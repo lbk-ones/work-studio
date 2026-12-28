@@ -5,7 +5,7 @@ import (
 	"sync"
 	"time"
 
-	p "build-studio/pkg/agentprotocol"
+	p "work-studio/pkg/agentprotocol"
 )
 
 type byteCounters struct{ in, out uint64 }

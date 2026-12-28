@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	p "build-studio/pkg/agentprotocol"
+	p "work-studio/pkg/agentprotocol"
 )
 
 // Exercise this subtest against each compatibility database with
@@ -22,7 +22,7 @@ func testOpenGaussForeignKeys(t *testing.T, s *Session, opened p.DBResponse) {
 		t.Fatalf("reported openGauss compatibility %q does not match the server", opened.Compatibility)
 	}
 	t.Logf("openGauss %s compatibility", opened.Compatibility)
-	prefix := "bs_fk_" + p.ID()[:9]
+	prefix := "ws_fk_" + p.ID()[:9]
 	local, remote := prefix+"_child", prefix+"_parent"
 	query("CREATE SCHEMA " + local)
 	query("CREATE SCHEMA " + remote)

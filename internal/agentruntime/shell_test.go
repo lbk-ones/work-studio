@@ -18,8 +18,9 @@ import (
 	"testing"
 	"time"
 
-	"build-studio/internal/agentwire"
-	p "build-studio/pkg/agentprotocol"
+	"work-studio/internal/agentwire"
+	p "work-studio/pkg/agentprotocol"
+
 	"github.com/coder/websocket"
 )
 
@@ -176,7 +177,7 @@ func connectPeer(t *testing.T, enabled, restricted bool, aliases []string, heart
 		Listen: "127.0.0.1:0", AgentID: p.ID(), Password: "controller-password",
 		TLSCertFile: writePEM("cert.pem", "CERTIFICATE", fixture.Certificate().Raw),
 		TLSKeyFile:  writePEM("key.pem", "PRIVATE KEY", key),
-		RedactEnv:   []string{"BUILDSTUDIO_SHELL_TEST_SECRET"},
+		RedactEnv:   []string{"WORKSTUDIO_SHELL_TEST_SECRET"},
 	}
 	t.Setenv(cfg.RedactEnv[0], "masked-token")
 	identity := registerTestController(t, &cfg, cfg.AgentID)

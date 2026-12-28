@@ -4,11 +4,11 @@
         <key>CFBundlePackageType</key>
             <string>APPL</string>
         <key>CFBundleName</key>
-            <string>Build Studio</string>
+            <string>Work Studio</string>
         <key>CFBundleExecutable</key>
-            <string>buildstudio</string>
+            <string>workstudio</string>
         <key>CFBundleIdentifier</key>
-            <string>com.buildstudio.desktop</string>
+            <string>com.workstudio.desktop</string>
         <key>CFBundleVersion</key>
             <string>0.1.0</string>
         <key>CFBundleGetInfoString</key>
@@ -22,6 +22,6 @@
         <key>NSHighResolutionCapable</key>
             <string>true</string>
         <key>NSHumanReadableCopyright</key>
-            <string>© 2026, Build Studio</string>
+            <string>© 2026, Work Studio</string>
     </dict>
 </plist>

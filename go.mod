@@ -1,4 +1,4 @@
-module build-studio
+module work-studio
 
 go 1.26.0
 

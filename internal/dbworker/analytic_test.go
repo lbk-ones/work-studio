@@ -6,7 +6,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	p "build-studio/pkg/agentprotocol"
+	p "work-studio/pkg/agentprotocol"
 )
 
 // The two catalogs have a database with the same name. The offline driver

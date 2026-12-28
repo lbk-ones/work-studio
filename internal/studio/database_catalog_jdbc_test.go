@@ -5,8 +5,8 @@ import (
 	"strings"
 	"testing"
 
-	"build-studio/internal/agentruntime"
-	p "build-studio/pkg/agentprotocol"
+	"work-studio/internal/agentruntime"
+	p "work-studio/pkg/agentprotocol"
 )
 
 // A dedicated DuckDB file or a Trino server with a writable catalog/schema

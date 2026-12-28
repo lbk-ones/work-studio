@@ -16,9 +16,9 @@ import (
 	"strings"
 	"time"
 
-	"build-studio/internal/agentwire"
-	"build-studio/internal/toolpreset"
-	p "build-studio/pkg/agentprotocol"
+	"work-studio/internal/agentwire"
+	"work-studio/internal/toolpreset"
+	p "work-studio/pkg/agentprotocol"
 )
 
 type installedTool struct {
@@ -194,7 +194,7 @@ func (r *Runtime) managedTool(ref p.ToolRef) (string, error) {
 	}
 	dir := filepath.Join(r.root, "toolchains", ref.Name, ref.Version)
 	var manifest installedTool
-	if err := agentwire.ReadJSON(filepath.Join(dir, ".buildstudio-tool.json"), &manifest); err != nil {
+	if err := agentwire.ReadJSON(filepath.Join(dir, ".workstudio-tool.json"), &manifest); err != nil {
 		return "", err
 	}
 	if manifest.ToolRef != ref {
@@ -351,7 +351,7 @@ func (r *Runtime) installTool(parent context.Context, owner *controller, spec p.
 	defer unlock()
 	target := filepath.Join(parentDir, spec.Version)
 	var installed installedTool
-	err = agentwire.ReadJSON(filepath.Join(target, ".buildstudio-tool.json"), &installed)
+	err = agentwire.ReadJSON(filepath.Join(target, ".workstudio-tool.json"), &installed)
 	if err == nil {
 		if !spec.Preset && (installed.SHA256 != digest || installed.Executable != spec.Executable) {
 			return "", fmt.Errorf("installed toolchain version has different content")
@@ -393,7 +393,7 @@ func (r *Runtime) installTool(parent context.Context, owner *controller, spec p.
 		}
 	}
 	installed = installedTool{ToolRef: spec.ToolRef, Executable: spec.Executable, SHA256: digest}
-	if err := agentwire.WriteJSON(filepath.Join(dest, ".buildstudio-tool.json"), installed); err != nil {
+	if err := agentwire.WriteJSON(filepath.Join(dest, ".workstudio-tool.json"), installed); err != nil {
 		return "", err
 	}
 	if err := os.Rename(dest, target); err != nil {

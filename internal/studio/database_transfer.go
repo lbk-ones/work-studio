@@ -11,9 +11,9 @@ import (
 	"strings"
 	"time"
 
-	"build-studio/internal/dbdrivers"
-	"build-studio/internal/dbfile"
-	p "build-studio/pkg/agentprotocol"
+	"work-studio/internal/dbdrivers"
+	"work-studio/internal/dbfile"
+	p "work-studio/pkg/agentprotocol"
 )
 
 type DatabaseExport struct {

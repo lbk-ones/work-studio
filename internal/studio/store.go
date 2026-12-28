@@ -101,7 +101,7 @@ func openStore(root string) (gdb.DB, error) {
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		return nil, err
 	}
-	path := filepath.ToSlash(filepath.Join(dir, "build-studio.db"))
+	path := filepath.ToSlash(filepath.Join(dir, "work-studio.db"))
 	if runtime.GOOS == "windows" && len(path) >= 2 && path[1] == ':' {
 		path = "/" + path
 	}
@@ -126,7 +126,7 @@ func openStore(root string) (gdb.DB, error) {
 	}
 	if version.Int() > 15 {
 		db.Close(ctx)
-		return nil, fmt.Errorf("数据库版本 %d 需要更新的 Build Studio", version.Int())
+		return nil, fmt.Errorf("数据库版本 %d 需要更新的 Work Studio", version.Int())
 	}
 	if _, err := db.Exec(ctx, "PRAGMA journal_mode=WAL"); err != nil {
 		db.Close(ctx)

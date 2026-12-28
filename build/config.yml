@@ -5,8 +5,8 @@ version: '3'
 
 # This information is used to generate the build assets.
 info:
-  productName: "Build Studio"
-  productIdentifier: "com.buildstudio.desktop"
+  productName: "Work Studio"
+  productIdentifier: "com.workstudio.desktop"
   description: "Local build workspace"
   version: "0.1.0"
 

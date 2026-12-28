@@ -5,7 +5,7 @@ import (
 	"embed"
 	"fmt"
 
-	"build-studio/internal/studio"
+	"work-studio/internal/studio"
 )
 
 // Exclude extensionless binaries left by older builds.

@@ -5,7 +5,7 @@ package agentruntime
 import (
 	"errors"
 
-	p "build-studio/pkg/agentprotocol"
+	p "work-studio/pkg/agentprotocol"
 )
 
 func nativeDrives() (p.FileReply, error) {

@@ -31,7 +31,7 @@ func TestNativeTerminalExit(t *testing.T) {
 	}
 	command, expected := "stty size\rexit 0\r", "29 100"
 	if runtime.GOOS == "windows" {
-		command, expected = "set BUILDSTUDIO_PTY_CHECK=PTY\recho %BUILDSTUDIO_PTY_CHECK%-OK\rexit 0\r", "PTY-OK"
+		command, expected = "set WORKSTUDIO_PTY_CHECK=PTY\recho %WORKSTUDIO_PTY_CHECK%-OK\rexit 0\r", "PTY-OK"
 	}
 	done := make(chan error, 1)
 	go func() { done <- term.Wait() }()

@@ -1,8 +1,6 @@
 package studio
 
 import (
-	"build-studio/internal/process"
-	"build-studio/internal/toolpreset"
 	"bytes"
 	"context"
 	"encoding/json"
@@ -18,6 +16,9 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"work-studio/internal/process"
+	"work-studio/internal/toolpreset"
 
 	"github.com/gogf/gf/v2/database/gdb"
 )

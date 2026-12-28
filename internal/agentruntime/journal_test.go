@@ -4,7 +4,7 @@ import (
 	"bytes"
 	"testing"
 
-	p "build-studio/pkg/agentprotocol"
+	p "work-studio/pkg/agentprotocol"
 )
 
 func TestTaskOutputRedactsAcrossWrites(t *testing.T) {

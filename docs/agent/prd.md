@@ -1,19 +1,19 @@
-# BuildStudio 远程 Agent 改造要求
+# Work Studio 远程 Agent 改造要求
 
-基于现有 BuildStudio 源码进行增量改造，实现本地统一管理、远程 Agent 执行的分布式构建能力。
+基于现有 Work Studio 源码进行增量改造，实现本地统一管理、远程 Agent 执行的分布式构建能力。
 
 ## 一、架构要求
 
-- BuildStudio 作为唯一控制中心，负责业务管理、流水线编排、任务调度和数据持久化。
+- Work Studio 作为唯一控制中心，负责业务管理、流水线编排、任务调度和数据持久化。
 - Agent 为独立 Go 可执行程序，支持 Windows、Linux、macOS，无 UI、无业务数据库。
 - 所有业务数据仍由本地 SQLite 统一管理，Agent 仅保存配置、工具链、工作区、缓存及待同步事件。
 - 统一本地与远程 Worker 执行抽象，复用现有执行引擎和组件。
-- BuildStudio 与 Agent 使用同一套协议定义和执行核心代码。
+- Work Studio 与 Agent 使用同一套协议定义和执行核心代码。
 
 ## 二、通信与认证
 
 - 使用 WebSocket + JSON 实现双向长连接，HTTP 实现大文件传输。
-- 由 BuildStudio 主动连接远程 Agent。
+- 由 Work Studio 主动连接远程 Agent。
 - 支持节点地址和口令管理、Basic 认证、心跳、自动重连、版本协商及状态同步。
 - 统一消息协议，支持消息 ID、命令 ID、任务 ID、超时、确认、重试及幂等。
 
@@ -56,7 +56,7 @@
 
 - 本地使用 SQLite 持久化命令队列，Agent 使用文件 Journal 持久化必要运行状态。
 - 采用至少一次投递、幂等消费、ACK 确认和状态对账机制。
-- 支持 BuildStudio 和 Agent 重启后的任务恢复。
+- 支持 Work Studio 和 Agent 重启后的任务恢复。
 - 断线不等于任务终止，禁止重复执行仍可能运行的任务。
 - 发布等具有外部副作用的操作禁止盲目重试。
 - Agent 默认以非管理员权限运行，限制文件操作范围。

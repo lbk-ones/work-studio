@@ -341,7 +341,7 @@ final class ObjectCatalog {
         // each method with an exact pattern instead of enumerating routines.
         for (String kind : List.of("FUNCTION","PROCEDURE")) {
             if (!kinds.contains(kind)) continue;
-            try (ResultSet rows = routines(md,kind,null,null,"BuildStudioMetadataProbe")) {
+            try (ResultSet rows = routines(md,kind,null,null,"WorkStudioMetadataProbe")) {
                 if (rows == null) kinds.remove(kind);
             } catch (SQLFeatureNotSupportedException | UnsupportedOperationException | AbstractMethodError unavailable) {
                 kinds.remove(kind);

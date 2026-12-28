@@ -13,12 +13,12 @@ import (
 	"testing"
 	"time"
 
-	"build-studio/internal/toolpreset"
-	p "build-studio/pkg/agentprotocol"
+	"work-studio/internal/toolpreset"
+	p "work-studio/pkg/agentprotocol"
 )
 
 func TestGitPresetCheckout(t *testing.T) {
-	if os.Getenv("BUILDSTUDIO_TEST_GIT_PRESET") != "1" {
+	if os.Getenv("WORKSTUDIO_TEST_GIT_PRESET") != "1" {
 		t.Skip("requires GitHub release and repository access")
 	}
 	id := p.ID()

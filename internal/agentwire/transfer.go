@@ -19,11 +19,12 @@ import (
 	"sync/atomic"
 	"time"
 
-	p "build-studio/pkg/agentprotocol"
+	p "work-studio/pkg/agentprotocol"
+
 	"github.com/coder/websocket"
 )
 
-const TransferTokenHeader = "X-BuildStudio-Transfer-Token"
+const TransferTokenHeader = "X-WorkStudio-Transfer-Token"
 
 // Allow time for the Agent to verify an entire large file.
 const UploadCompletionTimeout = 15 * time.Minute

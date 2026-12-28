@@ -67,7 +67,7 @@ func ValidateFilePath(database string) error {
 func fileURL(engine, database string) (string, error) {
 	if database == ":memory:" {
 		if engine == "h2" {
-			return "jdbc:h2:mem:buildstudio", nil
+			return "jdbc:h2:mem:workstudio", nil
 		}
 		if engine == "duckdb" {
 			return "jdbc:duckdb:", nil

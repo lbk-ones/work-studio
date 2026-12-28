@@ -1,7 +1,6 @@
 package studio
 
 import (
-	"build-studio/internal/process"
 	"bytes"
 	"context"
 	"encoding/json"
@@ -20,6 +19,8 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"work-studio/internal/process"
 
 	"github.com/gogf/gf/v2/database/gdb"
 )

@@ -10,7 +10,7 @@ import (
 	"strconv"
 	"strings"
 
-	p "build-studio/pkg/agentprotocol"
+	p "work-studio/pkg/agentprotocol"
 )
 
 func (h *httpAdapter) openInflux(ctx context.Context) (p.DBResponse, error) {

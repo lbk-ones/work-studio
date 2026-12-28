@@ -1910,7 +1910,7 @@ test('reactive openGauss sessions route browsing, completion, row edits and expo
 test('completion distinguishes case-sensitive DM and PostgreSQL family names and folded bare identifiers', async () => {
   for (const engine of ['postgresql', 'gaussdb', 'gaussdb-b', 'opengauss', 'opengauss-b', 'dm']) {
     const q = engine.endsWith('-b') ? '`' : '"'
-    const schema = engine === 'dm' ? 'BSTEST2' : 'public'
+    const schema = engine === 'dm' ? 'WSTEST2' : 'public'
     const tables = ['Orders', 'orders', 'ORDERS'].map(name => ({ ...table, schema, name }))
     const source = metadataSource(engine, {
       tables: () => tables,
@@ -1918,7 +1918,7 @@ test('completion distinguishes case-sensitive DM and PostgreSQL family names and
     })
     for (const [name, expected] of [[q + 'Orders' + q, 'Orders'], [q + 'orders' + q, 'orders'],
       [q + 'ORDERS' + q, 'ORDERS'], ['OrDeRs', engine === 'dm' ? 'ORDERS' : 'orders']]) {
-      const context = atMark('SELECT x.| FROM ' + (schema === 'public' ? 'PUBLIC' : 'bstest2') + '.' + name + ' AS X', engine)
+      const context = atMark('SELECT x.| FROM ' + (schema === 'public' ? 'PUBLIC' : 'wstest2') + '.' + name + ' AS X', engine)
       const field = expected + '_id'
       const exact = engine === 'dm' || field !== field.toLowerCase()
       assert.equal((await source(context)).options[0].apply, exact ? q + field + q : field, engine + ' ' + name)
@@ -2093,14 +2093,14 @@ test('DM8 default inserts, duplicates and imports never supply IDENTITY, even wh
   const id = { name: 'id', type: 'INT', jdbcType: 4, primaryKey: true, autoIncrement: true }
   const flag = { name: 'flag', type: 'BIT', jdbcType: -7, default: '1' }
   for (const columns of [[id], [id, flag]]) {
-    const edit = { mode: 'insert', engine: 'dm', table: { ...table, schema: 'BSTEST2' },
+    const edit = { mode: 'insert', engine: 'dm', table: { ...table, schema: 'WSTEST2' },
       columns, row: 0, result: response({ columns, rows: [['12', '0'].slice(0, columns.length)] }) }
     const fields = fieldsFor(edit)
     assert.equal(locked('dm', 'insert', id), true)
     fields[0].kind = 'value'
     fields[0].text = '88'
     const request = editRequest(edit, fields)
-    assert.equal(request.sql, 'INSERT INTO BSTEST2."books" DEFAULT VALUES')
+    assert.equal(request.sql, 'INSERT INTO WSTEST2."books" DEFAULT VALUES')
     assert.deepEqual(request.params, [])
     const copy = { ...edit, mode: 'duplicate' }
     assert.equal(locked('dm', 'duplicate', id), true)
@@ -2125,7 +2125,7 @@ test('DM8 updates and deletes compare CLOB and BLOB data with typed DBMS_LOB pre
   ]
   const values = ['1', '原文', '0x00ff', null, '2026-03-30', '2026-01-02 03:04:05.123456',
     '2026-12-20 15:09:28.686684 +00:00', '03:04:05.123456 +05:45', '1']
-  const edit = { mode: 'update', engine: 'dm', table: { ...table, schema: 'BSTEST2' },
+  const edit = { mode: 'update', engine: 'dm', table: { ...table, schema: 'WSTEST2' },
     columns, row: 0, result: response({ columns, rows: [values] }) }
   const fields = fieldsFor(edit)
   for (const field of fields) assert.equal(validateField('dm', field), '', field.column.type)

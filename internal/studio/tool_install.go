@@ -10,8 +10,8 @@ import (
 	"slices"
 	"time"
 
-	"build-studio/internal/process"
-	"build-studio/internal/toolpreset"
+	"work-studio/internal/process"
+	"work-studio/internal/toolpreset"
 )
 
 func (s *Studio) InstallToolVersions(ctx context.Context, name string, requested []string) error {

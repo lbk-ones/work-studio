@@ -11,9 +11,10 @@ import (
 	"strings"
 	"time"
 
-	"build-studio/internal/agentwire"
-	"build-studio/internal/process"
-	p "build-studio/pkg/agentprotocol"
+	"work-studio/internal/agentwire"
+	"work-studio/internal/process"
+	p "work-studio/pkg/agentprotocol"
+
 	"github.com/coder/websocket"
 )
 

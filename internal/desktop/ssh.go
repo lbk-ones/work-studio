@@ -1,11 +1,12 @@
 package desktop
 
 import (
-	"build-studio/internal/studio"
 	"context"
 	"path"
 	"path/filepath"
 	"strings"
+
+	"work-studio/internal/studio"
 )
 
 func (s *Service) FetchSSHHostKey(ctx context.Context, host string) (studio.SSHHostKey, error) {

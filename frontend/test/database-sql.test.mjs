@@ -52,18 +52,18 @@ test('generated SQL uses the correct namespace and escapes each identifier', () 
 test('DM8 plain EXPLAIN is read-only, named and persisted plans require a writable session', () => {
   const language = dialect('dm').language
   const statements = [
-    'EXPLAIN /* FOR */ SELECT * FROM "BSTEST2"."bs_dm_ui" WHERE "flag" = 1',
+    'EXPLAIN /* FOR */ SELECT * FROM "WSTEST2"."ws_dm_ui" WHERE "flag" = 1',
     'EXPLAIN /* note */ FOR SELECT 1',
     'EXPLAIN AS plan_demo FOR SELECT 1',
-    'SELECT TOP 100 "lower;case" FROM bstest2.orders',
+    'SELECT TOP 100 "lower;case" FROM wstest2.orders',
     "EXPLAIN SELECT 'FOR;SELECT' FROM dual",
-    'EXPLAIN DELETE FROM "BSTEST2"."bs_dm_ui"',
+    'EXPLAIN DELETE FROM "WSTEST2"."ws_dm_ui"',
   ]
   const script = splitSQL(statements.join(';\n') + ';', language)
   assert.deepEqual(script.map(s => s.sql), statements)
   assert.deepEqual(script.map(s => s.write), [false, true, true, false, false, true])
-  assert.deepEqual(script[0].references, [['BSTEST2', 'bs_dm_ui']])
-  assert.deepEqual(script[3].references, [['BSTEST2', 'ORDERS']])
+  assert.deepEqual(script[0].references, [['WSTEST2', 'ws_dm_ui']])
+  assert.deepEqual(script[3].references, [['WSTEST2', 'ORDERS']])
 })
 
 test('openGauss Dolphin sessions use schema-qualified backticks, two string delimiters and both line comments', () => {

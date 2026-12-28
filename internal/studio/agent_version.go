@@ -9,12 +9,12 @@ import (
 
 // 使用与两份可执行文件一起生成的版本号。直接构建的桌面端可能未内置 Agent。
 func bundledAgentVersion(programs fs.FS) string {
-	data, err := fs.ReadFile(programs, "agentbin/buildstudio-agent-linux-version.txt")
+	data, err := fs.ReadFile(programs, "agentbin/workstudio-agent-linux-version.txt")
 	if err != nil {
 		return ""
 	}
 	for _, arch := range []string{"amd64", "arm64"} {
-		info, err := fs.Stat(programs, "agentbin/buildstudio-agent-linux-"+arch+".zst")
+		info, err := fs.Stat(programs, "agentbin/workstudio-agent-linux-"+arch+".zst")
 		if err != nil || !info.Mode().IsRegular() || info.Size() == 0 {
 			return ""
 		}

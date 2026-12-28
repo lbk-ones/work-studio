@@ -8,12 +8,12 @@ import (
 	"testing"
 	"time"
 
-	"build-studio/internal/agentruntime"
-	"build-studio/internal/dbfile"
-	p "build-studio/pkg/agentprotocol"
+	"work-studio/internal/agentruntime"
+	"work-studio/internal/dbfile"
+	p "work-studio/pkg/agentprotocol"
 )
 
-// Set BUILD_STUDIO_DATABASE_TEST to a PostgreSQL or SQL Server fixture.
+// Set WORK_STUDIO_DATABASE_TEST to a PostgreSQL or SQL Server fixture.
 // No persistent objects: transaction checks use a session-private temp table.
 func TestDatabasePoolServer(t *testing.T) {
 	cfg := databaseServerFixture(t, "")
@@ -42,7 +42,7 @@ func testLivePool(t *testing.T, s *Studio, id, engine string) {
 	t.Helper()
 	ctx := t.Context()
 	sleep := "SELECT pg_sleep(20)"
-	temp := "bs_pool_" + p.ID()[:10]
+	temp := "ws_pool_" + p.ID()[:10]
 	create := "CREATE TEMP TABLE " + temp + "(id INT)"
 	if engine == "sqlserver" {
 		sleep = "WAITFOR DELAY '00:00:20'"

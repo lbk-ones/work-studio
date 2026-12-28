@@ -7,10 +7,10 @@
 		"0409": {
 			"FileVersion": "0.1.0",
 			"ProductVersion": "0.1.0",
-			"CompanyName": "Build Studio",
+			"CompanyName": "Work Studio",
 			"FileDescription": "Local build workspace",
-			"LegalCopyright": "© 2026, Build Studio",
-			"ProductName": "Build Studio",
+			"LegalCopyright": "© 2026, Work Studio",
+			"ProductName": "Work Studio",
 			"Comments": "Local build workspace"
 		}
 	}

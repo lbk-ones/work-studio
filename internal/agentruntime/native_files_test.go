@@ -12,8 +12,8 @@ import (
 	"strings"
 	"testing"
 
-	"build-studio/internal/agentwire"
-	p "build-studio/pkg/agentprotocol"
+	"work-studio/internal/agentwire"
+	p "work-studio/pkg/agentprotocol"
 )
 
 func fileCall(t *testing.T, f *nativeFiles, req p.FileRequest) p.FileReply {

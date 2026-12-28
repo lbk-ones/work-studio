@@ -8,9 +8,9 @@ import (
 	"strings"
 	"testing"
 
-	"build-studio/internal/agentruntime"
-	"build-studio/internal/dbdrivers"
-	p "build-studio/pkg/agentprotocol"
+	"work-studio/internal/agentruntime"
+	"work-studio/internal/dbdrivers"
+	p "work-studio/pkg/agentprotocol"
 )
 
 // Test the same explicit create commands as the object browser, including
@@ -38,7 +38,7 @@ func TestNativeCreateObject(t *testing.T) {
 				return res
 			}
 			for _, custom := range []bool{false, true} {
-				name := "bs_create_" + p.ID()[:16] + "_测试"
+				name := "ws_create_" + p.ID()[:16] + "_测试"
 				path := "/" + url.PathEscape(name)
 				kind, create, drop, duplicate := "ES INDEX", "PUT "+path+"\n{}", "DELETE "+path, "resource_already_exists_exception"
 				catalog := opened.Catalog
@@ -120,7 +120,7 @@ func TestNativeDatabase(t *testing.T) {
 			if cfg.Engine != "elasticsearch" {
 				call(p.DBRequest{Action: "catalogs"})
 			}
-			name := "bs_" + strings.ToLower(p.ID()[:10])
+			name := "ws_" + strings.ToLower(p.ID()[:10])
 			var write, query, cleanup, kind string
 			switch cfg.Engine {
 			case "redis":

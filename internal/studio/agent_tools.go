@@ -11,9 +11,10 @@ import (
 	"slices"
 	"strings"
 
-	"build-studio/internal/agentwire"
-	"build-studio/internal/toolpreset"
-	p "build-studio/pkg/agentprotocol"
+	"work-studio/internal/agentwire"
+	"work-studio/internal/toolpreset"
+	p "work-studio/pkg/agentprotocol"
+
 	"github.com/gogf/gf/v2/database/gdb"
 )
 

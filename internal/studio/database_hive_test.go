@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	p "build-studio/pkg/agentprotocol"
+	p "work-studio/pkg/agentprotocol"
 )
 
 // Run this only on a disposable HiveServer2 instance. Everything, including
@@ -18,7 +18,7 @@ func TestDatabaseHiveNative(t *testing.T) {
 	if d.reader.Catalog != cfg.Database || d.reader.Schema != "" {
 		t.Fatalf("Hive database placement: %+v", d.reader)
 	}
-	database := "bs_hive_" + p.ID()[:10]
+	database := "ws_hive_" + p.ID()[:10]
 	prefix := "`" + database + "`."
 	table, view, parts := prefix+"`orders`", prefix+"`labels`", prefix+"`part_data`"
 	d.create("CREATE DATABASE "+database, "DROP DATABASE "+database)

@@ -71,7 +71,7 @@ test('Dolphin DDL uses AUTO_INCREMENT and DATETIME and rejects unsupported backt
 
 test('DM8 identity permits only INT, INTEGER and BIGINT and uses the selected schema', () => {
   for (const type of ['INT', 'INTEGER', 'BIGINT', 'SMALLINT']) {
-    const { id, add, ddl, invalid } = setup('dm', 'bs_dm_ui', 'ignored', 'BSTEST2')
+    const { id, add, ddl, invalid } = setup('dm', 'ws_dm_ui', 'ignored', 'WSTEST2')
     id.type = type
     id.mode = 'identity'
     if (type === 'SMALLINT') { invalid(/默认值方式/); continue }
@@ -80,7 +80,7 @@ test('DM8 identity permits only INT, INTEGER and BIGINT and uses the selected sc
     add('stamp', 'DATETIME', { mode: 'now' })
     add('body', 'CLOB')
     add('raw_data', 'BLOB')
-    assert.equal(ddl(), 'CREATE TABLE BSTEST2."bs_dm_ui" (\n  "id" ' + type + ' IDENTITY(1,1) NOT NULL,\n' +
+    assert.equal(ddl(), 'CREATE TABLE WSTEST2."ws_dm_ui" (\n  "id" ' + type + ' IDENTITY(1,1) NOT NULL,\n' +
       '  "flag" BIT DEFAULT 1,\n  "day" DATE DEFAULT CURRENT_DATE,\n  "stamp" DATETIME DEFAULT CURRENT_TIMESTAMP,\n' +
       '  "body" CLOB,\n  "raw_data" BLOB,\n  PRIMARY KEY ("id")\n);')
   }

@@ -6,7 +6,8 @@ import (
 	"strconv"
 	"strings"
 
-	p "build-studio/pkg/agentprotocol"
+	p "work-studio/pkg/agentprotocol"
+
 	"golang.org/x/sys/unix"
 )
 

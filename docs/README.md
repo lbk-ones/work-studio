@@ -1,4 +1,4 @@
-# Build Studio 文档索引
+# Work Studio 文档索引
 
 [返回项目首页](../README.md) · [开发与构建](../README.md#开发与构建) · [发布与更新](../README.md#发布与更新)
 
@@ -22,7 +22,7 @@
 
 | 主题 | 文档 |
 | --- | --- |
-| Build Studio | [产品需求 v1.0（Word）](product/BuildStudio_PRD_v1.0.docx) |
+| Work Studio | [产品需求 v1.0（Word）](product/WorkStudio_PRD_v1.0.docx) |
 | 远程 Agent | [改造需求](agent/prd.md) · [实施进度](agent/progress.md) |
 | Agent 连接与部署 | [直连改造](agent/direct-plan.md) · [多控制端](agent/multi-controller-plan.md) · [节点创建与添加](agent/node-setup-plan.md) |
 | 流水线 | [执行节点与 Agent 工具链](agent/pipeline-toolchain-plan.md) |

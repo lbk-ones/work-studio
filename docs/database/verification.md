@@ -50,9 +50,9 @@ PostgreSQL 17、MySQL 8.4、MariaDB 11.4 和 SQL Server 2025 验证了创建语�
 请使用可写的隔离测试实例。修改下列连接参数以匹配容器端口。InfluxDB 需先创建数据库或 Bucket，2.x 连接的 `user` 和 `password` 分别填组织与 Token。2.x 用例结束时测量会保留在临时 Bucket 中，本轮测试后已按生成的名称清理。其余测试使用唯一名称并清理测试对象。
 
 ```powershell
-$env:BUILD_STUDIO_DATABASE_TEST = '{"engine":"redis","host":"127.0.0.1","port":26379,"database":"0"}'
+$env:WORK_STUDIO_DATABASE_TEST = '{"engine":"redis","host":"127.0.0.1","port":26379,"database":"0"}'
 go test -count=1 -run '^TestNativeDatabase$' -v ./internal/studio
-Remove-Item Env:BUILD_STUDIO_DATABASE_TEST
+Remove-Item Env:WORK_STUDIO_DATABASE_TEST
 ```
 
 用同一环境变量切换实例，按引擎执行 [DuckDB 与 Trino 测试](drivers.md#duckdb-与-trino-实测)、[Oracle 和 SQL Server 测试](../../internal/studio/database_enterprise_test.go)及[例程定义测试](../../internal/studio/database_routine_test.go)。无外部实例时，执行 `go vet ./...`、`go test -count=1 ./...`，再到 `frontend` 执行 `npm test` 和 `npm run build`。实库测试缺少连接配置时会跳过。
@@ -73,7 +73,7 @@ Windows、JDK 21、Kiri。通过临时 Agent 和工作台实际连接 18 种数�
 | openGauss 7.0.0-RC3、GaussDB 507.0.T1 | 各 2 版驱动 × 3 种兼容模式 | 12 |
 | SQLite、H2 | 2 版和 3 版内存数据库 | 5 |
 
-- [实库对象树测试](../../internal/studio/database_metadata_test.go) 读取协商后的命名空间和对象类型，逐个展开目录，核对全局对象范围、错用接口的错误码、表和视图同前缀筛选、分页和视图列。对适用引擎另查索引和触发器归属、函数标识和 PostgreSQL 视图依赖。沿用 `BUILD_STUDIO_DATABASE_TEST`，在可写的临时库执行 `go test -count=1 -run '^TestDatabaseMetadata$' -v ./internal/studio`。
+- [实库对象树测试](../../internal/studio/database_metadata_test.go) 读取协商后的命名空间和对象类型，逐个展开目录，核对全局对象范围、错用接口的错误码、表和视图同前缀筛选、分页和视图列。对适用引擎另查索引和触发器归属、函数标识和 PostgreSQL 视图依赖。沿用 `WORK_STUDIO_DATABASE_TEST`，在可写的临时库执行 `go test -count=1 -run '^TestDatabaseMetadata$' -v ./internal/studio`。
 - [组件测试](../../frontend/test/database-object-tree.test.mjs) 验证树形缩进对应的父子节点、折叠和缓存、多库独立刷新、按连接恢复选择、全局目录、依赖定位与旧响应失效。另在 Edge 通过示例数据检查窄侧栏和浏览器重启后的选择顺序、同名连接隔离、取消选择与恢复默认。前端 242 项通过，生产构建通过。
 - `go test ./...`、`go vet ./...` 均通过。根模块使用 `ignore ./bin` 排除仓库的构建产物目录，避免 Go 将历史验证脚本的副本作为独立源码包编译。
 - Doris 与 StarRocks 返回的当前目录分别是 `internal` 和 `default_catalog`。Oracle Free 返回 `FREEPDB1`，本机 19c 实例仅显示模式。Oracle Free 的原账号无创建函数权限，完整用例使用独立临时账号，结束后已删除。MySQL 通过容器内客户端完成首次认证。Db2 未安装 EXPLAIN 表，验证了相应提示与只读限制。
@@ -222,18 +222,18 @@ go test -count=1 ./...
 以下测试需 JDK 17+ 和驱动下载网络或已校验的驱动缓存。它们会在临时目录启动测试 Agent，验证 H2、SQLite 及空闲回收。空闲回收测试按实际时间等待约 75 秒。
 
 ```powershell
-$env:BUILD_STUDIO_DATABASE_E2E = '1'
-$env:BUILD_STUDIO_DATABASE_IDLE = '1'
+$env:WORK_STUDIO_DATABASE_E2E = '1'
+$env:WORK_STUDIO_DATABASE_IDLE = '1'
 try {
     go test -v -count=1 -timeout 8m -run '^TestDatabase' ./internal/studio
 } finally {
-    Remove-Item Env:BUILD_STUDIO_DATABASE_E2E
-    Remove-Item Env:BUILD_STUDIO_DATABASE_IDLE
+    Remove-Item Env:WORK_STUDIO_DATABASE_E2E
+    Remove-Item Env:WORK_STUDIO_DATABASE_IDLE
 }
 ```
 
-重复测试时可将 `BUILD_STUDIO_DATABASE_TEST_CACHE` 指向包含所需 `<sha256>.jar` 文件的目录。测试只复制符合该命名规则的普通文件，忽略本地驱动清单和其他文件。Agent 会校验长度和摘要，缺少依赖时仍需下载。本轮 Hive 的一次额外下载出现仓库限流，随后以锁定的 JAR 复测。
+重复测试时可将 `WORK_STUDIO_DATABASE_TEST_CACHE` 指向包含所需 `<sha256>.jar` 文件的目录。测试只复制符合该命名规则的普通文件，忽略本地驱动清单和其他文件。Agent 会校验长度和摘要，缺少依赖时仍需下载。本轮 Hive 的一次额外下载出现仓库限流，随后以锁定的 JAR 复测。
 
-完整驱动探针使用 `BUILD_STUDIO_TEST_JDBC`，确认有权使用 IRIS 驱动后另开启 `BUILD_STUDIO_TEST_IRIS_JDBC`。网络数据库的端到端测试使用 `BUILD_STUDIO_DATABASE_TEST`，配置样例见[驱动验证方法](drivers.md#验证方法)。设置单个实例和对应驱动 ID 后运行 `go test -count=1 -timeout 8m -v -run '^TestDatabase(Server|.*Native|OpenGaussTypes|GaussDBTypes)$' ./internal/studio`。核对基础用例和目标引擎的专项均为 `PASS`，其他引擎会跳过。`Probe` 只执行探测语句，不能据此判断全套测试通过。
+完整驱动探针使用 `WORK_STUDIO_TEST_JDBC`，确认有权使用 IRIS 驱动后另开启 `WORK_STUDIO_TEST_IRIS_JDBC`。网络数据库的端到端测试使用 `WORK_STUDIO_DATABASE_TEST`，配置样例见[驱动验证方法](drivers.md#验证方法)。设置单个实例和对应驱动 ID 后运行 `go test -count=1 -timeout 8m -v -run '^TestDatabase(Server|.*Native|OpenGaussTypes|GaussDBTypes)$' ./internal/studio`。核对基础用例和目标引擎的专项均为 `PASS`，其他引擎会跳过。`Probe` 只执行探测语句，不能据此判断全套测试通过。
 
 另可用 [DBWORKER_DIALECT_TEST 和 DBWORKER_POSTGRES_TEST](jdbc-worker.md#验证) 测试独立工作进程。[厂商专项夹具](../../internal/studio/database_vendor_test.go)随实例配置选择运行。真实实例测试会创建表、视图或模式并写入数据，只能指定有授权的可丢弃测试库。不要把连接凭据保存在仓库里。

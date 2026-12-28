@@ -6,9 +6,9 @@ import (
 	"strings"
 	"testing"
 
-	"build-studio/internal/agentwire"
-	"build-studio/internal/dbdrivers"
-	p "build-studio/pkg/agentprotocol"
+	"work-studio/internal/agentwire"
+	"work-studio/internal/dbdrivers"
+	p "work-studio/pkg/agentprotocol"
 )
 
 func TestDatabaseConfiguration(t *testing.T) {
@@ -161,7 +161,7 @@ func TestDatabaseManagedJavaReservation(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		if err := agentwire.WriteJSON(filepath.Join(dir, ".buildstudio-tool.json"), installedTool{ToolRef: ref, Executable: "bin/java"}); err != nil {
+		if err := agentwire.WriteJSON(filepath.Join(dir, ".workstudio-tool.json"), installedTool{ToolRef: ref, Executable: "bin/java"}); err != nil {
 			t.Fatal(err)
 		}
 		return ref, filepath.Join(dir, "bin", "java")

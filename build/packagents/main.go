@@ -22,7 +22,7 @@ func main() {
 	}
 	defer reader.Close()
 	for _, arch := range []string{"amd64", "arm64"} {
-		name := "buildstudio-agent-linux-" + arch
+		name := "workstudio-agent-linux-" + arch
 		data, err := os.ReadFile(filepath.Join("bin", "bundle", name))
 		if err != nil {
 			log.Fatal(err)

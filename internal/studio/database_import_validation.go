@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"strings"
 
-	p "build-studio/pkg/agentprotocol"
+	p "work-studio/pkg/agentprotocol"
 )
 
 type databaseImportValidator struct {

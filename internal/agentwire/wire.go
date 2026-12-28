@@ -8,7 +8,8 @@ import (
 	"path/filepath"
 	"time"
 
-	p "build-studio/pkg/agentprotocol"
+	p "work-studio/pkg/agentprotocol"
+
 	"github.com/coder/websocket"
 	"github.com/coder/websocket/wsjson"
 )

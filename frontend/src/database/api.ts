@@ -1,7 +1,7 @@
 import { Events } from '@wailsio/runtime'
 import { api } from '../studio'
-import type { SQLScript } from '../../bindings/build-studio/internal/studio/models'
-import type { DBMetadata, DBNamespace, DBObject } from '../../bindings/build-studio/pkg/agentprotocol/models'
+import type { SQLScript } from '../../bindings/work-studio/internal/studio/models'
+import type { DBMetadata, DBNamespace, DBObject } from '../../bindings/work-studio/pkg/agentprotocol/models'
 
 export type { DBMetadata, DBNamespace, DBObject }
 
@@ -49,7 +49,7 @@ export type DBForeignKey = {
   columns: string[]; referencedColumns: string[]
 }
 export type Response = {
-  timing?: import('../../bindings/build-studio/pkg/agentprotocol/models').DBTiming | null
+  timing?: import('../../bindings/work-studio/pkg/agentprotocol/models').DBTiming | null
   metadata?: DBMetadata | null
   dependencies?: DBObject[] | null
   workerId?: string

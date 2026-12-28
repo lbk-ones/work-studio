@@ -106,7 +106,7 @@ function startProjectDrag(event: DragEvent, id: string) {
   }
   draggedProject.value = id
   event.dataTransfer.effectAllowed = 'move'
-  event.dataTransfer.setData('application/x-buildstudio-project', id)
+  event.dataTransfer.setData('application/x-workstudio-project', id)
 }
 
 function positionProjectDrag(event: DragEvent, id: string) {

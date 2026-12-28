@@ -12,10 +12,10 @@ import (
 
 const (
 	autostartKey   = `Software\Microsoft\Windows\CurrentVersion\Run`
-	autostartValue = "Build Studio"
+	autostartValue = "Work Studio"
 )
 
-// AutostartEnabled reports whether Build Studio is registered to run at login.
+// AutostartEnabled reports whether Work Studio is registered to run at login.
 func (s *Service) AutostartEnabled() (bool, error) {
 	if !isReleaseBuild() {
 		return false, errAutostartUnavailable

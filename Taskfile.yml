@@ -1,7 +1,7 @@
 version: '3'
 
 vars:
-  APP_NAME: "buildstudio"
+  APP_NAME: "workstudio"
   BIN_DIR: "bin"
   VERSION: '{{.VERSION | default "0.1.0"}}'
   PACKAGE_MANAGER: '{{.PACKAGE_MANAGER | default "npm"}}'
@@ -32,8 +32,7 @@ tasks:
       GOARCH: '{{.TARGET_ARCH}}'
       CGO_ENABLED: '0'
     cmds:
-      - mkdir -p "{{.BIN_DIR}}"
-      - go build -trimpath -buildvcs=false -ldflags="-s -w -X main.version={{.VERSION}}" -o "{{.BIN_DIR}}/buildstudio-agent-{{.GOOS}}-{{.TARGET_ARCH}}{{if eq .GOOS "windows"}}.exe{{end}}" ./cmd/buildstudio-agent
+      - go build -trimpath -buildvcs=false -ldflags="-s -w -X main.version={{.VERSION}}" -o "{{.BIN_DIR}}/workstudio-agent-{{.GOOS}}-{{.TARGET_ARCH}}{{if eq .GOOS "windows"}}.exe{{end}}" ./cmd/workstudio-agent
 
   package:
     summary: Packages a production build of the application
@@ -53,7 +52,7 @@ tasks:
   dev:run:
     summary: Runs the development application with isolated data
     cmds:
-      - BUILD_STUDIO_HOME="{{.ROOT_DIR}}/.buildstudio-dev" BUILD_STUDIO_DEV=1 wails3 task run
+      - WORK_STUDIO_HOME="{{.ROOT_DIR}}/.workstudio-dev" WORK_STUDIO_DEV=1 wails3 task run
 
   install:msix:tools:
     summary: Installs tools required for Windows MSIX packaging

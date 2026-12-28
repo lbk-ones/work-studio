@@ -4,7 +4,7 @@ import (
 	"slices"
 	"testing"
 
-	p "build-studio/pkg/agentprotocol"
+	p "work-studio/pkg/agentprotocol"
 )
 
 func checkDiscovery(t *testing.T, info p.DBResponse, path []string, kinds ...string) {
@@ -126,7 +126,7 @@ func testPostgresObjectMetadata(t *testing.T, s *Session, info p.DBResponse) {
 	checkDiscovery(t, info, []string{"DATABASE", "SCHEMA"}, "ROLE", "TABLESPACE", "FOREIGN TABLE", "MATERIALIZED VIEW")
 	// The enclosing test rolls back both schemas. Keep the source tables'
 	// names identical to catch deduplication by name instead of object ID.
-	prefix := "bs_dependencies_" + p.ID()[:10]
+	prefix := "ws_dependencies_" + p.ID()[:10]
 	a, b := prefix+"_a", prefix+"_b"
 	for _, schema := range []string{a, b} {
 		pgQuery(t, s, "CREATE SCHEMA "+schema)

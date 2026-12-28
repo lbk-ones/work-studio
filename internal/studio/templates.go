@@ -178,8 +178,8 @@ func makeTemplates() []Pipeline {
 			},
 			Stage{
 				"构建",
-				[]Step{commandStep("Go Build", "go", "build", "-o", ".buildstudio/"+binary, "\x24{params.entry}")},
-			}, archiveStage(".buildstudio/"+binary)),
+				[]Step{commandStep("Go Build", "go", "build", "-o", ".workstudio/"+binary, "\x24{params.entry}")},
+			}, archiveStage(".workstudio/"+binary)),
 		build("maven", "Java Maven", "执行 Maven 标准生命周期并归档 JAR / WAR。",
 			Stage{
 				"构建",
@@ -303,14 +303,14 @@ esac
 
 source_dir=$(cd -- "$1" && pwd -P)
 source_prefix="${source_dir%/}/"
-staging="$(pwd -P)/.buildstudio/deploy"
+staging="$(pwd -P)/.workstudio/deploy"
 excludes=()
 if [[ "$staging" == "$source_prefix"* ]]; then
     excludes+=(--exclude="./${staging#"$source_prefix"}")
 fi
 
 archive="./$2.tar"
-temp=$(mktemp "${TMPDIR:-/tmp}/build-studio-deploy.XXXXXXXX")
+temp=$(mktemp "${TMPDIR:-/tmp}/work-studio-deploy.XXXXXXXX")
 trap 'rm -f -- "$temp"' EXIT
 tar -cf "$temp" "${excludes[@]}" -C "$source_dir" .
 mkdir -p -- "$(dirname -- "$archive")"
@@ -326,7 +326,7 @@ func deploymentTemplate(image bool) Pipeline {
 		TagID:       defaultTagID,
 		Params: map[string]string{
 			"deploymentSourceDir": "${runtime.artifactDir}",
-			"compressionFileName": ".buildstudio/deploy/${global.uuid}",
+			"compressionFileName": ".workstudio/deploy/${global.uuid}",
 			"deployCommand":       "bash ./deploy.sh",
 		},
 		ParamComments: map[string]string{
@@ -362,7 +362,7 @@ func deploymentTemplate(image bool) Pipeline {
 			},
 		)
 	} else {
-		p.Params["remoteDir"] = "/root/.buildStudio/${runtime.artifactId}"
+		p.Params["remoteDir"] = "/root/.workstudio/${runtime.artifactId}"
 		p.ParamComments["remoteDir"] = "远程上传、解包和启动命令共用的目录，默认按制品目录 ID 分开。"
 		p.ParamComments["deployCommand"] = "解包后执行的命令。可引用 ${vars.deploy.java_} 等预置脚本，并设置 DEPLOY_ROOT 和 DEPLOY_SERVICE。"
 		remoteDir = "${params.remoteDir}"

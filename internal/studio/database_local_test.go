@@ -9,8 +9,8 @@ import (
 	"testing"
 	"time"
 
-	"build-studio/internal/agentruntime"
-	p "build-studio/pkg/agentprotocol"
+	"work-studio/internal/agentruntime"
+	p "work-studio/pkg/agentprotocol"
 )
 
 func TestDatabaseLocalProfilesAndScripts(t *testing.T) {
@@ -253,11 +253,11 @@ func TestDatabaseProfileMigration14(t *testing.T) {
 
 func localJDBCStudio(t *testing.T) (*Studio, string) {
 	t.Helper()
-	if os.Getenv("BUILD_STUDIO_DATABASE_E2E") != "1" {
-		t.Skip("set BUILD_STUDIO_DATABASE_E2E=1 to run real JDBC workers")
+	if os.Getenv("WORK_STUDIO_DATABASE_E2E") != "1" {
+		t.Skip("set WORK_STUDIO_DATABASE_E2E=1 to run real JDBC workers")
 	}
 	root := t.TempDir()
-	if cache := os.Getenv("BUILD_STUDIO_DATABASE_TEST_CACHE"); cache != "" {
+	if cache := os.Getenv("WORK_STUDIO_DATABASE_TEST_CACHE"); cache != "" {
 		seedDatabaseTestDrivers(t, cache, root)
 	}
 	s, err := Open(root, nil)

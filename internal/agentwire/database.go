@@ -7,8 +7,8 @@ import (
 	"strings"
 	"time"
 
-	"build-studio/internal/dbdrivers"
-	p "build-studio/pkg/agentprotocol"
+	"work-studio/internal/dbdrivers"
+	p "work-studio/pkg/agentprotocol"
 )
 
 // DatabaseEndpoint is deliberately narrower than a JDBC URL. The Agent

@@ -10,8 +10,8 @@ import (
 	"runtime"
 	"strings"
 
-	"build-studio/internal/agentwire"
-	p "build-studio/pkg/agentprotocol"
+	"work-studio/internal/agentwire"
+	p "work-studio/pkg/agentprotocol"
 )
 
 // 同一终端的文件请求按顺序处理。目录游标、文件句柄和上传临时文件均不跨会话。
@@ -250,7 +250,7 @@ func (f *nativeFiles) begin(root *os.Root, req p.FileRequest, name string) (repl
 		if err = nativeAvailable(t.dir, t.dest); err != nil {
 			return reply, err
 		}
-		tmp := ".build-studio-" + p.ID()
+		tmp := ".work-studio-" + p.ID()
 		t.file, err = t.dir.OpenFile(tmp, os.O_CREATE|os.O_EXCL|os.O_RDWR, 0600)
 		if err != nil {
 			return reply, err

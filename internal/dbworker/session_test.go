@@ -12,8 +12,8 @@ import (
 	"testing"
 	"time"
 
-	"build-studio/internal/dbdrivers"
-	p "build-studio/pkg/agentprotocol"
+	"work-studio/internal/dbdrivers"
+	p "work-studio/pkg/agentprotocol"
 )
 
 // These integration tests never fetch jars or touch a running database.
@@ -84,7 +84,7 @@ func TestJDBC(t *testing.T) {
 			t.Run("object-metadata", func(t *testing.T) { testObjectMetadata(t, s, info, item.engine) })
 			t.Run("browse", func(t *testing.T) { testBrowse(t, s, info, item.engine) })
 			t.Run("foreign-keys", func(t *testing.T) { testForeignKeys(t, s, info, item.engine) })
-			t.Run("typed-edit", func(t *testing.T) { testTypedEdit(t, s, info, item.engine, "bst_typed") })
+			t.Run("typed-edit", func(t *testing.T) { testTypedEdit(t, s, info, item.engine, "wst_typed") })
 			if item.engine == "h2" {
 				t.Run("large-column-comments", func(t *testing.T) {
 					run(t, s, p.DBRequest{Action: "query", SQL: "CREATE TABLE WIDE_DOC (ID BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY, LABEL VARCHAR(12) DEFAULT 'x' NOT NULL, SCORE INT)"})

@@ -55,11 +55,11 @@ func startWindowsUpdate(ctx context.Context, target, staged, digest, root string
 	cmd := exec.Command(filepath.Join(system, "WindowsPowerShell", "v1.0", "powershell.exe"),
 		"-NoLogo", "-NoProfile", "-NonInteractive", "-EncodedCommand", base64.StdEncoding.EncodeToString(encoded))
 	cmd.Env = append(os.Environ(),
-		"BUILD_STUDIO_UPDATE_TARGET="+target,
-		"BUILD_STUDIO_UPDATE_STAGED="+staged,
-		"BUILD_STUDIO_UPDATE_SHA256="+digest,
-		"BUILD_STUDIO_UPDATE_PARENT="+strconv.Itoa(parentPID),
-		"BUILD_STUDIO_HOME="+root,
+		"WORK_STUDIO_UPDATE_TARGET="+target,
+		"WORK_STUDIO_UPDATE_STAGED="+staged,
+		"WORK_STUDIO_UPDATE_SHA256="+digest,
+		"WORK_STUDIO_UPDATE_PARENT="+strconv.Itoa(parentPID),
+		"WORK_STUDIO_HOME="+root,
 	)
 	flags := uint32(windows.CREATE_NO_WINDOW | windows.CREATE_NEW_PROCESS_GROUP)
 	var job windows.JOBOBJECT_EXTENDED_LIMIT_INFORMATION

@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	p "build-studio/pkg/agentprotocol"
+	p "work-studio/pkg/agentprotocol"
 )
 
 func TestDatabaseDMImportChecks(t *testing.T) {

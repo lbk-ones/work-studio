@@ -4,8 +4,8 @@ import (
 	"strings"
 	"testing"
 
-	"build-studio/internal/agentruntime"
-	p "build-studio/pkg/agentprotocol"
+	"work-studio/internal/agentruntime"
+	p "work-studio/pkg/agentprotocol"
 )
 
 func enterpriseDDL(t *testing.T, d *nativeDatabase, table, view, engine string) {
@@ -190,7 +190,7 @@ func enterpriseBlockGuard(t *testing.T, d *nativeDatabase, valid string) {
 
 func TestDatabaseOracleNative(t *testing.T) {
 	d, _ := openNativeDatabase(t, "oracle")
-	key := "BSO_" + strings.ToUpper(p.ID()[:9])
+	key := "WSO_" + strings.ToUpper(p.ID()[:9])
 	table, view, fn := key+"_T", key+"_V", key+"_F"
 	d.create("CREATE TABLE "+table+" (ID NUMBER(12) GENERATED ALWAYS AS IDENTITY (START WITH 21 INCREMENT BY 3) PRIMARY KEY, CODE VARCHAR2(20) NOT NULL UNIQUE, AMOUNT NUMBER(18,2) DEFAULT 1 NOT NULL, TOTAL GENERATED ALWAYS AS (AMOUNT * 2) VIRTUAL, STAMP DATE DEFAULT SYSDATE, RAW_VALUE RAW(12))", "DROP TABLE "+table+" PURGE")
 	d.exec("COMMENT ON COLUMN " + table + ".CODE IS 'buyer''s note'")
@@ -240,7 +240,7 @@ func TestDatabaseOracleRoutines(t *testing.T) {
 }
 
 func oracleRoutines(t *testing.T, d *nativeDatabase) {
-	key := "BSR_" + strings.ToUpper(p.ID()[:9])
+	key := "WSR_" + strings.ToUpper(p.ID()[:9])
 	table, fn, proc, trg := key+"_T", key+"_F", key+"_P", key+"_TR"
 	d.create("CREATE TABLE "+table+" (id NUMBER PRIMARY KEY, amount NUMBER)", "DROP TABLE "+table+" PURGE")
 	d.create("CREATE OR REPLACE FUNCTION "+fn+"\n(v IN NUMBER) RETURN NUMBER IS BEGIN RETURN v * 12; END "+fn+";\n/", "DROP FUNCTION "+fn)
@@ -284,7 +284,7 @@ func oracleRoutines(t *testing.T, d *nativeDatabase) {
 
 func TestDatabaseSQLServerNative(t *testing.T) {
 	d, _ := openNativeDatabase(t, "sqlserver")
-	key := "BSS_" + strings.ToUpper(p.ID()[:9])
+	key := "WSS_" + strings.ToUpper(p.ID()[:9])
 	table, view, proc := key+"_T", key+"_V", key+"_P"
 	d.create("CREATE TABLE "+key+"_ROOT (ID INTEGER NOT NULL PRIMARY KEY)", "DROP TABLE "+key+"_ROOT")
 	d.create("CREATE TABLE "+table+" (ID BIGINT IDENTITY(21,3) PRIMARY KEY, CODE NVARCHAR(20) NOT NULL UNIQUE, AMOUNT DECIMAL(18,2) DEFAULT 1 NOT NULL CHECK(AMOUNT>=0), TOTAL AS (AMOUNT * 2) PERSISTED, NOTE NVARCHAR(MAX), TAG ROWVERSION, PARENT_ID INTEGER REFERENCES "+key+"_ROOT(ID) ON DELETE SET NULL)", "DROP TABLE "+table)
@@ -330,7 +330,7 @@ func TestDatabaseSQLServerNative(t *testing.T) {
 
 func TestDatabaseDb2Native(t *testing.T) {
 	d, _ := openNativeDatabase(t, "db2")
-	key := "BSD_" + strings.ToUpper(p.ID()[:9])
+	key := "WSD_" + strings.ToUpper(p.ID()[:9])
 	table, view, fn := key+"_T", key+"_V", key+"_F"
 	d.create("CREATE TABLE "+key+"_ROOT (ID INTEGER NOT NULL PRIMARY KEY)", "DROP TABLE "+key+"_ROOT")
 	d.create("CREATE TABLE "+table+" (ID BIGINT NOT NULL GENERATED ALWAYS AS IDENTITY (START WITH 21 INCREMENT BY 3) PRIMARY KEY, CODE VARCHAR(20) NOT NULL UNIQUE, AMOUNT DECIMAL(18,2) NOT NULL DEFAULT 1 CHECK(AMOUNT>=0), TOTAL DECIMAL(20,2) GENERATED ALWAYS AS (AMOUNT * 2), PARENT_ID INTEGER REFERENCES "+key+"_ROOT(ID) ON DELETE SET NULL)", "DROP TABLE "+table)

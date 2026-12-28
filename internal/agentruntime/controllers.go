@@ -8,8 +8,8 @@ import (
 	"path/filepath"
 	"sync"
 
-	"build-studio/internal/agentwire"
-	p "build-studio/pkg/agentprotocol"
+	"work-studio/internal/agentwire"
+	p "work-studio/pkg/agentprotocol"
 )
 
 // controller 保存一个通过双向 TLS 和 Basic 认证的节点身份及其独立的运行状态。

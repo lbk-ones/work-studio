@@ -53,7 +53,7 @@ jobs:
             fi
           else
             gh release create "$GITHUB_REF_NAME" --verify-tag --prerelease \
-              --title "Build Studio $GITHUB_REF_NAME" --generate-notes
+              --title "Work Studio $GITHUB_REF_NAME" --generate-notes
           fi
 
   build:
@@ -67,13 +67,13 @@ jobs:
         include:
           - platform: windows-amd64
             runner: windows-2025
-            asset: buildstudio-windows-amd64.exe
+            asset: workstudio-windows-amd64.exe
           - platform: linux-amd64
             runner: ubuntu-24.04
-            asset: buildstudio-linux-amd64.tar.gz
+            asset: workstudio-linux-amd64.tar.gz
           - platform: darwin-universal
             runner: macos-15-intel
-            asset: buildstudio-darwin-universal.zip
+            asset: workstudio-darwin-universal.zip
     uses: ./.github/workflows/package.yml
     with:
       version: ${{ needs.version.outputs.version }}
@@ -96,7 +96,7 @@ jobs:
       version: ${{ needs.version.outputs.version }}
       runner: ubuntu-24.04
       platform: agent-${{ matrix.goos }}-${{ matrix.goarch }}
-      asset: buildstudio-agent-${{ matrix.goos }}-${{ matrix.goarch }}.${{ matrix.goos == 'windows' && 'exe' || 'tar.gz' }}
+      asset: workstudio-agent-${{ matrix.goos }}-${{ matrix.goarch }}.${{ matrix.goos == 'windows' && 'exe' || 'tar.gz' }}
       goos: ${{ matrix.goos }}
       goarch: ${{ matrix.goarch }}
 
@@ -105,7 +105,7 @@ jobs:
     needs: [build, build-agent]
     # Only serialize the final Latest decision, never individual uploads.
     concurrency:
-      group: buildstudio-release-promotion
+      group: workstudio-release-promotion
       queue: max
     runs-on: ubuntu-24.04
     permissions:
@@ -113,7 +113,7 @@ jobs:
     steps:
       - uses: actions/download-artifact@v5
         with:
-          pattern: buildstudio-*
+          pattern: workstudio-*
           merge-multiple: true
           path: dist-release
       - name: Verify published packages and promote the complete release
@@ -123,12 +123,12 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           assets=(
-            buildstudio-windows-amd64.exe
-            buildstudio-linux-amd64.tar.gz
-            buildstudio-darwin-universal.zip
-            buildstudio-agent-windows-{amd64,arm64}.exe
-            buildstudio-agent-linux-{amd64,arm64}.tar.gz
-            buildstudio-agent-darwin-{amd64,arm64}.tar.gz
+            workstudio-windows-amd64.exe
+            workstudio-linux-amd64.tar.gz
+            workstudio-darwin-universal.zip
+            workstudio-agent-windows-{amd64,arm64}.exe
+            workstudio-agent-linux-{amd64,arm64}.tar.gz
+            workstudio-agent-darwin-{amd64,arm64}.tar.gz
           )
           sha256sum "${assets[@]}" > SHA256SUMS
           gh api "repos/$GITHUB_REPOSITORY/releases/tags/$GITHUB_REF_NAME" > release.json

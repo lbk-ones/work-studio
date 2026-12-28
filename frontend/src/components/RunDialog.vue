@@ -45,8 +45,8 @@ const locationNotice = computed(() => {
 })
 
 function previewValue(value: string) {
-  return value.replaceAll('__BUILDSTUDIO_GIT_COMMIT__', '${git.commit}')
-    .replaceAll('__BUILDSTUDIO_GIT_SHORT_COMMIT__', '${git.shortCommit}')
+  return value.replaceAll('__WORKSTUDIO_GIT_COMMIT__', '${git.commit}')
+    .replaceAll('__WORKSTUDIO_GIT_SHORT_COMMIT__', '${git.shortCommit}')
 }
 
 function close() { store.runRequest = undefined }

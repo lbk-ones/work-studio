@@ -7,8 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	"build-studio/internal/dbdrivers"
-	p "build-studio/pkg/agentprotocol"
+	"work-studio/internal/dbdrivers"
+	p "work-studio/pkg/agentprotocol"
 )
 
 // TestNativeDialect exercises the native Flight SQL, Connector/J and openGauss
@@ -75,7 +75,7 @@ func TestNativeDialect(t *testing.T) {
 					}
 				})
 			}
-			name := "bst_" + p.ID()[:10]
+			name := "wst_" + p.ID()[:10]
 			view := name + "_view"
 			create := "CREATE TABLE " + name + " (id INT PRIMARY KEY, payload VARCHAR(100))"
 			analytical := driver.Engine == "doris" || driver.Engine == "starrocks"

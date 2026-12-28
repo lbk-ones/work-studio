@@ -3,11 +3,11 @@ package desktop
 import (
 	"context"
 
-	"build-studio/internal/agentwire"
-	"build-studio/internal/dbdrivers"
-	"build-studio/internal/queryclock"
-	"build-studio/internal/studio"
-	p "build-studio/pkg/agentprotocol"
+	"work-studio/internal/agentwire"
+	"work-studio/internal/dbdrivers"
+	"work-studio/internal/queryclock"
+	"work-studio/internal/studio"
+	p "work-studio/pkg/agentprotocol"
 )
 
 func (s *Service) DatabaseProfiles() ([]studio.DatabaseProfile, error) {

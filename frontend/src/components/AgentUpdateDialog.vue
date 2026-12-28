@@ -46,7 +46,7 @@ const finished = computed(() => completed.value.length === rows.value.length)
 const credential = (row: UpdateRow) => row.items.find(item => item.id === row.credentialID)
 function directory(node: AgentNode) {
   const port = node.address.match(/:(\d+)$/)?.[1] || (node.address.startsWith('http:') ? '80' : '443')
-  return '~/buildstudio-agent-' + port
+  return '~/workstudio-agent-' + port
 }
 
 const unsubscribe = Events.On(restart ? 'agent:restart' : 'agent:update', ({ data }) => {
@@ -143,7 +143,7 @@ function close() {
         <div class="node">
           <strong>{{ row.node.name }}</strong>
           <span>{{ row.node.address }} · {{ row.node.version || '未知版本' }}</span>
-          <small v-if="row.state !== 'success'"><code>{{ directory(row.node) }}/{{ restart || enrollOnly ? 'agent.json' : 'buildstudio-agent' }}</code></small>
+          <small v-if="row.state !== 'success'"><code>{{ directory(row.node) }}/{{ restart || enrollOnly ? 'agent.json' : 'workstudio-agent' }}</code></small>
         </div>
         <div v-if="row.state === 'success'" role="status" class="success">
           <CheckCircle2 :size="16" />{{ row.enrollmentOnly ? '证书已登记，连接测试通过，Agent 未重启' : '已' + action + '并通过连接测试' }}{{ row.version ? ' · ' + row.version : '' }}

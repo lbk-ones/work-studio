@@ -6,11 +6,11 @@ import (
 	"fmt"
 	"time"
 
-	"build-studio/internal/agentruntime"
-	"build-studio/internal/agentwire"
-	"build-studio/internal/dbdrivers"
-	"build-studio/internal/queryclock"
-	p "build-studio/pkg/agentprotocol"
+	"work-studio/internal/agentruntime"
+	"work-studio/internal/agentwire"
+	"work-studio/internal/dbdrivers"
+	"work-studio/internal/queryclock"
+	p "work-studio/pkg/agentprotocol"
 )
 
 // All fields are protected by agentConnections.mu. A workspace can own several

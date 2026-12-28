@@ -1,7 +1,7 @@
 import type { Profile } from './api'
 import type { Namespace, Scope } from './metadata'
 
-const key = (id: string) => 'build-studio.sql.scopes.' + id
+const key = (id: string) => 'work-studio.sql.scopes.' + id
 
 export function clearScopeSelection(id: string) {
   if (!id) return

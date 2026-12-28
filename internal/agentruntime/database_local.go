@@ -5,8 +5,8 @@ import (
 	"errors"
 	"path/filepath"
 
-	"build-studio/internal/agentwire"
-	"build-studio/internal/dbdrivers"
+	"work-studio/internal/agentwire"
+	"work-studio/internal/dbdrivers"
 )
 
 // LocalDatabaseID is a desktop-only selector. It cannot collide with a node ID.

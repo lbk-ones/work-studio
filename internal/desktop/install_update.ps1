@@ -1,9 +1,9 @@
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
 
-$target = $env:BUILD_STUDIO_UPDATE_TARGET
-$staged = $env:BUILD_STUDIO_UPDATE_STAGED
-$digest = $env:BUILD_STUDIO_UPDATE_SHA256
+$target = $env:WORK_STUDIO_UPDATE_TARGET
+$staged = $env:WORK_STUDIO_UPDATE_STAGED
+$digest = $env:WORK_STUDIO_UPDATE_SHA256
 $backup = "$staged.previous"
 $workingDirectory = [Environment]::CurrentDirectory
 $ready = $false
@@ -28,20 +28,20 @@ function Assert-PackageHash {
     }
 }
 
-function Start-BuildStudio {
+function Start-WorkStudio {
     $options = [Diagnostics.ProcessStartInfo]::new($target)
     $options.UseShellExecute = $false
     $options.WorkingDirectory = $workingDirectory
-    $options.EnvironmentVariables.Remove('BUILD_STUDIO_UPDATE_TARGET')
-    $options.EnvironmentVariables.Remove('BUILD_STUDIO_UPDATE_STAGED')
-    $options.EnvironmentVariables.Remove('BUILD_STUDIO_UPDATE_SHA256')
-    $options.EnvironmentVariables.Remove('BUILD_STUDIO_UPDATE_PARENT')
+    $options.EnvironmentVariables.Remove('WORK_STUDIO_UPDATE_TARGET')
+    $options.EnvironmentVariables.Remove('WORK_STUDIO_UPDATE_STAGED')
+    $options.EnvironmentVariables.Remove('WORK_STUDIO_UPDATE_SHA256')
+    $options.EnvironmentVariables.Remove('WORK_STUDIO_UPDATE_PARENT')
     [Diagnostics.Process]::Start($options)
 }
 
 try {
     Add-Type -AssemblyName System.Windows.Forms
-    $oldProcess = [Diagnostics.Process]::GetProcessById([int]$env:BUILD_STUDIO_UPDATE_PARENT)
+    $oldProcess = [Diagnostics.Process]::GetProcessById([int]$env:WORK_STUDIO_UPDATE_PARENT)
     # Hold the actual process handle before acknowledging the handoff.
     $null = $oldProcess.Handle
     Assert-PackageHash
@@ -49,7 +49,7 @@ try {
     $ready = $true
 
     if (-not $oldProcess.WaitForExit(60000)) {
-        throw '等待 Build Studio 退出超时，请关闭程序后重新尝试更新。'
+        throw '等待 Work Studio 退出超时，请关闭程序后重新尝试更新。'
     }
     $parentExited = $true
     Assert-PackageHash
@@ -67,7 +67,7 @@ try {
         }
     }
 
-    $newProcess = Start-BuildStudio
+    $newProcess = Start-WorkStudio
     $newProcessStarted = $true
     $removeStaging = $true
     # Startup can migrate the database. From here on, never relaunch the old binary.
@@ -101,7 +101,7 @@ try {
                     [IO.File]::Move($backup, $target)
                 }
             }
-            $null = Start-BuildStudio
+            $null = Start-WorkStudio
             $removeStaging = $true
             $message += "`n`n已重新打开更新前的版本。"
         } catch {
@@ -112,7 +112,7 @@ try {
         }
     }
 
-    [void][Windows.Forms.MessageBox]::Show($message, 'Build Studio 更新', 'OK', 'Error')
+    [void][Windows.Forms.MessageBox]::Show($message, 'Work Studio 更新', 'OK', 'Error')
     exit 1
 } finally {
     if ($removeStaging) {

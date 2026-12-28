@@ -20,7 +20,7 @@
 | 引擎 | 地址示例 |
 | --- | --- |
 | SQL Server | `jdbc:sqlserver://localhost:1433;database=demo;encrypt=false` |
-| PostgreSQL | `jdbc:postgresql://localhost:5432/postgres?ApplicationName=BuildStudio&currentSchema=public` |
+| PostgreSQL | `jdbc:postgresql://localhost:5432/postgres?ApplicationName=WorkStudio&currentSchema=public` |
 | MySQL | `jdbc:mysql://localhost:3306/demo?serverTimezone=Asia%2FShanghai` |
 | MariaDB | `jdbc:mariadb://localhost:3306/demo?connectTimeout=5000` |
 
@@ -120,7 +120,7 @@ SQL Server 同时支持 `database` 和 `databaseName`，回显时统一为 `data
 ### TLS 与凭证
 
 - 桌面到 Agent 使用经过服务端证书验证的 WSS。Agent 到数据库的加密需要在连接中另外开启「数据库 TLS」。按服务器证书填写主机名或 IP，使用 Agent 的受信任 CA，或选择单张 PEM 格式的公开 CA 或服务器证书。不要选择私钥。达梦、GBase 8s、神通的内置配置暂不提供数据库 TLS 选项。
-- 登录密码和主动收藏的 SQL 使用 Build Studio 本地凭证保护机制加密保存，密码不会回填至界面。更改 Agent、账号、目标库、驱动、额外参数、TLS 或证书时，需要重新输入或主动清除已保存的密码。移除 Agent 会清除该节点绑定的数据库密码。
+- 登录密码和主动收藏的 SQL 使用 Work Studio 本地凭证保护机制加密保存，密码不会回填至界面。更改 Agent、账号、目标库、驱动、额外参数、TLS 或证书时，需要重新输入或主动清除已保存的密码。移除 Agent 会清除该节点绑定的数据库密码。
 - 只读模式会限制界面操作、检查 SQL，并在驱动支持时请求只读连接。存储函数、数据库插件和服务器端 SQL 都可能具备额外能力。生产库请同时使用仅具备必要权限的专用账号。请勿在 SQL 中写入密码或把敏感值复制到未受保护的文件、剪贴板。
 - Agent 不将数据库操作放入构建任务队列和重试日志。数据库服务端、驱动和操作系统可能有各自的审计与诊断配置。
 

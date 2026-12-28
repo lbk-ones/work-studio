@@ -10,7 +10,8 @@ import (
 	"path"
 	"time"
 
-	p "build-studio/pkg/agentprotocol"
+	p "work-studio/pkg/agentprotocol"
+
 	"github.com/pkg/sftp"
 	"golang.org/x/crypto/ssh"
 )

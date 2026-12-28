@@ -70,7 +70,7 @@ const groups = [
   ] },
 ]
 
-const navKey = 'build-studio.navigation'
+const navKey = 'work-studio.navigation'
 const compact = ref(false)
 const folded = ref<string[]>([])
 const toggleLabel = computed(() => compact.value ? '展开侧栏' : '收窄侧栏')
@@ -134,10 +134,10 @@ async function quit(action: 'tray' | 'exit' | 'quit') {
     <div class="desktop" :class="{ 'platform-mac': mac, 'compact-nav': compact, 'terminal-expanded': terminals.expanded }">
       <header class="titlebar">
         <div v-if="!mac" class="title-brand">
-          <img src="/mark.svg" :alt="compact ? 'Build Studio' : ''"><span v-if="!compact">Build Studio</span>
+          <img src="/mark.svg" :alt="compact ? 'Work Studio' : ''"><span v-if="!compact">Work Studio</span>
         </div>
         <div class="title-drag" @dblclick="!mac && toggleMaximise()">
-          <span v-if="mac" class="mac-title">Build Studio</span>
+          <span v-if="mac" class="mac-title">Work Studio</span>
           <div v-else class="breadcrumb"><span>本地工作区</span><ChevronRight :size="12" /><strong>{{ route.meta.title }}</strong></div>
         </div>
         <WindowPin />
@@ -155,7 +155,7 @@ async function quit(action: 'tray' | 'exit' | 'quit') {
           <div class="sidebar-brand">
             <template v-if="!compact">
               <img src="/mark.svg" alt="">
-              <div><strong>Build Studio</strong><small>本地构建工作区</small></div>
+              <div><strong>Work Studio</strong><small>本地构建工作区</small></div>
             </template>
             <button type="button" class="nav-toggle" :title="toggleLabel" :aria-label="toggleLabel"
                     aria-controls="navigation" :aria-expanded="!compact" @click="compact = !compact">
@@ -212,7 +212,7 @@ async function quit(action: 'tray' | 'exit' | 'quit') {
     <ImportDialog v-if="store.importOpen" />
     <RunDialog v-if="store.runRequest" />
     <UpdateDialog />
-    <Modal v-if="store.closeRequest" :title="explicitQuit ? '退出 Build Studio' : '仍有任务在运行'" @close="store.closeRequest = undefined">
+    <Modal v-if="store.closeRequest" :title="explicitQuit ? '退出 Work Studio' : '仍有任务在运行'" @close="store.closeRequest = undefined">
       <p v-if="closeToTray && !explicitQuit" class="muted">隐藏到托盘后，构建、工具安装和远程会话会继续运行。</p>
       <template v-else>
         <p>未保存的 SQL 脚本（含已关闭的草稿）将丢失，未提交的事务可能回滚。</p>

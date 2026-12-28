@@ -8,8 +8,8 @@ import (
 	"strings"
 	"time"
 
-	"build-studio/internal/agentwire"
-	p "build-studio/pkg/agentprotocol"
+	"work-studio/internal/agentwire"
+	p "work-studio/pkg/agentprotocol"
 )
 
 // SSH 主机匹配仅供部署与更新 Agent 使用。

@@ -132,7 +132,7 @@ func TestImportHTTPGitRepository(t *testing.T) {
 	for _, args := range [][]string{
 		{"init", "--template=", "--initial-branch=main"},
 		{"-c", "core.autocrlf=false", "add", "--force", "README.md"},
-		{"-c", "user.name=Build Studio Test", "-c", "user.email=build-studio@example.invalid", "commit", "--no-gpg-sign", "-m", "Initial commit"},
+		{"-c", "user.name=Work Studio Test", "-c", "user.email=work-studio@example.invalid", "commit", "--no-gpg-sign", "-m", "Initial commit"},
 		{"update-server-info"},
 	} {
 		cmd := exec.CommandContext(t.Context(), git, args...)

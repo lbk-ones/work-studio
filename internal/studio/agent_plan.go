@@ -15,8 +15,9 @@ import (
 	"strconv"
 	"strings"
 
-	"build-studio/internal/agentwire"
-	p "build-studio/pkg/agentprotocol"
+	"work-studio/internal/agentwire"
+	p "work-studio/pkg/agentprotocol"
+
 	"github.com/gogf/gf/v2/database/gdb"
 )
 
@@ -366,7 +367,7 @@ func (s *Studio) startRemote(ctx context.Context, run *Execution, plan Plan, tim
 		reverse, reverseErr := filepath.Rel(controlRoot, dir)
 		standalone := plan.Project.Source == standalonePipelineSource && dir == filepath.Join(controlRoot, pipelineRunsDir, run.ID)
 		if err == nil && filepath.IsLocal(relative) || !standalone && reverseErr == nil && filepath.IsLocal(reverse) {
-			return fmt.Errorf("源码目录与 Build Studio 数据目录重叠")
+			return fmt.Errorf("源码目录与 Work Studio 数据目录重叠")
 		}
 		transfer, err = s.agents.prepareDownload(ctx, plan.AgentID, run.ID, "source.zip", func(w io.Writer) error {
 			return agentwire.BundleSource(ctx, plan.Project.Path, dir, w, plan.Worker.IncludeIgnored, plan.Worker.Excludes)

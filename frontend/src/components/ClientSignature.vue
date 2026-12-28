@@ -4,7 +4,7 @@ const store = useStudio()
 </script>
 
 <template>
-  <span class="client-signature"><span>© 2026 Build Studio</span>
+  <span class="client-signature"><span>© 2026 Work Studio</span>
     <span v-if="store.info?.version" aria-label="客户端版本">v{{ store.info.version }}</span>
   </span>
 </template>

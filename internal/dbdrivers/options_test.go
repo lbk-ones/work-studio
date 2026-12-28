@@ -10,7 +10,7 @@ func TestJDBCOptions(t *testing.T) {
 	for _, tc := range []struct {
 		engine, name, value string
 	}{
-		{"sqlserver", "applicationName", "Build Studio"}, {"sqlserver", "loginTimeout", "30"},
+		{"sqlserver", "applicationName", "Work Studio"}, {"sqlserver", "loginTimeout", "30"},
 		{"postgresql", "ApplicationName", "开发环境"}, {"postgresql", "currentSchema", "demo,public"},
 		{"mysql", "serverTimezone", "Asia/Shanghai"}, {"mysql", "useUnicode", "true"},
 		{"mariadb", "connectTimeout", "8000"}, {"mariadb", "connectionTimeZone", "+08:00"},
@@ -32,7 +32,7 @@ func TestJDBCOptions(t *testing.T) {
 		{"postgresql", "currentSchema", "123;other"}, {"oracle", "defaultRowPrefetch", "1000000"},
 		{"mariadb", "socketTimeout", "-1"}, {"h2", "MODE", "REGULAR;INIT=SET MODE MySQL"},
 		{"mysql", "connectTimeout", "4294967296"}, {"mysql", "serverTimezone", "../secret"},
-		{"mysql", "applicationName", "Build Studio"}, {"postgresql", "applicationName", "build studio"},
+		{"mysql", "applicationName", "Work Studio"}, {"postgresql", "applicationName", "work studio"},
 		{"sqlserver", "sendStringParametersAsUnicode", "not-a-boolean"},
 		{"mysql", "serverTimezone", strings.Repeat("x", 513)},
 		{"gbase", "CLIENT_LOCALE", "zh_cn.utf8;other=yes"}, {"hive", "fetchSize", "1;ssl=false"},
@@ -68,8 +68,8 @@ func TestJDBCConnectionProperties(t *testing.T) {
 	if err != nil || url != "jdbc:hive2://db:10000/default;fetchSize=80;ssl=true" || len(props) > 0 || options["fetchSize"] != "80" {
 		t.Fatalf("expected Hive session option before TLS: %s %v", url, err)
 	}
-	url, props, err = JDBCConnection(Driver{Engine: "sqlserver"}, "localhost", 1433, "demo_schema", false, map[string]string{"applicationName": "Build Studio"})
-	if err != nil || url != "jdbc:sqlserver://localhost:1433;databaseName=demo_schema;encrypt=false;trustServerCertificate=false" || props["applicationName"] != "Build Studio" {
+	url, props, err = JDBCConnection(Driver{Engine: "sqlserver"}, "localhost", 1433, "demo_schema", false, map[string]string{"applicationName": "Work Studio"})
+	if err != nil || url != "jdbc:sqlserver://localhost:1433;databaseName=demo_schema;encrypt=false;trustServerCertificate=false" || props["applicationName"] != "Work Studio" {
 		t.Fatalf("expected SQL Server driver property: %s %v", url, err)
 	}
 	if _, _, err = JDBCConnection(hive, "db", 10000, "default", true, map[string]string{"fetchSize": "2;ssl=false"}); err == nil {

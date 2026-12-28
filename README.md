@@ -1,6 +1,6 @@
-# Build Studio
+# Work Studio
 
-Build Studio 是基于 Wails 3 的本地桌面构建工作台。当前版本提供从项目导入到流水线执行、日志查询和本地制品归档的流程。
+Work Studio 是基于 Wails 3 的本地桌面构建工作台。当前版本提供从项目导入到流水线执行、日志查询和本地制品归档的流程。
 
 ## 项目文档
 
@@ -10,7 +10,7 @@ Build Studio 是基于 Wails 3 的本地桌面构建工作台。当前版本提�
 | --- | --- |
 | [`docs/agent/`](docs/agent/) | [部署与使用](docs/agent/usage.md) · [接口与通信协议](docs/agent/api.md) · [通信架构图](docs/agent/通信架构.png) |
 | [`docs/database/`](docs/database/) | [数据库工作台](docs/database/workbench.md) · [驱动与离线安装](docs/database/drivers.md) · [实测记录](docs/database/verification.md) |
-| [`docs/product/`](docs/product/) | [Build Studio 产品需求 v1.0（Word）](docs/product/BuildStudio_PRD_v1.0.docx) |
+| [`docs/product/`](docs/product/) | [Work Studio 产品需求 v1.0（Word）](docs/product/WorkStudio_PRD_v1.0.docx) |
 
 ## 开发与构建
 
@@ -22,18 +22,26 @@ wails3 task dev
 wails3 build VERSION=0.1.0
 ```
 
-Windows 构建产物位于 `bin/buildstudio.exe`。在各自的系统上构建运行，可验证 macOS 原生窗口按钮和 Windows/Linux 自绘窗口按钮。
+Windows 构建产物位于 `bin/workstudio.exe`。在各自的系统上构建运行，可验证 macOS 原生窗口按钮和 Windows/Linux 自绘窗口按钮。
 
 在仓库根目录运行 `go test ./...` 和 `npm --prefix frontend test`，分别执行 Go 和前端回归测试。前端测试使用 Node.js 自带的测试运行器。
+
+### 从改名前的版本迁移
+
+1. 首次启动 Work Studio 前，先退出旧版桌面端，备份整个数据目录。新版默认使用系统用户配置目录下的 `WorkStudio`，Windows 上为 `%APPDATA%\WorkStudio`。可用 `WORK_STUDIO_HOME` 指定其他位置。
+2. 将备份复制到空的新目录，把 `data` 中的主数据库改名为 `work-studio.db`。如有同名的 `-wal` 和 `-shm` 文件，也要一并改名并保留后缀。启动后检查项目、工具链和制品的绝对路径。旧版环境备份 ZIP 需先用原版恢复，再迁移数据目录。
+3. 控制端和 Agent 使用新的协议标识 `workstudio.agent.v1`，需同步升级。保留原有 `agent.json`、证书和数据目录，更新服务配置中的程序路径、`WORK_STUDIO_AGENT_HOME` 和 `WORK_STUDIO_AGENT_PASSWORD`。详见 [Agent 部署与使用](docs/agent/usage.md)。
+
+在已有源码目录中开发时，也请将原开发数据迁到 `.workstudio-dev`，按上述规则改名数据库，并在重新构建前移走 `internal/desktop/agentbin/` 下的旧版构建产物，保留 `README.md`。
 
 ### Agent 与控制端
 
 Agent 的默认端口 18765 和自定义端口均要求 HTTPS/WSS、TLS 1.3 双向证书认证以及节点 ID 和口令。SSH 一键部署和一键更新会自动登记本机客户端证书。多个控制端共用旧节点时，由一台更新程序并重启，其他待登记控制端可[在线登记证书](docs/agent/usage.md#旧节点迁移到双向-tls)，无需再次上传程序或重启。
 
-BuildStudio 自签名服务端和客户端证书默认在到期前 30 天内[自动续期](docs/agent/usage.md#证书自动续期)。各控制端自动同步自身绑定，续期无需重启 Agent。
+Work Studio 自签名服务端和客户端证书默认在到期前 30 天内[自动续期](docs/agent/usage.md#证书自动续期)。各控制端自动同步自身绑定，续期无需重启 Agent。
 
 - 控制端入口是根目录的 `main.go`。`internal/desktop` 负责桌面服务，`internal/studio` 负责数据、调度和 Agent 控制连接，`frontend` 是桌面界面。
-- Agent 入口是 `cmd/buildstudio-agent`。`internal/agentruntime` 负责节点监听、执行和恢复。Agent 使用 Go 独立构建，无需 Wails 和前端产物。
+- Agent 入口是 `cmd/workstudio-agent`。`internal/agentruntime` 负责节点监听、执行和恢复。Agent 使用 Go 独立构建，无需 Wails 和前端产物。
 - 两端共用 `pkg/agentprotocol` 的消息定义、`internal/agentwire` 的通信和传输实现，以及 `internal/process`、`internal/workflow`、`internal/toolpreset` 的通用逻辑。
 
 使用 `task build:agent` 构建本机版本。指定目标的例子如下。
@@ -44,15 +52,15 @@ task build:agent GOOS=linux ARCH=arm64 VERSION=0.1.0
 
 Wails 构建桌面端时会自动编译并压缩内置的 Linux amd64 和 arm64 Agent，供 SSH 一键部署和更新使用。构建时会逐字节校验解压结果，部署时只解压目标架构的程序。直接从 GoLand 或用 `go build` 构建桌面端时，先在仓库根目录执行 `wails3 task common:bundle:linux-agents`。修改 Agent 代码后请重新执行该命令。
 
-`wails3 dev` 和 `wails3 task dev` 都会使用仓库下的 `.buildstudio-dev` 保存开发数据库和日志。开发版有独立的单实例标识，可以和发布版同时运行。直接从 GoLand 启动时，可以在运行配置里把 `BUILD_STUDIO_HOME` 设为同一个绝对路径，并设定 `BUILD_STUDIO_DEV=1`。
+`wails3 dev` 和 `wails3 task dev` 都会使用仓库下的 `.workstudio-dev` 保存开发数据库和日志。开发版有独立的单实例标识，可以和发布版同时运行。直接从 GoLand 启动时，可以在运行配置里把 `WORK_STUDIO_HOME` 设为同一个绝对路径，并设定 `WORK_STUDIO_DEV=1`。
 
 ### 发布与更新
 
-GitHub Actions 分开构建控制端与 Agent。控制端提供 Windows amd64、Linux amd64 和 macOS Universal。Agent 提供 Windows、Linux 和 macOS 各自的 amd64 与 arm64 版本，文件以 `buildstudio-agent-` 开头。Windows Agent 是 `.exe`，Linux 和 macOS Agent 是 `.tar.gz`。
+GitHub Actions 分开构建控制端与 Agent。控制端提供 Windows amd64、Linux amd64 和 macOS Universal。Agent 提供 Windows、Linux 和 macOS 各自的 amd64 与 arm64 版本，文件以 `workstudio-agent-` 开头。Windows Agent 是 `.exe`，Linux 和 macOS Agent 是 `.tar.gz`。
 
 推送 `vX.Y.Z` 标签后，工作流先创建一个 GitHub 预发布版本。三个控制端包和六个 Agent 包各自构建成功后立即上传，可在预发布页单独下载。九个包全部上传并通过 SHA-256 校验后，工作流会附上 `SHA256SUMS` 并将该版本转为正式版。如果该版本号最高，还会将它设为 Latest，供客户端检查更新。旧版本补跑不会覆盖更高的正式版本。若部分构建失败，已上传的包仍可下载，重新运行失败的任务即可补齐。手动运行工作流时可以填写版本号，产物仅供从 Actions 下载。
 
-发布版启动后直接从 [GitHub Releases 最新正式版](https://github.com/lbk-ones/build-studio/releases/latest) 的重定向读取版本号，无需 GitHub API 或令牌。发现新版后，客户端从同一版本标签读取 `SHA256SUMS` 并下载对应平台的更新包。校验值缺失、无效、重复或与下载内容不符时会停止更新。
+发布版启动后直接从 [GitHub Releases 最新正式版](https://github.com/lbk-ones/work-studio/releases/latest) 的重定向读取版本号，无需 GitHub API 或令牌。发现新版后，客户端从同一版本标签读取 `SHA256SUMS` 并下载对应平台的更新包。校验值缺失、无效、重复或与下载内容不符时会停止更新。
 
 点击「确定」后下载更新包，SHA-256 校验通过后自动重启安装。点击「取消」可以继续使用当前版本，也可在「设置 → 应用版本」手动检查或查看更新。若仍有构建或工具安装在运行，可在任务完成后重试安装。开发模式关闭更新功能。
 
@@ -70,7 +78,7 @@ Windows 版由独立的 PowerShell 脚本等待应用退出，再替换当前正
 2. 在项目中选择「构建」，确认工具路径、参数和步骤。Go 模板默认构建当前目录的入口，可以通过 `entry=./cmd/app` 指定入口。
 3. 到执行中心查看状态与日志。包含归档步骤的构建可以在制品管理中查看文件并复制 SHA-256。
 
-项目、流水线版本、执行快照和制品索引通过 GoFrame ORM 写入 SQLite。升级时沿用原有数据文件。设置页显示当前路径，也可以用 `BUILD_STUDIO_HOME` 指定独立数据目录。制品管理支持单项或全部删除归档文件，项目源码和历史执行记录会保留。
+项目、流水线版本、执行快照和制品索引通过 GoFrame ORM 写入 SQLite。升级时沿用原有数据文件。设置页显示当前路径，也可以用 `WORK_STUDIO_HOME` 指定独立数据目录。制品管理支持单项或全部删除归档文件，项目源码和历史执行记录会保留。
 
 项目构建和独立流水线也可以选择远程 Agent。参阅 [远程 Agent 部署与使用](docs/agent/usage.md) 和 [改造进度](docs/agent/progress.md)。
 
@@ -127,7 +135,7 @@ Flutter 可在 Windows x64、Linux x64 和 macOS 的「管理版本」中安装�
 
 编辑流水线的「本地命令」步骤时，可从「工具链」选择 Task、Wails 等工具，在「工具版本」中为该步骤锁定已安装或登记的版本。也可以选择「自定义命令」并填写命令名称、绝对路径或变量。步骤锁定的版本优先于项目工具配置；选择「跟随项目或全局默认」时，将沿用项目设置或自动解析。构建预览会显示实际解析到的工具版本和可执行文件路径。
 
-在「项目配置 → 项目工具版本」中可为不同项目锁定版本。启动流水线时，Build Studio 会把所选版本的目录加入本次构建进程和子进程的 `PATH`。安装 Wails 需要可用的 Go 工具链。
+在「项目配置 → 项目工具版本」中可为不同项目锁定版本。启动流水线时，Work Studio 会把所选版本的目录加入本次构建进程和子进程的 `PATH`。安装 Wails 需要可用的 Go 工具链。
 
 「工具链 → 新增工具」可以登记本机的绝对可执行路径和版本检测参数。新增工具可用于流水线步骤和版本锁定。
 
@@ -176,8 +184,8 @@ config/*.{yaml,yml}
 
 ## 部署与凭证
 
-- 「流水线 → 内置模板」可复制「文件部署」或「镜像部署」，也可在编辑器底栏把同一套步骤插入现有流水线。两套模板先用 Bash 将 `deploymentSourceDir` 的内容打包为 `${params.compressionFileName}.tar`。`compressionFileName` 默认是 `.buildstudio/deploy/${global.uuid}`。
-- 文件部署通过 SFTP 将部署包上传到 `remoteDir`，默认是 `/root/.buildStudio/${runtime.artifactId}`。SSH 进入同一目录解包，成功后执行 `deployCommand`，默认运行 `bash ./deploy.sh`。
+- 「流水线 → 内置模板」可复制「文件部署」或「镜像部署」，也可在编辑器底栏把同一套步骤插入现有流水线。两套模板先用 Bash 将 `deploymentSourceDir` 的内容打包为 `${params.compressionFileName}.tar`。`compressionFileName` 默认是 `.workstudio/deploy/${global.uuid}`。
+- 文件部署通过 SFTP 将部署包上传到 `remoteDir`，默认是 `/root/.workstudio/${runtime.artifactId}`。SSH 进入同一目录解包，成功后执行 `deployCommand`，默认运行 `bash ./deploy.sh`。
 - 镜像部署需要填写 `image`，构建并推送镜像后将部署包上传到 `/root/build-stuido`，解包成功后默认运行 `docker compose up -d --pull always`。两套模板都保留包的相对路径，上传和 SSH 步骤需要选择目标主机的凭证。
 - `deploymentSourceDir` 默认引用 `${runtime.artifactDir}`。普通运行使用本次执行的制品根目录，关联工作流使用来源构建的制品根目录。直接运行模板时可将 `deploymentSourceDir` 设为已有的输出目录，例如 `dist`。如果只需某个归档步骤的文件，可指向制品根目录下对应的文件目录，例如 `${runtime.artifactDir}/002/files/dist`。
 - 上传支持 FTP、显式 FTPS 和 SFTP。SSH 支持密码或私钥，并通过所填的 SHA256 主机指纹或本机 `known_hosts` 验证服务器。邮件支持 TLS 或 STARTTLS 的 SMTP 服务器。Docker 组件需要本机 Docker CLI 能连接守护进程。

@@ -1,6 +1,6 @@
-# **BuildStudio Agent 接口与 WebSocket 协议设计**
+# **Work Studio Agent 接口与 WebSocket 协议设计**
 
-建议将 Agent 通信协议定义为独立的 `buildstudio-agent-protocol`，由本地 BuildStudio 和远程 Agent 共同使用。
+建议将 Agent 通信协议定义为独立的 `workstudio-agent-protocol`，由本地 Work Studio 和远程 Agent 共同使用。
 
 整体采用：
 
@@ -16,7 +16,7 @@
 [查看通信架构图](通信架构.png)
 
 ```text
-BuildStudio 桌面端 ── HTTPS / WSS（TLS 1.3 双向认证）──▶ 远程 Agent
+Work Studio 桌面端 ── HTTPS / WSS（TLS 1.3 双向认证）──▶ 远程 Agent
 ```
 
 ### **1.1 WebSocket 连接**
@@ -37,7 +37,7 @@ Agent 可通过 `controllers` 映射配置多个身份，键为节点 ID，值�
 
 ```
 {
-  "protocol": "buildstudio.agent.v1",
+  "protocol": "workstudio.agent.v1",
   "messageId": "msg-001",
   "correlationId": "cmd-001",
   "type": "task.assign",
@@ -250,7 +250,7 @@ openGauss 和 GaussDB 在连接时读取 `SHOW sql_compatibility`，可选响应
 
 ### **4.1 连接认证**
 
-在 Agent 的 `agent.json` 填写 `listen`、`tlsCertFile` 和 `tlsKeyFile`。合并顶层 `agentId` 和 `controllers` 的所有 ID，在 `controllerCertificates` 中按 ID 分别登记 PEM 客户端叶证书。顶层口令可由 `BUILD_STUDIO_AGENT_PASSWORD` 提供。
+在 Agent 的 `agent.json` 填写 `listen`、`tlsCertFile` 和 `tlsKeyFile`。合并顶层 `agentId` 和 `controllers` 的所有 ID，在 `controllerCertificates` 中按 ID 分别登记 PEM 客户端叶证书。顶层口令可由 `WORK_STUDIO_AGENT_PASSWORD` 提供。
 
 SSH 原地更新会为当前控制端补登缺少的证书。迁移期间，`pendingControllerIds` 可列出已配置口令但尚未登记证书的 ID。待登记身份不进入 TLS 信任池，不能通过仅口令认证接入。至少有一个已绑定的身份才能启动，证书与待登记列表不能包含同一个 ID。
 
@@ -260,7 +260,7 @@ Agent 会在新 TLS 握手时检查配置文件的变化。桌面端通过 SSH �
 
 #### 自签名证书续期
 
-BuildStudio 格式的自签名服务端证书和客户端证书分别续期一年和三年。默认续期窗口为到期前 30 天，检查间隔 6 小时。只允许原密钥、原身份和原证书用途，校验自签名、SAN 和有效期。服务端证书绑定不匹配时，首轮失败握手中取得的证书仅用于识别候选。符合续期条件后必须以候选证书为精确绑定，重新通过标准 TLS 验证才可使用。旧的过期绑定仅用于识别续期，不能作为过期对端的登录凭据。
+Work Studio 格式的自签名服务端证书和客户端证书分别续期一年和三年。默认续期窗口为到期前 30 天，检查间隔 6 小时。只允许原密钥、原身份和原证书用途，校验自签名、SAN 和有效期。服务端证书绑定不匹配时，首轮失败握手中取得的证书仅用于识别候选。符合续期条件后必须以候选证书为精确绑定，重新通过标准 TLS 验证才可使用。旧的过期绑定仅用于识别续期，不能作为过期对端的登录凭据。
 
 | 请求 | 行为 |
 | --- | --- |
@@ -490,7 +490,7 @@ INTERRUPTED
 }
 ```
 
-最终状态必须由本地 BuildStudio 校验并持久化，Agent 不能直接修改本地 Execution 数据。
+最终状态必须由本地 Work Studio 校验并持久化，Agent 不能直接修改本地 Execution 数据。
 
 ### **4.9 工具链安装**
 
@@ -524,7 +524,7 @@ INTERRUPTED
   "commandId": "cmd-002",
   "toolchainId": "jdk-17",
   "status": "SUCCEEDED",
-  "installedPath": "/opt/buildstudio-agent/toolchains/jdk/17.0.12",
+  "installedPath": "/opt/workstudio-agent/toolchains/jdk/17.0.12",
   "version": "17.0.12",
   "error": null
 }
@@ -540,7 +540,7 @@ Agent 将制品放入任务私有暂存区，在 `task.result` 中报告名称�
 
 ## **五、HTTP 文件传输接口**
 
-Agent 提供下列 HTTP 接口。文件请求使用 Basic 认证，除创建传输外还带上 `X-BuildStudio-Transfer-Token`。
+Agent 提供下列 HTTP 接口。文件请求使用 Basic 认证，除创建传输外还带上 `X-WorkStudio-Transfer-Token`。
 
 | 方法 | 地址 | 作用 |
 | --- | --- | --- |
@@ -585,7 +585,7 @@ const (
 
 ### **6.2 Agent 连接管理接口**
 
-本地 BuildStudio 使用：
+本地 Work Studio 使用：
 
 ```
 type AgentConnections interface {
@@ -785,10 +785,10 @@ INTERRUPTED
 ## **九、代码目录建议**
 
 ```
-buildstudio/
+work-studio/
 ├── cmd/
-│   ├── buildstudio/
-│   └── buildstudio-agent/
+│   ├── workstudio/
+│   └── workstudio-agent/
 │
 ├── pkg/
 │   └── agentprotocol/

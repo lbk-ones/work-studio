@@ -16,7 +16,7 @@ func TestArtifactGroupsByExecution(t *testing.T) {
 
 	dir := t.TempDir()
 	const filename = "app.txt"
-	const content = "Build Studio artifact"
+	const content = "Work Studio artifact"
 	if err := os.WriteFile(filepath.Join(dir, filename), []byte(content), 0600); err != nil {
 		t.Fatal(err)
 	}

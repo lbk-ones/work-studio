@@ -14,8 +14,8 @@ import (
 	"strings"
 	"time"
 
-	"build-studio/internal/agentwire"
-	p "build-studio/pkg/agentprotocol"
+	"work-studio/internal/agentwire"
+	p "work-studio/pkg/agentprotocol"
 )
 
 type httpAdapter struct {

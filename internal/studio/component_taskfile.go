@@ -29,7 +29,7 @@ func (c componentTaskfile) plan(p componentPlan, step Step, result *PlannedStep)
 
 func (c componentTaskfile) execute(ctx context.Context, input stepExecution) error {
 	if input.step.Settings["source"] == "inline" {
-		return runInlineScriptFile(ctx, input, "buildstudio-taskfile-*.yml", 3)
+		return runInlineScriptFile(ctx, input, "workstudio-taskfile-*.yml", 3)
 	}
 	return c.componentScript.execute(ctx, input)
 }

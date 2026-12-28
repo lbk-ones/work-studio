@@ -7,8 +7,8 @@ import (
 	"slices"
 	"testing"
 
-	"build-studio/internal/agentwire"
-	p "build-studio/pkg/agentprotocol"
+	"work-studio/internal/agentwire"
+	p "work-studio/pkg/agentprotocol"
 )
 
 func TestCapabilitiesDetectKubernetesToolsOnPath(t *testing.T) {
@@ -57,7 +57,7 @@ func TestGitFallbackForCommandsAndBuildScripts(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if err := agentwire.WriteJSON(filepath.Join(managed, ".buildstudio-tool.json"), installedTool{ToolRef: ref, Executable: git}); err != nil {
+	if err := agentwire.WriteJSON(filepath.Join(managed, ".workstudio-tool.json"), installedTool{ToolRef: ref, Executable: git}); err != nil {
 		t.Fatal(err)
 	}
 	wantEnv := "PATH=" + managed + string(os.PathListSeparator) + systemBin
@@ -95,7 +95,7 @@ func TestResolveManagedToolAndBundledCommand(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if err := agentwire.WriteJSON(filepath.Join(dir, ".buildstudio-tool.json"), installedTool{ToolRef: ref, Executable: node}); err != nil {
+	if err := agentwire.WriteJSON(filepath.Join(dir, ".workstudio-tool.json"), installedTool{ToolRef: ref, Executable: node}); err != nil {
 		t.Fatal(err)
 	}
 	for _, tc := range []struct{ name, filename string }{{"node", node}, {"npm", npm}} {
@@ -115,7 +115,7 @@ func TestResolveManagedToolAndBundledCommand(t *testing.T) {
 		if err := os.WriteFile(filepath.Join(root, name), []byte("fixture"), 0700); err != nil {
 			t.Fatal(err)
 		}
-		if err := agentwire.WriteJSON(filepath.Join(root, ".buildstudio-tool.json"), installedTool{ToolRef: manager, Executable: name}); err != nil {
+		if err := agentwire.WriteJSON(filepath.Join(root, ".workstudio-tool.json"), installedTool{ToolRef: manager, Executable: name}); err != nil {
 			t.Fatal(err)
 		}
 		for _, requirements := range [][]p.ToolRef{{manager}, {manager, ref}} {

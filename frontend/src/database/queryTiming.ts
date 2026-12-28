@@ -1,5 +1,5 @@
 import { nextTick, shallowReactive } from 'vue'
-import type { DBTiming } from '../../bindings/build-studio/pkg/agentprotocol/models'
+import type { DBTiming } from '../../bindings/work-studio/pkg/agentprotocol/models'
 import type { Tab } from './workspace'
 
 // Keep only durations and counts, never the query, arguments, rows or credentials.

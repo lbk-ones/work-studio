@@ -9,16 +9,16 @@ import (
 	"testing"
 	"time"
 
-	"build-studio/internal/dbdrivers"
-	"build-studio/internal/dbworker"
+	"work-studio/internal/dbdrivers"
+	"work-studio/internal/dbworker"
 )
 
 // TestJDBCDownloads is intentionally opt-in. It exercises the public download
 // path, then asks each driver in a fresh JVM to validate both URL variants.
 // No network database or credentials are needed for this test.
 func TestJDBCDownloads(t *testing.T) {
-	if os.Getenv("BUILD_STUDIO_TEST_JDBC") != "1" {
-		t.Skip("set BUILD_STUDIO_TEST_JDBC=1 to fetch JDBC libraries and run the Java 17+ smoke test")
+	if os.Getenv("WORK_STUDIO_TEST_JDBC") != "1" {
+		t.Skip("set WORK_STUDIO_TEST_JDBC=1 to fetch JDBC libraries and run the Java 17+ smoke test")
 	}
 	dir := t.TempDir()
 	const probe = `
@@ -120,7 +120,7 @@ public class Probe {
 			continue
 		}
 		t.Run(d.ID, func(t *testing.T) {
-			if d.Engine == "iris" && os.Getenv("BUILD_STUDIO_TEST_IRIS_JDBC") != "1" {
+			if d.Engine == "iris" && os.Getenv("WORK_STUDIO_TEST_IRIS_JDBC") != "1" {
 				t.Skip("requires separate authorization under https://www.intersystems.com/IERTU/")
 			}
 			t.Parallel()

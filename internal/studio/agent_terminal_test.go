@@ -14,9 +14,9 @@ import (
 	"testing"
 	"time"
 
-	"build-studio/internal/agentruntime"
-	"build-studio/internal/agentwire"
-	p "build-studio/pkg/agentprotocol"
+	"work-studio/internal/agentruntime"
+	"work-studio/internal/agentwire"
+	p "work-studio/pkg/agentprotocol"
 )
 
 func TestAgentNativePolicy(t *testing.T) {
@@ -136,7 +136,7 @@ func TestAgentNativeTerminalAndFiles(t *testing.T) {
 	command := "i=0; while [ $i -lt 21000 ]; do echo xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx; i=$((i+1)); done; echo native-$i\r"
 	marker := "native-21000"
 	if runtime.GOOS == "windows" {
-		command = "for /L %i in (1,1,21000) do @echo xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\rset BS_TEST=21000\recho native-%BS_TEST%\r"
+		command = "for /L %i in (1,1,21000) do @echo xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\rset WS_TEST=21000\recho native-%WS_TEST%\r"
 	}
 	if err := s.SSHWrite(term.ID, command); err != nil {
 		t.Fatal(err)

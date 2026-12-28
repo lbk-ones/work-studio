@@ -1,6 +1,6 @@
-# BuildStudio 远程 Agent 部署与使用
+# Work Studio 远程 Agent 部署与使用
 
-BuildStudio 桌面端负责预览、调度和保存执行记录。桌面端主动连接独立 Agent，并从 Agent 拉取制品。Agent 连接断开时，已接收的任务继续执行。
+Work Studio 桌面端负责预览、调度和保存执行记录。桌面端主动连接独立 Agent，并从 Agent 拉取制品。Agent 连接断开时，已接收的任务继续执行。
 
 **所有监听端口（默认 18765）仅接受 HTTPS 和 WSS，要求 TLS 1.3 双向认证及节点 ID、口令。** 每个控制端使用独立的客户端证书和私钥。新建模板、SSH 一键部署和一键更新均会自动准备本机身份。
 
@@ -18,7 +18,7 @@ BuildStudio 桌面端负责预览、调度和保存执行记录。桌面端主�
 
 ### 证书自动续期
 
-先升级各台桌面端，再由一台已登记的控制端升级 Agent 程序一次。两端均支持后，BuildStudio 格式的自签名证书默认在到期前 30 天内续期。正常续期无需 SSH、复制证书或重启。请保证 Agent 运行账户可写证书和配置所在目录，且各台机器的系统时间准确。
+先升级各台桌面端，再由一台已登记的控制端升级 Agent 程序一次。两端均支持后，Work Studio 格式的自签名证书默认在到期前 30 天内续期。正常续期无需 SSH、复制证书或重启。请保证 Agent 运行账户可写证书和配置所在目录，且各台机器的系统时间准确。
 
 - **服务端证书有效期一年。** Agent 启动时和每 6 小时检查一次，使用原私钥为原 IP 或域名续期，原子替换服务器上的 `server.crt`。启动时也能补办服务端过期证书。原来导出到其他目录的备份文件不会改写。
 - **客户端证书有效期三年。** 每个控制端在连接成功后和每 6 小时检查一次。进入续期窗口后以本机私钥签发新证书，通过现有 mTLS 和口令验证后，仅更新 `agent.json` 中自己的证书。控制端私钥始终留在本机。请确保每台控制端在到期前 30 天内至少成功连接一次并完成同步。
@@ -29,15 +29,15 @@ BuildStudio 桌面端负责预览、调度和保存执行记录。桌面端主�
 
 ## 构建与配置
 
-可从与控制端同版本的 GitHub Release 下载 `buildstudio-agent-` 开头的对应平台包。选择 Agent 所在机器的系统和 CPU 架构。也可在仓库根目录用 Go 独立构建 Agent。
+可从与控制端同版本的 GitHub Release 下载 `workstudio-agent-` 开头的对应平台包。选择 Agent 所在机器的系统和 CPU 架构。也可在仓库根目录用 Go 独立构建 Agent。
 
 ```sh
-go build -o bin/buildstudio-agent.exe ./cmd/buildstudio-agent
+go build -o bin/workstudio-agent.exe ./cmd/workstudio-agent
 ```
 
 如需设置版本或交叉构建，使用 `task build:agent GOOS=linux ARCH=arm64 VERSION=0.1.0`。Windows 可执行文件使用 `.exe` 扩展名。
 
-桌面端构建时先在 `bin/bundle/` 生成同版本的 Linux amd64 和 arm64 Agent，再用 Zstandard 压缩并逐字节验证解压结果。桌面端内置 `internal/desktop/agentbin/` 下的两份 `.zst` 和用于节点版本比较的 `buildstudio-agent-linux-version.txt`。查看版本无需解压，SSH 部署或更新时仅在内存中解压目标架构的程序，远端无需安装解压工具。直接运行 Go 桌面程序前，可在仓库根目录执行 `wails3 task common:bundle:linux-agents`。独立 Agent 构建不依赖该目录。
+桌面端构建时先在 `bin/bundle/` 生成同版本的 Linux amd64 和 arm64 Agent，再用 Zstandard 压缩并逐字节验证解压结果。桌面端内置 `internal/desktop/agentbin/` 下的两份 `.zst` 和用于节点版本比较的 `workstudio-agent-linux-version.txt`。查看版本无需解压，SSH 部署或更新时仅在内存中解压目标架构的程序，远端无需安装解压工具。直接运行 Go 桌面程序前，可在仓库根目录执行 `wails3 task common:bundle:linux-agents`。独立 Agent 构建不依赖该目录。
 
 ### 新建并接入 HTTPS 节点
 
@@ -47,9 +47,9 @@ go build -o bin/buildstudio-agent.exe ./cmd/buildstudio-agent
 
 1. 在「部署方式 / SSH 凭证」选择已有 SSH 凭证。桌面端自动填入主机名和节点名称。SSH 使用凭证中的端口，Agent 默认使用 `18765`，需要更改时可填写 `builder.example.com:20008`。两者的主机名或 IP 须相同。
 2. 核对运行账户、端口和开机自启选项。「开启 Agent Shell」默认勾选，白名单默认关闭。已授权的控制端可使用部署账户权限打开原生终端和管理文件。仅需构建时可取消勾选。新装时点击「一键部署并测试」，重装时勾选「覆盖已有服务」并点击「核对覆盖部署」。选择本机保存证书和私钥的目录，覆盖部署需再确认一次。若首次连接提示确认 SSH 主机指纹，请通过服务器控制台或管理员核对后继续。已绑定的指纹不匹配时会停止连接。
-3. 桌面端自动选择内置的 Linux x64 或 ARM64 程序，通过 SFTP 上传 `buildstudio-agent`、`server.crt`、`server.key`、`agent.json` 和可选的服务文件。使用 `sha256sum` 校验后启动 Agent，断开 SSH，登记节点，绑定 HTTPS 证书并测试连接。
+3. 桌面端自动选择内置的 Linux x64 或 ARM64 程序，通过 SFTP 上传 `workstudio-agent`、`server.crt`、`server.key`、`agent.json` 和可选的服务文件。使用 `sha256sum` 校验后启动 Agent，断开 SSH，登记节点，绑定 HTTPS 证书并测试连接。
 
-安装目录为 SSH 账户下的 `~/buildstudio-agent-<端口>`，同时用作数据目录和启动工作目录。目录和程序权限为 `0700`，证书、私钥和配置权限为 `0600`。「覆盖已有服务」默认关闭，遇到已有目录或同名服务会停止。构建任务继承 SSH 账户的权限，建议使用专用普通账户。部署不会使用 sudo 或改动防火墙，请确保桌面端能够访问 Agent 端口。
+安装目录为 SSH 账户下的 `~/workstudio-agent-<端口>`，同时用作数据目录和启动工作目录。目录和程序权限为 `0700`，证书、私钥和配置权限为 `0600`。「覆盖已有服务」默认关闭，遇到已有目录或同名服务会停止。构建任务继承 SSH 账户的权限，建议使用专用普通账户。部署不会使用 sudo 或改动防火墙，请确保桌面端能够访问 Agent 端口。
 
 **覆盖已有服务会清空旧安装目录，请先备份。** 仅支持当前 SSH 账户在目标端口的一键部署目录。桌面端会核对安装目录、原节点 ID、监听端口和启动方式。原节点有未完成的构建、工具链操作或打开的 Agent 终端时，请先结束这些任务和会话。若安装目录已被手动删除，覆盖模式会检查原 systemd 服务和自启链接。仅当服务未运行且失效链接明确指向该目录下的原服务文件时，才会清除链接并刷新 systemd。没有旧安装和残留时按普通新装处理。
 
@@ -59,7 +59,7 @@ go build -o bin/buildstudio-agent.exe ./cmd/buildstudio-agent
 
 默认勾选「开机自启」。普通账户使用 systemd 用户服务，并在需要时启用 [linger](https://man7.org/linux/man-pages/man1/loginctl.1.html)，使用户服务管理器在开机时启动、注销后继续运行。若权限不足，可请管理员为该账户启用 linger 后重试。root 使用系统服务。取消勾选时通过 `nohup` 后台启动，日志保存在安装目录的 `agent.log`，重启后需手动启动。
 
-若节点已登记但测试未通过，可检查端口和服务日志后直接点击「重新测试」。默认端口的用户服务日志可用 `journalctl --user -u buildstudio-agent-18765.service` 查看，系统服务去掉 `--user`。若启动状态无法确认，界面会显示保留文件的位置，请先检查该目录和服务状态。
+若节点已登记但测试未通过，可检查端口和服务日志后直接点击「重新测试」。默认端口的用户服务日志可用 `journalctl --user -u workstudio-agent-18765.service` 查看，系统服务去掉 `--user`。若启动状态无法确认，界面会显示保留文件的位置，请先检查该目录和服务状态。
 
 #### 手动部署
 
@@ -73,7 +73,7 @@ go build -o bin/buildstudio-agent.exe ./cmd/buildstudio-agent
 
 通过 SSH 一键部署的 Linux 节点可以单独重启，无需升级 Agent 或开启 Agent Shell。
 
-1. 在服务器的 `~/buildstudio-agent-<端口>/agent.json` 保存修改，保留原节点 ID。如果更换口令或绑定的证书，请同步修改桌面端的连接设置。
+1. 在服务器的 `~/workstudio-agent-<端口>/agent.json` 保存修改，保留原节点 ID。如果更换口令或绑定的证书，请同步修改桌面端的连接设置。
 2. 在「远程 Agent」打开已启用的节点，点击「重启 Agent」，核对地址、配置路径和原部署账户的 SSH 凭证。请确认所有共用此节点的控制端都已空闲。桌面端会检查本端的构建、工具链操作、Shell 命令和在线节点上报的任务数。
 3. 点击「确认重启」。首次连接时请通过可信渠道核对 SSH 主机指纹。桌面端会检查安装目录、节点 ID、配置和启动方式，使用原来的 systemd 服务或 nohup 后台进程重启，再通过新连接测试。程序、证书、配置和自启设置都会保留。
 
@@ -93,24 +93,24 @@ go build -o bin/buildstudio-agent.exe ./cmd/buildstudio-agent
 
 #### 单台更新
 
-1. 打开「远程运维 → 远程 Agent」，进入已启用节点的详情，点击「一键更新 Agent」。适用于通过 SSH 一键部署到 `~/buildstudio-agent-<端口>` 的 Linux x64 和 ARM64 节点。目标程序来自当前桌面端内置的 Agent。若要升级到新版，请先使用包含该版本的桌面端。
+1. 打开「远程运维 → 远程 Agent」，进入已启用节点的详情，点击「一键更新 Agent」。适用于通过 SSH 一键部署到 `~/workstudio-agent-<端口>` 的 Linux x64 和 ARM64 节点。目标程序来自当前桌面端内置的 Agent。若要升级到新版，请先使用包含该版本的桌面端。
 2. 确认 SSH 账户、节点地址和安装目录，点击「一键更新」。桌面端优先选择上次部署或更新的凭证，仅保存凭证 ID。旧版节点未记录凭证时，会预选同一主机唯一的 SSH 凭证。若有多条匹配或原凭证已删除，请选择原部署账户。未信任的 SSH 主机需要先核对指纹。
 3. 桌面端核对远端节点 ID 和启动方式。本机 ID 在待登记列表中时，自动[在线登记证书](#旧节点迁移到双向-tls)并测试连接，跳过程序更新和重启。已有同 ID 的证书与本机不符时会停止操作，请先核实该身份。
 4. 更新程序时，桌面端通过 SFTP 上传并校验新程序。缺少本机客户端证书时会合并到 `agent.json`，保留原来的服务器证书、私钥、其他控制端绑定、自定义配置、服务文件和自启设置。绑定一致且无待登记列表变化时不改写配置。重启后建立新连接并测试，成功时显示节点上报的版本。
 
-配置和程序更新需要 SFTP 支持硬链接和原子重命名。请在所有控制端空闲时更新程序，期间节点会短暂离线。程序更新后重启或连接测试失败时会尝试恢复旧程序和本次修改的配置，再次重启并测试。仅支持单向 TLS 的旧程序回退后仍不能通过新版桌面端的连接测试。如果 SSH 中断导致替换状态不明，请按报错提示检查安装目录及 `.buildstudio-update/` 下的 `previous` 和 `agent.json.previous` 备份。
+配置和程序更新需要 SFTP 支持硬链接和原子重命名。请在所有控制端空闲时更新程序，期间节点会短暂离线。程序更新后重启或连接测试失败时会尝试恢复旧程序和本次修改的配置，再次重启并测试。仅支持单向 TLS 的旧程序回退后仍不能通过新版桌面端的连接测试。如果 SSH 中断导致替换状态不明，请按报错提示检查安装目录及 `.workstudio-update/` 下的 `previous` 和 `agent.json.previous` 备份。
 
 ### 分步配置或添加已有节点
 
 1. 在桌面端「远程 Agent」点击「创建节点」，复制包含固定 `agentId`、随机 `password` 和 `controllerCertificates` 的 JSON 模板。生成模板时会在本机保存客户端身份。已有节点按上方迁移步骤操作。
-2. 在远程机器保存模板为 `agent.json`。`listen` 默认是 `0.0.0.0:18765`，监听所有 IPv4 网卡。只供本机访问时可改为 `127.0.0.1:18765`。默认数据目录位于运行用户配置目录的 `BuildStudioAgent` 下，也可用 `--home` 指定绝对路径。
-3. [准备服务器证书和私钥](#为节点生成证书)，填写两个文件的绝对路径。启动 `buildstudio-agent --home <绝对路径>`。在生成模板的桌面端点击「添加节点」，填写 Agent 地址（例如 `https://192.168.1.10:18765`）、原节点 ID 和口令。使用自签名服务器证书时选择对应的 `server.crt`，保存并测试连接。
+2. 在远程机器保存模板为 `agent.json`。`listen` 默认是 `0.0.0.0:18765`，监听所有 IPv4 网卡。只供本机访问时可改为 `127.0.0.1:18765`。默认数据目录位于运行用户配置目录的 `WorkStudioAgent` 下，也可用 `--home` 指定绝对路径。
+3. [准备服务器证书和私钥](#为节点生成证书)，填写两个文件的绝对路径。启动 `workstudio-agent --home <绝对路径>`。在生成模板的桌面端点击「添加节点」，填写 Agent 地址（例如 `https://192.168.1.10:18765`）、原节点 ID 和口令。使用自签名服务器证书时选择对应的 `server.crt`，保存并测试连接。
 
 ```json
 {
   "listen": "0.0.0.0:18765",
-  "tlsCertFile": "/opt/buildstudio-agent/server.crt",
-  "tlsKeyFile": "/opt/buildstudio-agent/server.key",
+  "tlsCertFile": "/opt/workstudio-agent/server.crt",
+  "tlsKeyFile": "/opt/workstudio-agent/server.key",
   "controllerCertificates": {
     "0123456789abcdef0123456789abcdef": "从本机模板保留完整的 PEM 客户端公钥证书"
   },
@@ -126,7 +126,7 @@ go build -o bin/buildstudio-agent.exe ./cmd/buildstudio-agent
 }
 ```
 
-`BUILD_STUDIO_AGENT_PASSWORD` 可覆盖配置文件中的口令。使用环境变量时可省略 `password` 字段。编辑现有节点时，口令留空沿用已保存值。更换口令时，在两端填写同一个新口令，沿用原节点 ID，并重启 Agent。
+`WORK_STUDIO_AGENT_PASSWORD` 可覆盖配置文件中的口令。使用环境变量时可省略 `password` 字段。编辑现有节点时，口令留空沿用已保存值。更换口令时，在两端填写同一个新口令，沿用原节点 ID，并重启 Agent。
 
 `workDir` 可设置任务工作区根目录的绝对路径。`authorizedDirectories` 是别名到绝对目录的映射，例如 `{"source":"D:/checkout"}`。`systemTools` 可补充需要通过节点 `PATH` 探测的工具名称。`redactEnv` 可列出用于日志脱敏的节点环境变量名称。控制端和 Agent 两侧并发限制同时生效。
 
@@ -177,8 +177,8 @@ Agent 以启动它的账户权限执行构建。长期运行时为该账户单�
 
 ```json
 {
-  "tlsCertFile": "/etc/buildstudio/tls/server.crt",
-  "tlsKeyFile": "/etc/buildstudio/tls/server.key",
+  "tlsCertFile": "/etc/workstudio/tls/server.crt",
+  "tlsKeyFile": "/etc/workstudio/tls/server.key",
   "shell": { "enabled": true }
 }
 ```
@@ -199,8 +199,8 @@ Agent 以启动它的账户权限执行构建。长期运行时为该账户单�
 
 ```json
 {
-  "tlsCertFile": "/etc/buildstudio/tls/server.crt",
-  "tlsKeyFile": "/etc/buildstudio/tls/server.key",
+  "tlsCertFile": "/etc/workstudio/tls/server.crt",
+  "tlsKeyFile": "/etc/workstudio/tls/server.key",
   "shell": {
     "enabled": true,
     "allowlistEnabled": true,
@@ -225,8 +225,8 @@ Agent 启用 Shell 时必须配置 TLS 证书对。连接使用 TLS 1.3 会话�
 ```json
 {
   "listen": "192.168.1.10:18765",
-  "tlsCertFile": "/opt/buildstudio-agent/server.crt",
-  "tlsKeyFile": "/opt/buildstudio-agent/server.key",
+  "tlsCertFile": "/opt/workstudio-agent/server.crt",
+  "tlsKeyFile": "/opt/workstudio-agent/server.key",
   "controllerCertificates": {
     "0123456789abcdef0123456789abcdef": "第一台控制端的 PEM 客户端证书",
     "fedcba9876543210fedcba9876543210": "第二台控制端的 PEM 客户端证书"
@@ -239,7 +239,7 @@ Agent 启用 Shell 时必须配置 TLS 证书对。连接使用 TLS 1.3 会话�
 }
 ```
 
-已有 Agent 首次升级时保留原来的顶层 `agentId` 和 `password`，把其他控制端添加到 `controllers`。这样旧任务、命令与可用制品会归属原控制端。顶层口令仍可由 `BUILD_STUDIO_AGENT_PASSWORD` 提供。修改配置后在空闲时重启 Agent。
+已有 Agent 首次升级时保留原来的顶层 `agentId` 和 `password`，把其他控制端添加到 `controllers`。这样旧任务、命令与可用制品会归属原控制端。顶层口令仍可由 `WORK_STUDIO_AGENT_PASSWORD` 提供。修改配置后在空闲时重启 Agent。
 
 每个节点 ID 维持一条独立控制会话。同一身份重连会接管自己的旧会话，其他控制端继续在线。任务、日志、取消、恢复和文件传输归各自的控制端。各控制端共享 `maxConcurrency` 和托管工具链，桌面端为节点设置的并发数仍然生效。使用新版桌面端时，共享容量已满的任务留在队列中等待。
 
@@ -249,7 +249,7 @@ Agent 启用 Shell 时必须配置 TLS 证书对。连接使用 TLS 1.3 会话�
 
 ### 常驻运行
 
-- Windows Service 使用服务名 `BuildStudioAgent`，程序参数为 `--service --home <绝对路径>`。在服务管理器中将登录账户设置为拥有 Agent 数据和工作区权限的专用普通账户。将连接口令配置给该运行账户。
+- Windows Service 使用服务名 `WorkStudioAgent`，程序参数为 `--service --home <绝对路径>`。在服务管理器中将登录账户设置为拥有 Agent 数据和工作区权限的专用普通账户。将连接口令配置给该运行账户。
 - Linux 使用 systemd 单元。`ExecStart` 填写 Agent 绝对路径和 `--home`，`User` 填写专用普通账户，`Restart=on-failure` 处理异常退出。可按部署需求设置 `MemoryMax` 和 `CPUQuota`。
 - macOS 使用专用普通用户的 launchd LaunchAgent。`ProgramArguments` 依次填写可执行文件路径、`--home` 和数据目录，设置 `RunAtLoad`。需要自动拉起时启用 `KeepAlive`。
 

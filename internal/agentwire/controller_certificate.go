@@ -12,7 +12,7 @@ import (
 	"strings"
 	"time"
 
-	p "build-studio/pkg/agentprotocol"
+	p "work-studio/pkg/agentprotocol"
 )
 
 // GenerateControllerCertificate 为一个控制端身份生成独立密钥。只将第一项写入 Agent 配置。

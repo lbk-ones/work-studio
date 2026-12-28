@@ -8,7 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"build-studio/internal/process"
+	"work-studio/internal/process"
 )
 
 // processComponent 是流水线保存和预览时使用的本地命令组件 ID。

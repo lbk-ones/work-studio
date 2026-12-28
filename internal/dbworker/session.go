@@ -13,9 +13,9 @@ import (
 	"sync"
 	"time"
 
-	"build-studio/internal/process"
-	"build-studio/internal/queryclock"
-	p "build-studio/pkg/agentprotocol"
+	"work-studio/internal/process"
+	"work-studio/internal/queryclock"
+	p "work-studio/pkg/agentprotocol"
 )
 
 // Config is constructed by the Agent from its own JDK and verified driver store.

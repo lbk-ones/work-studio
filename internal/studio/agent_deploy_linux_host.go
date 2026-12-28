@@ -8,7 +8,8 @@ import (
 	"strconv"
 	"strings"
 
-	p "build-studio/pkg/agentprotocol"
+	p "work-studio/pkg/agentprotocol"
+
 	"golang.org/x/crypto/ssh"
 )
 
@@ -61,7 +62,7 @@ func parseDeployHost(output, port string, autostart bool) (deployHost, error) {
 		return target, errors.New("Agent 端口无效")
 	}
 	target.root = uid == 0
-	name := "buildstudio-agent-" + port
+	name := "workstudio-agent-" + port
 	target.dir = path.Join(lines[3], name)
 	if autostart {
 		target.service = name + ".service"
@@ -143,13 +144,13 @@ func (target deployHost) unit() string {
 		wantedBy = "multi-user.target"
 	}
 	return fmt.Sprintf(`[Unit]
-Description=Build Studio Agent
+Description=Work Studio Agent
 After=network.target
 
 [Service]
 Type=simple
 WorkingDirectory=%[1]s
-ExecStart=%[1]s/buildstudio-agent --home %[1]s
+ExecStart=%[1]s/workstudio-agent --home %[1]s
 UMask=0077
 Restart=on-failure
 RestartSec=5
@@ -169,7 +170,7 @@ func (target deployHost) start(conn *ssh.Client) error {
 	script := "cd " + target.dir + " || exit 1\numask 077\n"
 	log := target.dir + "/agent.log"
 	if target.service == "" {
-		script += `nohup ./buildstudio-agent --home "$PWD" </dev/null >agent.log 2>&1 &
+		script += `nohup ./workstudio-agent --home "$PWD" </dev/null >agent.log 2>&1 &
 pid=$!
 sleep 1
 kill -0 "$pid"
@@ -207,7 +208,7 @@ func (target deployHost) checkRestart(conn *ssh.Client) error {
 		script = fmt.Sprintf(`unit=$(%[1]s show --property=FragmentPath --value %[2]s) &&
 [ "$unit" -ef "$PWD/%[2]s" ] &&
 pid=$(%[1]s show --property=MainPID --value %[2]s) &&
-{ [ "$pid" = 0 ] || [ "/proc/$pid/exe" -ef buildstudio-agent ]; }
+{ [ "$pid" = 0 ] || [ "/proc/$pid/exe" -ef workstudio-agent ]; }
 `, target.systemctl(), target.service)
 	}
 	if err := target.runInDirectory(conn, script); err != nil {
@@ -223,7 +224,7 @@ func (target deployHost) waitForService() string {
 while [ "$i" -lt 50 ]; do
   if %[1]s is-active --quiet %[2]s &&
      pid=$(%[1]s show --property=MainPID --value %[2]s) &&
-     [ "$pid" -gt 0 ] && [ "/proc/$pid/exe" -ef buildstudio-agent ]; then
+     [ "$pid" -gt 0 ] && [ "/proc/$pid/exe" -ef workstudio-agent ]; then
     exit 0
   fi
   i=$((i+1))
@@ -239,7 +240,7 @@ func (target deployHost) restart(conn *ssh.Client, old string) error {
 	}
 	// 历史版本的 nohup 安装没有 PID 文件。原地重启用当前程序，更新或回退用备份的 inode 核对进程，
 	// 不以进程名或端口批量停止，也不影响同一程序的构建辅助进程。
-	exe := "./buildstudio-agent"
+	exe := "./workstudio-agent"
 	if old != "" {
 		exe = updateDir + "/" + old
 	}
@@ -252,7 +253,7 @@ for exe in /proc/[0-9]*/exe; do
   proc=${exe%/exe}
   [ "$proc/cwd" -ef "$PWD" ] || continue
   args=$(tr '\000' '\n' <"$proc/cmdline") || exit 1
-  [ "$args" = "./buildstudio-agent
+  [ "$args" = "./workstudio-agent
 --home
 $PWD" ] || continue
   [ -z "$pid" ] || exit 1
@@ -269,10 +270,10 @@ if [ -n "$pid" ] && [ "/proc/$pid/exe" -ef "$old" ]; then
 fi
 `
 
-const restartBackground = stopBackground + `nohup ./buildstudio-agent --home "$PWD" </dev/null >>agent.log 2>&1 &
+const restartBackground = stopBackground + `nohup ./workstudio-agent --home "$PWD" </dev/null >>agent.log 2>&1 &
 pid=$!
 sleep 1
-[ "/proc/$pid/exe" -ef buildstudio-agent ]
+[ "/proc/$pid/exe" -ef workstudio-agent ]
 `
 
 // 工作区可能含单独挂载或 bind mount。检查实际路径并拒绝跨挂载点清理。
@@ -329,7 +330,7 @@ func (target deployHost) stopForOverwrite(conn *ssh.Client) error {
 	// Agent 在运行期间独占 agent.lock，停服后再次确认没有进程使用旧目录。
 	const stopped = "flock -n agent.lock true || exit 1\n"
 	if target.service == "" {
-		script += "old=./buildstudio-agent\n" + stopBackground + stopped
+		script += "old=./workstudio-agent\n" + stopBackground + stopped
 	} else {
 		// enable 使用目录内的 unit 绝对路径。disable 同时移除自启和 unit 链接，
 		// 即使本次改为 nohup，也必须确认旧服务已从 systemd 卸载。
@@ -356,8 +357,8 @@ func (target deployHost) removePrevious(conn *ssh.Client, previous string) error
 	}
 	target.dir = previous
 	return target.runInDirectory(conn, checkOverwriteDirectory+`
-[ -d .buildstudio-update ] && [ ! -L .buildstudio-update ] &&
-[ -f buildstudio-agent ] && [ -f agent.json ] &&
+[ -d .workstudio-update ] && [ ! -L .workstudio-update ] &&
+[ -f workstudio-agent ] && [ -f agent.json ] &&
 [ "$PWD" = `+previous+` ] && cd .. &&
 rm -rf --one-file-system -- `+previous)
 }

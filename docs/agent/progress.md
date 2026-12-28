@@ -1,4 +1,4 @@
-# BuildStudio 远程 Agent 改造进度
+# Work Studio 远程 Agent 改造进度
 
 需求见 [远程 Agent 需求](prd.md)，通信语义及首版边界见 [接口与通信协议](api.md)。直连改造见 [Agent 直连改造](direct-plan.md)。
 

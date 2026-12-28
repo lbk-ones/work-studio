@@ -32,7 +32,7 @@ func runActRemote(ctx context.Context, input stepExecution, run actRun, staged s
 		return err
 	}
 	defer client.Close()
-	dataDir := cmp.Or(input.step.Settings["remoteDataDir"], ".build-studio")
+	dataDir := cmp.Or(input.step.Settings["remoteDataDir"], ".work-studio")
 	if !path.IsAbs(dataDir) {
 		home, err := client.Getwd()
 		if err != nil {

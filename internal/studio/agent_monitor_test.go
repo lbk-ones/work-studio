@@ -4,7 +4,7 @@ import (
 	"testing"
 	"time"
 
-	p "build-studio/pkg/agentprotocol"
+	p "work-studio/pkg/agentprotocol"
 )
 
 func TestAgentMonitorHistory(t *testing.T) {

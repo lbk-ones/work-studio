@@ -9,17 +9,17 @@ import (
 	"testing"
 	"time"
 
-	"build-studio/internal/agentruntime"
-	p "build-studio/pkg/agentprotocol"
+	"work-studio/internal/agentruntime"
+	p "work-studio/pkg/agentprotocol"
 )
 
 // Opt in separately from ordinary JDBC smoke tests. Both paths use fresh
 // per-test H2 files and real JVMs. No server profile or external table is used.
 func TestDatabaseMockH2(t *testing.T) {
-	if os.Getenv("BUILD_STUDIO_DATABASE_MOCK_E2E") != "1" {
-		t.Skip("set BUILD_STUDIO_DATABASE_MOCK_E2E=1 for the million-row H2 tests")
+	if os.Getenv("WORK_STUDIO_DATABASE_MOCK_E2E") != "1" {
+		t.Skip("set WORK_STUDIO_DATABASE_MOCK_E2E=1 for the million-row H2 tests")
 	}
-	t.Setenv("BUILD_STUDIO_DATABASE_E2E", "1")
+	t.Setenv("WORK_STUDIO_DATABASE_E2E", "1")
 	t.Run("local", func(t *testing.T) {
 		s, _ := localJDBCStudio(t)
 		testDatabaseMock(t, s, agentruntime.LocalDatabaseID, 2_000_000)

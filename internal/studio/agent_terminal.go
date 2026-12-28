@@ -7,8 +7,8 @@ import (
 	"sync"
 	"time"
 
-	"build-studio/internal/agentwire"
-	p "build-studio/pkg/agentprotocol"
+	"work-studio/internal/agentwire"
+	p "work-studio/pkg/agentprotocol"
 )
 
 // The socket belongs to the Agent connection. Only the terminal ID and its

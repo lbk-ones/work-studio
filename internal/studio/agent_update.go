@@ -12,7 +12,8 @@ import (
 	"strings"
 	"time"
 
-	p "build-studio/pkg/agentprotocol"
+	p "work-studio/pkg/agentprotocol"
+
 	"github.com/gogf/gf/v2/database/gdb"
 	"github.com/pkg/sftp"
 	"golang.org/x/crypto/ssh"
@@ -274,7 +275,7 @@ func (s *Studio) maintainAgent(ctx context.Context, req AgentUpdateRequest, prog
 		}
 		return s.finishAgentMaintenance(ctx, node, req.CredentialID, "重启")
 	}
-	exe := path.Join(target.dir, "buildstudio-agent")
+	exe := path.Join(target.dir, "workstudio-agent")
 	previous := path.Join(stage, "previous")
 	if !enroll {
 		report("备份旧程序和待变更配置")
@@ -430,7 +431,7 @@ func (s *Studio) finishAgentMaintenance(ctx context.Context, node AgentNode, cre
 	return result, nil
 }
 
-const updateDir = ".buildstudio-update"
+const updateDir = ".workstudio-update"
 const agentConfigLimit = 1 << 20
 
 // 离线节点的上报记录可能已过时。只用已校验的安装路径拼接命令，
@@ -441,7 +442,7 @@ func (target deployHost) checkInstalledVersion(conn *ssh.Client, expected string
 		return err
 	}
 	defer session.Close()
-	output, err := session.Output("cd " + target.dir + " && ./buildstudio-agent --version")
+	output, err := session.Output("cd " + target.dir + " && ./workstudio-agent --version")
 	if err != nil || strings.TrimSpace(string(output)) != expected {
 		return errors.New("无法确认服务器上的 Agent 版本与节点上报一致，已跳过，请检查后刷新")
 	}
@@ -454,7 +455,7 @@ func (target deployHost) readInstallation(files *sftp.Client) ([]byte, error) {
 	if err != nil || !info.IsDir() {
 		return nil, fmt.Errorf("未找到一键部署目录 %s，请检查 SSH 账户和 Agent 端口", target.dir)
 	}
-	for _, name := range []string{"buildstudio-agent", "agent.json"} {
+	for _, name := range []string{"workstudio-agent", "agent.json"} {
 		info, err := files.Lstat(path.Join(target.dir, name))
 		if err != nil || !info.Mode().IsRegular() {
 			return nil, fmt.Errorf("安装目录缺少常规文件 %s，已停止操作", name)

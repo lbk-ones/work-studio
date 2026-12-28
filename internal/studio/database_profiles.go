@@ -8,10 +8,11 @@ import (
 	"fmt"
 	"strings"
 
-	"build-studio/internal/agentruntime"
-	"build-studio/internal/agentwire"
-	"build-studio/internal/dbdrivers"
-	p "build-studio/pkg/agentprotocol"
+	"work-studio/internal/agentruntime"
+	"work-studio/internal/agentwire"
+	"work-studio/internal/dbdrivers"
+	p "work-studio/pkg/agentprotocol"
+
 	"github.com/gogf/gf/v2/database/gdb"
 )
 

@@ -16,7 +16,8 @@ import (
 	"strconv"
 	"strings"
 
-	"build-studio/internal/process"
+	"work-studio/internal/process"
+
 	"gopkg.in/yaml.v3"
 )
 
@@ -424,7 +425,7 @@ func (component_act) execute(ctx context.Context, input stepExecution) error {
 	}
 	var staged string
 	if run.Artifacts {
-		staged, err = os.MkdirTemp("", "build-studio-act-artifacts-")
+		staged, err = os.MkdirTemp("", "work-studio-act-artifacts-")
 		if err != nil {
 			return err
 		}

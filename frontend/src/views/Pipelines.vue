@@ -442,7 +442,7 @@ function startOutlineDrag(event: DragEvent, siblings: OutlineEntry[], entry: Out
   }
   dragSource.value = { siblings, entry }
   event.dataTransfer.effectAllowed = 'move'
-  event.dataTransfer.setData('application/x-build-studio-outline', 'move')
+  event.dataTransfer.setData('application/x-work-studio-outline', 'move')
   const row = (event.currentTarget as HTMLElement).closest('.outline-row')
   if (row) event.dataTransfer.setDragImage(row, 8, row.clientHeight / 2)
 }

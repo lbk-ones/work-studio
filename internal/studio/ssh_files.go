@@ -12,7 +12,8 @@ import (
 	"time"
 	"unicode/utf8"
 
-	p "build-studio/pkg/agentprotocol"
+	p "work-studio/pkg/agentprotocol"
+
 	"github.com/pkg/sftp"
 )
 
@@ -294,7 +295,7 @@ func (s *Studio) SSHUpload(ctx context.Context, sessionID, directory, local stri
 		if err := remoteAvailable(client, dest); err != nil {
 			return err
 		}
-		tmp := path.Join(directory, ".build-studio-"+id())
+		tmp := path.Join(directory, ".work-studio-"+id())
 		out, err := client.OpenFile(tmp, os.O_CREATE|os.O_EXCL|os.O_WRONLY)
 		if err != nil {
 			return err

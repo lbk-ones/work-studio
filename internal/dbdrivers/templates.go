@@ -8,7 +8,7 @@ import (
 	"slices"
 	"strings"
 
-	p "build-studio/pkg/agentprotocol"
+	p "work-studio/pkg/agentprotocol"
 )
 
 // This build-time manifest is imported by the SQL editor as well. Do not use

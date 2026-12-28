@@ -16,7 +16,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"build-studio/internal/agentwire"
+	"work-studio/internal/agentwire"
 )
 
 // 新握手取最新快照，已有连接和任务不随证书续期重建。
@@ -155,7 +155,7 @@ func (l *liveCertificates) replacePin(old, next *x509.Certificate) error {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	// 与 SSH 更新、在线登记共用安装目录的维护锁，防止跨进程覆盖配置。
-	lock := filepath.Join(filepath.Dir(l.filename), ".buildstudio-update")
+	lock := filepath.Join(filepath.Dir(l.filename), ".workstudio-update")
 	if err := os.Mkdir(lock, 0700); err != nil {
 		return err
 	}

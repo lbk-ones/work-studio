@@ -41,7 +41,7 @@ import { defaultDatabaseConnections } from '../database/connectionPool'
   </dl>
   <p class="agent-controllers-hint">
     <strong><code>controllers</code>（额外控制端）</strong><br />
-    控制端就是连接 Agent 的 Build Studio 桌面端。只有一个桌面端时保留 <code>{}</code>。
+    控制端就是连接 Agent 的 Work Studio 桌面端。只有一个桌面端时保留 <code>{}</code>。
     多个桌面端共用时，把其他桌面端生成的凭据填在这里，键填 <code>agentId</code>，值填 <code>password</code>。同时将各自的证书条目合并到 <code>controllerCertificates</code>。ID、密钥和口令不能重复。
   </p>
 </template>

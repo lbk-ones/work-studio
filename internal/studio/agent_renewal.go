@@ -9,7 +9,8 @@ import (
 	"log"
 	"time"
 
-	"build-studio/internal/agentwire"
+	"work-studio/internal/agentwire"
+
 	"github.com/gogf/gf/v2/database/gdb"
 )
 

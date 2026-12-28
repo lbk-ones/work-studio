@@ -34,14 +34,14 @@ func releaseResponse(status int, location, data string) *http.Response {
 	return &http.Response{StatusCode: status, Header: header, Body: io.NopCloser(strings.NewReader(data)), ContentLength: int64(len(data))}
 }
 
-const testPackage = "buildstudio-windows-amd64.exe"
+const testPackage = "workstudio-windows-amd64.exe"
 
 func TestReleaseAssetMatchesPublishedPackages(t *testing.T) {
 	for _, test := range []struct{ platform, arch, filename string }{
 		{"windows", "amd64", testPackage},
-		{"linux", "amd64", "buildstudio-linux-amd64.tar.gz"},
-		{"darwin", "amd64", "buildstudio-darwin-universal.zip"},
-		{"darwin", "arm64", "buildstudio-darwin-universal.zip"},
+		{"linux", "amd64", "workstudio-linux-amd64.tar.gz"},
+		{"darwin", "amd64", "workstudio-darwin-universal.zip"},
+		{"darwin", "arm64", "workstudio-darwin-universal.zip"},
 		{"linux", "arm64", ""},
 	} {
 		if got, _ := releaseAsset(test.platform, test.arch); got != test.filename {
@@ -136,7 +136,7 @@ func TestDirectReleaseDownloadAndVerify(t *testing.T) {
 				next++
 				switch next {
 				case 1:
-					return releaseResponse(302, "/lbk-ones/build-studio/releases/tag/v1.0.32", ""), nil
+					return releaseResponse(302, "/lbk-ones/work-studio/releases/tag/v1.0.32", ""), nil
 				case 2, 4:
 					return releaseResponse(302, calls[next], ""), nil
 				case 3:
@@ -187,8 +187,8 @@ func TestAgentReleaseTags(t *testing.T) {
 }
 
 func TestLiveAgentReleaseTags(t *testing.T) {
-	if os.Getenv("BUILD_STUDIO_TEST_RELEASE") != "1" {
-		t.Skip("set BUILD_STUDIO_TEST_RELEASE=1 for the public release feed")
+	if os.Getenv("WORK_STUDIO_TEST_RELEASE") != "1" {
+		t.Skip("set WORK_STUDIO_TEST_RELEASE=1 for the public release feed")
 	}
 	tags, err := (&Service{}).AgentReleaseTags(t.Context())
 	if err != nil || len(tags) == 0 {
@@ -199,8 +199,8 @@ func TestLiveAgentReleaseTags(t *testing.T) {
 
 // Opt-in smoke test. Stream the actual public release into a hash, never run it.
 func TestLiveReleaseDownload(t *testing.T) {
-	if os.Getenv("BUILD_STUDIO_TEST_RELEASE") != "1" {
-		t.Skip("set BUILD_STUDIO_TEST_RELEASE=1 for a real release download")
+	if os.Getenv("WORK_STUDIO_TEST_RELEASE") != "1" {
+		t.Skip("set WORK_STUDIO_TEST_RELEASE=1 for a real release download")
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), 4*time.Minute)
 	defer cancel()

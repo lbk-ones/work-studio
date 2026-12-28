@@ -21,7 +21,7 @@ const (
 	RenewalPath     = "/agent/v1/certificate"
 )
 
-// 仅管理 BuildStudio 格式的自签名终端证书。外部 CA、证书链、其他用途由原签发者管理。
+// 仅管理 Work Studio 格式的自签名终端证书。外部 CA、证书链、其他用途由原签发者管理。
 func Renewable(c *x509.Certificate, usage x509.ExtKeyUsage) bool {
 	if c == nil || c.IsCA || !c.BasicConstraintsValid || c.KeyUsage != x509.KeyUsageDigitalSignature ||
 		len(c.ExtKeyUsage) != 1 || c.ExtKeyUsage[0] != usage || len(c.UnknownExtKeyUsage) != 0 ||

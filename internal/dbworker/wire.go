@@ -9,9 +9,9 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"build-studio/internal/dbdrivers"
-	"build-studio/internal/queryclock"
-	p "build-studio/pkg/agentprotocol"
+	"work-studio/internal/dbdrivers"
+	"work-studio/internal/queryclock"
+	p "work-studio/pkg/agentprotocol"
 )
 
 // Private protocol with Wire.java. All lengths and scalar values are big

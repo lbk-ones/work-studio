@@ -10,8 +10,8 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"build-studio/internal/agentwire"
-	p "build-studio/pkg/agentprotocol"
+	"work-studio/internal/agentwire"
+	p "work-studio/pkg/agentprotocol"
 )
 
 func (n *nativeSession) listFiles(ctx context.Context, directory string) (SSHDirectory, error) {

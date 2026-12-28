@@ -1,8 +1,6 @@
 package studio
 
 import (
-	"build-studio/internal/workflow"
-	p "build-studio/pkg/agentprotocol"
 	"context"
 	"encoding/json"
 	"errors"
@@ -14,6 +12,9 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"work-studio/internal/workflow"
+	p "work-studio/pkg/agentprotocol"
 
 	"github.com/gogf/gf/v2/database/gdb"
 )

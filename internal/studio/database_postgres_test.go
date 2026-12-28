@@ -9,8 +9,8 @@ import (
 	"strings"
 	"testing"
 
-	"build-studio/internal/dbfile"
-	p "build-studio/pkg/agentprotocol"
+	"work-studio/internal/dbfile"
+	p "work-studio/pkg/agentprotocol"
 )
 
 // The worker tests check catalog reconstruction and cursor behavior in detail.
@@ -36,7 +36,7 @@ func TestDatabasePostgreSQLNative(t *testing.T) {
 		t.Log("pg_stat_ssl confirms TLS and an unrelated PEM was rejected")
 	}
 	d.check("SHOW transaction_read_only", "on")
-	schema := "bs_pg_" + p.ID()[:10]
+	schema := "ws_pg_" + p.ID()[:10]
 	d.create("CREATE SCHEMA "+schema, "DROP SCHEMA "+schema)
 	r := d.exec("SET search_path TO " + schema + ", public")
 	if r.Schema != schema {

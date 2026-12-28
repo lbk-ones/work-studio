@@ -6,8 +6,8 @@ import (
 	"strings"
 	"testing"
 
-	"build-studio/internal/dbfile"
-	p "build-studio/pkg/agentprotocol"
+	"work-studio/internal/dbfile"
+	p "work-studio/pkg/agentprotocol"
 )
 
 // Run only against a supplied disposable instance. A download, socket probe
@@ -18,7 +18,7 @@ func vendorFixture(t *testing.T, engine, versionSQL string) (*nativeDatabase, st
 	if strings.TrimSpace(cellAt(d.read(versionSQL), 0, 0)) == "" {
 		t.Fatalf("no version returned for %s", engine)
 	}
-	name := "bs_" + p.ID()[:10]
+	name := "ws_" + p.ID()[:10]
 	d.create("CREATE TABLE "+name+" (id INTEGER NOT NULL PRIMARY KEY, label VARCHAR(60) DEFAULT 'plain')", "DROP TABLE "+name)
 	d.exec("INSERT INTO " + name + " (id,label) VALUES (1,'中文;数据')")
 	d.exec("INSERT INTO " + name + " (id) VALUES (2)")
@@ -268,7 +268,7 @@ func TestDatabaseGBaseNative(t *testing.T) {
 
 func verifyVendorView(t *testing.T, d *nativeDatabase, name string) {
 	t.Helper()
-	view := "bs_v_" + p.ID()[:10]
+	view := "ws_v_" + p.ID()[:10]
 	d.create("CREATE VIEW "+view+" AS SELECT id,label FROM "+name+" WHERE id=1", "DROP VIEW "+view)
 	d.check("SELECT label FROM "+view, "中文;数据")
 	if !strings.Contains(strings.ToLower(vendorDDL(t, d, view, true)), name) {

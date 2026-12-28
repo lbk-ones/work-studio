@@ -8,27 +8,27 @@
         AllowPromptForPassword="false">
     </Settings>
     <Installer
-        Path="buildstudio.exe"
+        Path="workstudio.exe"
         Arguments=""
-        InstallLocation="C:\Program Files\My Company\Build Studio">
+        InstallLocation="C:\Program Files\My Company\Work Studio">
     </Installer>
     <PackageInformation
-        PackageName="Build Studio"
-        PackageDisplayName="Build Studio"
+        PackageName="Work Studio"
+        PackageDisplayName="Work Studio"
         PublisherName="CN=My Company"
         PublisherDisplayName="My Company"
         Version="0.1.0.0"
-        PackageDescription="A BuildStudio application">
+        PackageDescription="Work Studio">
         <Capabilities>
             <Capability Name="runFullTrust" />
             
         </Capabilities>
         <Applications>
             <Application
-                Id="com.buildstudio.desktop"
-                Description="A BuildStudio application"
-                DisplayName="Build Studio"
-                ExecutableName="buildstudio.exe"
+                Id="com.workstudio.desktop"
+                Description="Work Studio"
+                DisplayName="Work Studio"
+                ExecutableName="workstudio.exe"
                 EntryPoint="Windows.FullTrustApplication">
                 
             </Application>
@@ -41,13 +41,13 @@
         </Dependencies>
         <Properties>
             <Framework>false</Framework>
-            <DisplayName>Build Studio</DisplayName>
+            <DisplayName>Work Studio</DisplayName>
             <PublisherDisplayName>My Company</PublisherDisplayName>
-            <Description>A BuildStudio application</Description>
+            <Description>Work Studio</Description>
             <Logo>Assets\AppIcon.png</Logo>
         </Properties>
     </PackageInformation>
-    <SaveLocation PackagePath="buildstudio.msix" />
+    <SaveLocation PackagePath="workstudio.msix" />
     <PackageIntegrity>
         <CertificatePath></CertificatePath>
     </PackageIntegrity>

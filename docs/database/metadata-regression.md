@@ -83,12 +83,12 @@ npm --prefix frontend run build
 实库测试只使用可写、可清理的专用实例。网络 SQL 数据库需要建库或建模式权限。Redis 的 `allowedHosts` 填写首地址以外的所有发现目标，测试会自动加入表单中的首地址。以下命令中的节点地址需匹配测试拓扑。
 
 ```powershell
-$env:BUILD_STUDIO_DATABASE_TEST = '{"engine":"h2","database":":memory:","user":"sa"}'
+$env:WORK_STUDIO_DATABASE_TEST = '{"engine":"h2","database":":memory:","user":"sa"}'
 go test -v -count=1 -run '^TestDatabase(Metadata|NamespaceIdentity)$' ./internal/studio
 
-$env:BUILD_STUDIO_DATABASE_TEST = '{"engine":"redis","host":"127.0.0.1","port":26393,"database":"0","options":{"redisMode":"cluster","redisNodes":"127.0.0.1:26394"},"allowedHosts":["127.0.0.1:26394","127.0.0.1:26395"]}'
+$env:WORK_STUDIO_DATABASE_TEST = '{"engine":"redis","host":"127.0.0.1","port":26393,"database":"0","options":{"redisMode":"cluster","redisNodes":"127.0.0.1:26394"},"allowedHosts":["127.0.0.1:26394","127.0.0.1:26395"]}'
 go test -v -count=1 -run '^TestNativeDatabase$' ./internal/studio
-Remove-Item Env:BUILD_STUDIO_DATABASE_TEST
+Remove-Item Env:WORK_STUDIO_DATABASE_TEST
 ```
 
 Sentinel 用例把 options 改为 `{"redisMode":"sentinel","redisMaster":"mymaster","sentinelAuth":"true"}`，将首地址改为哨兵地址，在连接参数顶层提供 `sentinelPassword`，白名单中加入数据节点。不要把真实密码写入版本库。

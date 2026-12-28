@@ -271,7 +271,7 @@ func uploadFiles(ctx context.Context, dir string, settings map[string]string, it
 		if err := mkdir(path.Dir(target)); err != nil {
 			return fmt.Errorf("创建远程目录 %s: %w", path.Dir(target), err)
 		}
-		tmp := target + ".build-studio-" + id()
+		tmp := target + ".work-studio-" + id()
 		input, err := openUploadFile(local, name)
 		if err != nil {
 			return err

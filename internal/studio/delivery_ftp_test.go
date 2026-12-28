@@ -80,7 +80,7 @@ func TestFTPUploadPublishesCompletedFile(t *testing.T) {
 				data, temp = string(content), arg
 				reply("226 Transfer complete")
 			case "RNFR":
-				if arg == temp && strings.Contains(temp, ".build-studio-") {
+				if arg == temp && strings.Contains(temp, ".work-studio-") {
 					reply("350 File exists")
 				} else {
 					reply("550 File missing")

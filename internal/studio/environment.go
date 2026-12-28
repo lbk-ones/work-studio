@@ -22,7 +22,7 @@ import (
 )
 
 const (
-	environmentEntry = "build-studio-environment-v1"
+	environmentEntry = "work-studio-environment-v1"
 	environmentLimit = 64 << 20
 	environmentSalt  = 16
 )
@@ -218,7 +218,7 @@ func readEnvironment(path, password string) (environmentData, error) {
 	defer archive.Close()
 	if len(archive.File) != 1 || archive.File[0].Name != environmentEntry ||
 		archive.File[0].UncompressedSize64 > environmentLimit+1<<20 {
-		return nil, fmt.Errorf("此文件不是受支持的 Build Studio 环境备份")
+		return nil, fmt.Errorf("此文件不是受支持的 Work Studio 环境备份")
 	}
 	entry, err := archive.File[0].Open()
 	if err != nil {

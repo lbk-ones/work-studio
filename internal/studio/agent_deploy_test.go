@@ -21,8 +21,9 @@ import (
 	"testing/fstest"
 	"time"
 
-	"build-studio/internal/agentruntime"
-	p "build-studio/pkg/agentprotocol"
+	"work-studio/internal/agentruntime"
+	p "work-studio/pkg/agentprotocol"
+
 	"github.com/pkg/sftp"
 	"golang.org/x/crypto/ssh"
 )
@@ -44,14 +45,14 @@ func deployTestShell(t *testing.T) string {
 
 func TestDeployWaitForService(t *testing.T) {
 	sh := deployTestShell(t)
-	target := deployHost{service: "buildstudio-agent-18765.service"}
+	target := deployHost{service: "workstudio-agent-18765.service"}
 	// 模拟 systemd 已报告 active，但前两次读到空 PID 或仍指向旧程序。
 	root := t.TempDir()
 	for _, name := range []string{"1", "2"} {
 		if err := os.Mkdir(filepath.Join(root, name), 0700); err != nil {
 			t.Fatal(err)
 		}
-		if err := os.WriteFile(filepath.Join(root, name, "buildstudio-agent"), nil, 0600); err != nil {
+		if err := os.WriteFile(filepath.Join(root, name, "workstudio-agent"), nil, 0600); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -66,9 +67,9 @@ systemctl() {
 }
 `
 	for _, match := range []bool{true, false} {
-		pid := "../$pid/buildstudio-agent"
+		pid := "../$pid/workstudio-agent"
 		if !match {
-			pid = "../1/buildstudio-agent"
+			pid = "../1/workstudio-agent"
 		}
 		script := strings.ReplaceAll(target.waitForService(), "/proc/$pid/exe", pid)
 		cmd := exec.CommandContext(t.Context(), sh, "-c", stub+script)
@@ -95,13 +96,13 @@ func TestDeployHost(t *testing.T) {
 		}
 	}
 	root, err := parseDeployHost("Linux\nx86_64\n0\n/root\n", "18765", true)
-	if err != nil || root.arch != "amd64" || root.dir != "/root/buildstudio-agent-18765" ||
+	if err != nil || root.arch != "amd64" || root.dir != "/root/workstudio-agent-18765" ||
 		strings.Contains(root.systemctl(), "--user") || !strings.Contains(root.unit(), "WantedBy=multi-user.target") {
 		t.Fatalf("system service: %+v, %v", root, err)
 	}
 	user, err := parseDeployHost("Linux\naarch64\n1001\n/home/dev\n", "30000", true)
 	if err != nil || user.arch != "arm64" || !strings.Contains(user.systemctl(), "--user") ||
-		!strings.Contains(user.unit(), "WantedBy=default.target") || !strings.Contains(user.unit(), "WorkingDirectory=/home/dev/buildstudio-agent-30000") {
+		!strings.Contains(user.unit(), "WantedBy=default.target") || !strings.Contains(user.unit(), "WorkingDirectory=/home/dev/workstudio-agent-30000") {
 		t.Fatalf("user service: %+v, %v", user, err)
 	}
 	background, err := parseDeployHost("Linux\narm64\n1001\n/home/dev\n", "30000", false)
@@ -155,8 +156,8 @@ func testAgentSSHDeployment(t *testing.T, shellEnabled *bool, replaceAutostart b
 	node := AgentNodeRequest{ID: p.ID(), Name: "deploy", Address: "https://" + listener.Addr().String(), Enabled: true,
 		Password: s.GenerateAgentPassword(), MaxConcurrency: 2, TLSCertificate: &cert.PEM}
 	_, port, _ := net.SplitHostPort(listener.Addr().String())
-	remote := "/tester/buildstudio-agent-" + port
-	unit := "buildstudio-agent-" + port + ".service"
+	remote := "/tester/workstudio-agent-" + port
+	unit := "workstudio-agent-" + port + ".service"
 	files := sftp.InMemHandler()
 	if err := files.FileCmd.Filecmd(sftp.NewRequest("Mkdir", "/tester")); err != nil {
 		t.Fatal(err)
@@ -176,7 +177,7 @@ func testAgentSSHDeployment(t *testing.T, shellEnabled *bool, replaceAutostart b
 		return err
 	}
 	program := bytes.Repeat([]byte("test-agent"), 20000)
-	programs := fstest.MapFS{"agentbin/buildstudio-agent-linux-arm64.zst": {Data: compressedAgent(t, program)}}
+	programs := fstest.MapFS{"agentbin/workstudio-agent-linux-arm64.zst": {Data: compressedAgent(t, program)}}
 	root, replacementRoot := t.TempDir(), t.TempDir()
 	var ignoreNewConfig atomic.Bool
 	files.FileCmd = mirrorAgentConfig{files.FileCmd.(sftp.PosixRenameFileCmder), remote + "/agent.json", func() error {
@@ -276,7 +277,7 @@ func testAgentSSHDeployment(t *testing.T, shellEnabled *bool, replaceAutostart b
 		case cmd == deployInspect:
 			_, err := io.WriteString(channel, "Linux\naarch64\n1001\n/tester\n")
 			return err
-		case cmd == "cd "+remote+" && ./buildstudio-agent --version":
+		case cmd == "cd "+remote+" && ./workstudio-agent --version":
 			_, err := io.WriteString(channel, "1.2.0\n")
 			return err
 		case strings.Contains(cmd, "rm -rf"):
@@ -307,7 +308,7 @@ func testAgentSSHDeployment(t *testing.T, shellEnabled *bool, replaceAutostart b
 			return stopAgent()
 		case strings.Contains(cmd, "command -v sha256sum") && strings.Contains(cmd, "command -v nohup"):
 			return nil
-		case strings.Contains(cmd, "nohup ./buildstudio-agent") && strings.Contains(cmd, " >agent.log"):
+		case strings.Contains(cmd, "nohup ./workstudio-agent") && strings.Contains(cmd, " >agent.log"):
 			if replaceAutostart || stops.Load() != 1 || stat(remote+"/"+unit) == nil {
 				return errors.New("old systemd service still present")
 			}
@@ -328,7 +329,7 @@ func testAgentSSHDeployment(t *testing.T, shellEnabled *bool, replaceAutostart b
 			return nil
 		case strings.Contains(cmd, "[ -f agent.log ]") && strings.Contains(cmd, "command -v nohup"):
 			return nil
-		case strings.Contains(cmd, "old=./buildstudio-agent\n") && strings.HasSuffix(cmd, restartBackground):
+		case strings.Contains(cmd, "old=./workstudio-agent\n") && strings.HasSuffix(cmd, restartBackground):
 			restarts.Add(1)
 			return nil
 		case strings.Contains(cmd, "cd "+remote+"/"+updateDir+" && sha256sum --check"):
@@ -375,7 +376,7 @@ func testAgentSSHDeployment(t *testing.T, shellEnabled *bool, replaceAutostart b
 			if err != nil || failChecksum.Load() {
 				return errors.New("checksum failed")
 			}
-			names := []string{"server.key", "server.crt", "agent.json", "buildstudio-agent"}
+			names := []string{"server.key", "server.crt", "agent.json", "workstudio-agent"}
 			if dir == remote || replaceAutostart {
 				names = append(names, unit)
 			}
@@ -385,7 +386,7 @@ func testAgentSSHDeployment(t *testing.T, shellEnabled *bool, replaceAutostart b
 					t.Errorf("missing or invalid %s: %v", name, err)
 					return errors.New("invalid upload")
 				}
-				if name == "buildstudio-agent" && !bytes.Equal(b, program) {
+				if name == "workstudio-agent" && !bytes.Equal(b, program) {
 					return errors.New("wrong program")
 				}
 			}
@@ -486,7 +487,7 @@ func testAgentSSHDeployment(t *testing.T, shellEnabled *bool, replaceAutostart b
 				t.Fatal(err)
 			}
 			before := map[string][]byte{}
-			for _, name := range []string{"agent.json", "server.crt", "server.key", "buildstudio-agent", unit} {
+			for _, name := range []string{"agent.json", "server.crt", "server.key", "workstudio-agent", unit} {
 				data, err := read(name)
 				if err != nil {
 					t.Fatal(err)
@@ -595,7 +596,7 @@ func testAgentSSHDeployment(t *testing.T, shellEnabled *bool, replaceAutostart b
 				t.Fatal(err)
 			}
 		}
-		programs := fstest.MapFS{"agentbin/buildstudio-agent-linux-arm64.zst": {Data: compressedAgent(t, updated)}}
+		programs := fstest.MapFS{"agentbin/workstudio-agent-linux-arm64.zst": {Data: compressedAgent(t, updated)}}
 		request := AgentUpdateRequest{NodeID: node.ID, Address: node.Address, CredentialID: credential.ID, Revision: credential.Revision}
 		update := func() (AgentUpdateResult, error) { return s.UpdateAgent(ctx, request, programs, func(string) {}) }
 		checkFiles := func(want []byte) {
@@ -606,7 +607,7 @@ func testAgentSSHDeployment(t *testing.T, shellEnabled *bool, replaceAutostart b
 					t.Fatalf("%s changed: %v", name, err)
 				}
 			}
-			if data, err := read("buildstudio-agent"); err != nil || !bytes.Equal(data, want) {
+			if data, err := read("workstudio-agent"); err != nil || !bytes.Equal(data, want) {
 				t.Fatalf("unexpected executable: %v", err)
 			}
 			for _, name := range []string{"next", "previous", "candidate"} {
@@ -771,7 +772,7 @@ func testAgentSSHDeployment(t *testing.T, shellEnabled *bool, replaceAutostart b
 		}
 		writeConfig(bytes.Replace(original, []byte(`"enabled": false`), []byte(`"enabled": true`), 1))
 		before := map[string][]byte{}
-		for _, name := range []string{"agent.json", "server.crt", "server.key", "buildstudio-agent", unit} {
+		for _, name := range []string{"agent.json", "server.crt", "server.key", "workstudio-agent", unit} {
 			before[name], err = read(name)
 			if err != nil {
 				t.Fatal(err)
@@ -832,7 +833,7 @@ func testAgentSSHDeployment(t *testing.T, shellEnabled *bool, replaceAutostart b
 				t.Fatal(err)
 			}
 			writeConfig(legacy)
-			bundle := fstest.MapFS{"agentbin/buildstudio-agent-linux-arm64.zst": {Data: compressedAgent(t, updated)}}
+			bundle := fstest.MapFS{"agentbin/workstudio-agent-linux-arm64.zst": {Data: compressedAgent(t, updated)}}
 			update := func(studio *Studio, req AgentUpdateRequest) (AgentUpdateResult, error) {
 				return studio.UpdateAgent(ctx, req, bundle, func(string) {})
 			}

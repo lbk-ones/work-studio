@@ -1,4 +1,4 @@
-// Package agentprotocol 定义 Build Studio 控制端与远程 Agent 共用的消息和校验规则。
+// Package agentprotocol 定义 Work Studio 控制端与远程 Agent 共用的消息和校验规则。
 package agentprotocol
 
 import (
@@ -16,7 +16,7 @@ import (
 
 // Version 是任务快照和会话协商使用的协议版本。
 const Version = 1
-const Protocol = "buildstudio.agent.v1"
+const Protocol = "workstudio.agent.v1"
 const WebSocketPath = "/agent/v1/ws"
 const TransfersPath = "/agent/v1/transfers"
 
@@ -259,10 +259,10 @@ const (
 	GitBranch           = "git_branch"
 	AuthorizedDirectory = "authorized_directory"
 	EmptyWorkspace      = "empty"
-	CommitVariable      = "__BUILDSTUDIO_GIT_COMMIT__"
-	ShortCommitVariable = "__BUILDSTUDIO_GIT_SHORT_COMMIT__"
-	WorkspaceVariable   = "__BUILDSTUDIO_WORKSPACE__"
-	ArtifactVariable    = "__BUILDSTUDIO_ARTIFACT_DIR__"
+	CommitVariable      = "__WORKSTUDIO_GIT_COMMIT__"
+	ShortCommitVariable = "__WORKSTUDIO_GIT_SHORT_COMMIT__"
+	WorkspaceVariable   = "__WORKSTUDIO_WORKSPACE__"
+	ArtifactVariable    = "__WORKSTUDIO_ARTIFACT_DIR__"
 )
 
 // Workspace 描述如何在 Agent 上准备任务工作区。

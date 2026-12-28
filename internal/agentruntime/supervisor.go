@@ -12,8 +12,8 @@ import (
 	"os/exec"
 	"runtime"
 
-	"build-studio/internal/process"
-	p "build-studio/pkg/agentprotocol"
+	"work-studio/internal/process"
+	p "work-studio/pkg/agentprotocol"
 )
 
 const SupervisorArgument = "--process-supervisor"

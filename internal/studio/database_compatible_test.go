@@ -4,14 +4,14 @@ import (
 	"strings"
 	"testing"
 
-	p "build-studio/pkg/agentprotocol"
+	p "work-studio/pkg/agentprotocol"
 )
 
 // Use actual server syntax to guard against losing the native semantics of a
 // database behind a MySQL- or PostgreSQL-compatible protocol.
 func TestDatabaseStarRocksNative(t *testing.T) {
 	d, _ := openNativeDatabase(t, "starrocks")
-	table := "bs_sr_" + p.ID()[:8]
+	table := "ws_sr_" + p.ID()[:8]
 	mv := table + "_mv"
 	d.create("CREATE TABLE "+table+` (
  dt DATE NOT NULL, id BIGINT NOT NULL, city VARCHAR(30), sales DECIMAL(18,2), tags ARRAY<INT>
@@ -71,7 +71,7 @@ func TestDatabaseTiDBNative(t *testing.T) {
 	if d.reader.Product != "TiDB" || !strings.Contains(cellAt(d.read("SELECT TIDB_VERSION()"), 0, 0), d.reader.Version) {
 		t.Fatalf("wrong TiDB version: %q %q", d.reader.Product, d.reader.Version)
 	}
-	table := "bs_ti_" + p.ID()[:8]
+	table := "ws_ti_" + p.ID()[:8]
 	d.create("CREATE TABLE "+table+" (id BIGINT PRIMARY KEY AUTO_RANDOM(5),label VARCHAR(40),payload JSON,KEY idx_label(label))", "DROP TABLE "+table)
 	d.exec("INSERT INTO " + table + " (label,payload) VALUES ('TiDB',JSON_OBJECT('v',8))")
 	d.check("SELECT 5--2 AS x", "7")
@@ -118,7 +118,7 @@ func TestDatabaseTiDBNative(t *testing.T) {
 
 func TestDatabaseOpenGaussNative(t *testing.T) {
 	d, _ := openNativeDatabase(t, "opengauss")
-	table := "bs_og_" + p.ID()[:8]
+	table := "ws_og_" + p.ID()[:8]
 	d.create("CREATE TABLE "+table+` (id INT NOT NULL, order_day DATE NOT NULL,price numeric(18,2),city VARCHAR(30))
 WITH (ORIENTATION=COLUMN, COMPRESSION=MIDDLE)
 PARTITION BY RANGE (order_day) (

@@ -45,7 +45,7 @@ func TestOpenKeepsVersionTwoData(t *testing.T) {
 func TestRerunKeepsPipelineVersionAndArchive(t *testing.T) {
 	root := t.TempDir()
 	workspace := t.TempDir()
-	content := []byte("Build Studio artifact")
+	content := []byte("Work Studio artifact")
 	if err := os.WriteFile(filepath.Join(workspace, "app.txt"), content, 0600); err != nil {
 		t.Fatal(err)
 	}

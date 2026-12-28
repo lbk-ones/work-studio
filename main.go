@@ -1,8 +1,6 @@
 package main
 
 import (
-	"build-studio/internal/desktop"
-	"build-studio/internal/studio"
 	"embed"
 	"io"
 	"log"
@@ -11,6 +9,9 @@ import (
 	"path/filepath"
 	"runtime"
 	"sync/atomic"
+
+	"work-studio/internal/desktop"
+	"work-studio/internal/studio"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"github.com/wailsapp/wails/v3/pkg/events"
@@ -24,7 +25,7 @@ var icon []byte
 
 func main() {
 	startHidden := isAutostartLaunch(os.Args)
-	root := os.Getenv("BUILD_STUDIO_HOME")
+	root := os.Getenv("WORK_STUDIO_HOME")
 	if startHidden && len(os.Args) > 2 && filepath.IsAbs(os.Args[2]) {
 		root = os.Args[2]
 	}
@@ -33,7 +34,7 @@ func main() {
 		if err != nil {
 			log.Fatal(err)
 		}
-		root = filepath.Join(config, "BuildStudio")
+		root = filepath.Join(config, "WorkStudio")
 	}
 	root, err := filepath.Abs(root)
 	if err != nil {
@@ -53,14 +54,14 @@ func main() {
 	var window *application.WebviewWindow
 	var core *studio.Studio
 	var quitting atomic.Bool
-	instanceID := "com.buildstudio.desktop"
-	if os.Getenv("BUILD_STUDIO_DEV") == "1" {
-		instanceID = "com.buildstudio.desktop.dev"
+	instanceID := "com.workstudio.desktop"
+	if os.Getenv("WORK_STUDIO_DEV") == "1" {
+		instanceID = "com.workstudio.desktop.dev"
 	}
 	// Some Linux desktop environments have no system tray.
 	traySupported := runtime.GOOS != "linux"
 	app := application.New(application.Options{
-		Name:        "Build Studio",
+		Name:        "Work Studio",
 		Description: "本地构建与发布工作台",
 		Icon:        icon,
 		Logger:      slog.New(slog.NewTextHandler(output, nil)),
@@ -90,7 +91,7 @@ func main() {
 	})
 	core, err = studio.Open(root, func() { app.Event.Emit("studio:changed") })
 	if err != nil {
-		log.Fatalf("启动 Build Studio v%s 失败: %v", desktop.Version, err)
+		log.Fatalf("启动 Work Studio v%s 失败: %v", desktop.Version, err)
 	}
 	defer core.Close()
 	if err := desktop.ConfigureUpdater(app); err != nil {
@@ -101,7 +102,7 @@ func main() {
 	})
 
 	window = app.Window.NewWithOptions(application.WebviewWindowOptions{
-		Title:            "Build Studio",
+		Title:            "Work Studio",
 		URL:              "/",
 		Width:            1352,
 		Height:           900,
@@ -140,14 +141,14 @@ func main() {
 			window.Focus()
 		}
 		menu := app.NewMenu()
-		menu.Add("打开 Build Studio").OnClick(func(*application.Context) { showWindow() })
+		menu.Add("打开 Work Studio").OnClick(func(*application.Context) { showWindow() })
 		menu.Add("退出").OnClick(func(*application.Context) { quit() })
 		app.SystemTray.New().SetIcon(icon).SetMenu(menu).OnClick(showWindow)
 	}
 	service := desktop.New(core, app, window, traySupported, quit)
 	app.RegisterService(application.NewService(service))
 	if err := app.Run(); err != nil {
-		log.Printf("Build Studio 运行失败: %v", err)
+		log.Printf("Work Studio 运行失败: %v", err)
 	}
 }
 

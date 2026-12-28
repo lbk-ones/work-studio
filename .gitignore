@@ -1,7 +1,7 @@
 .task
-/.buildstudio-dev/
+/.*studio-dev/
 .wails
 bin
-/internal/desktop/agentbin/buildstudio-agent-linux-*
+/internal/desktop/agentbin/*-agent-linux-*
 frontend/dist
 frontend/node_modules

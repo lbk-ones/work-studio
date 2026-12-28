@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	p "build-studio/pkg/agentprotocol"
+	p "work-studio/pkg/agentprotocol"
 )
 
 // Round-trip native definitions, including two otherwise indistinguishable
@@ -15,7 +15,7 @@ func TestDatabaseRoutineDefinitions(t *testing.T) {
 		t.Skip("requires writable MySQL, MariaDB or PostgreSQL")
 	}
 	d, _ := openNativeDatabase(t, cfg.Engine)
-	table := "bs_ddl_" + p.ID()[:8]
+	table := "ws_ddl_" + p.ID()[:8]
 	d.create("CREATE TABLE "+table+" (v INTEGER)", "DROP TABLE "+table)
 	fn, proc, trg := table+"_f", table+"_p", table+"_tr"
 	pg := cfg.Engine == "postgresql"

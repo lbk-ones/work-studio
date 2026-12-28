@@ -20,8 +20,8 @@ import (
 	"strings"
 	"time"
 
-	"build-studio/internal/agentwire"
-	p "build-studio/pkg/agentprotocol"
+	"work-studio/internal/agentwire"
+	p "work-studio/pkg/agentprotocol"
 )
 
 type Runner func(context.Context, string, string, []string, []string, io.Writer, io.Writer) error

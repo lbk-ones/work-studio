@@ -19,6 +19,47 @@ func (w *poolProbe) Call(context.Context, p.DBRequest) (p.DBResponse, error) {
 	return p.DBResponse{}, nil
 }
 
+type redisMonitorWorker struct {
+	poolProbe
+	started chan struct{}
+}
+
+func (w *redisMonitorWorker) Call(ctx context.Context, req p.DBRequest) (p.DBResponse, error) {
+	if req.Action == "nativeRead" && req.SQL == "INFO" && req.ObjectType == "REDIS MONITOR" {
+		close(w.started)
+		<-ctx.Done()
+		return p.DBResponse{}, ctx.Err()
+	}
+	return p.DBResponse{Message: req.SQL}, nil
+}
+
+func TestPoolRedisProbeYieldsToForeground(t *testing.T) {
+	h := &DatabaseExecutor{ctx: t.Context(), dbSlots: make(chan struct{}, 1)}
+	worker := &redisMonitorWorker{started: make(chan struct{})}
+	main := newPhysical(worker, p.DBResponse{}, func() {})
+	s := newDatabaseSession(h, agentwire.DatabaseEndpoint{Engine: "redis", Pool: p.DBPoolSettings{}.Effective()}, main, false)
+	defer s.stop()
+	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+	defer cancel()
+	finished := make(chan error, 1)
+	go func() {
+		_, err := s.run(ctx, p.DBRequest{Action: "redisMonitor", SQL: "ignored"})
+		finished <- err
+	}()
+	select {
+	case <-worker.started:
+	case <-ctx.Done():
+		t.Fatal("probe did not issue the fixed read-only INFO command")
+	}
+	result, err := s.run(ctx, p.DBRequest{Action: "query", SQL: "PING"})
+	if err != nil || result.Message != "PING" || result.WorkerID != main.id || worker.closed {
+		t.Fatal("probe interfered with foreground request", result, err)
+	}
+	if err := <-finished; !errors.Is(err, context.Canceled) {
+		t.Fatal("probe was not preempted", err)
+	}
+}
+
 func TestPoolSelectedScopeStaysOnMain(t *testing.T) {
 	h := &DatabaseExecutor{ctx: t.Context(), dbSlots: make(chan struct{}, 3)}
 	main := newPhysical(&poolProbe{}, p.DBResponse{}, func() {})

@@ -54,8 +54,8 @@ export function AgentExecutions(id: string, page: number): $CancellablePromise<s
     return $Call.ByID(606948025, id, page);
 }
 
-export function AgentMonitorHistory(id: string): $CancellablePromise<studio$0.AgentSample[] | null> {
-    return $Call.ByID(422598708, id);
+export function AgentMonitorHistory(id: string, since: number): $CancellablePromise<studio$0.AgentSample[] | null> {
+    return $Call.ByID(422598708, id, since);
 }
 
 export function AgentOperations(id: string, page: number): $CancellablePromise<studio$0.AgentOperationPage> {
@@ -572,6 +572,14 @@ export function ReadAgentShell(id: string, runID: string): $CancellablePromise<a
  */
 export function ReadLog(id: string, offset: number): $CancellablePromise<studio$0.LogPage> {
     return $Call.ByID(1079266405, id, offset);
+}
+
+export function RedisMonitorHistory(id: string, minutes: number, since: number, refresh: boolean): $CancellablePromise<studio$0.RedisMonitorResult> {
+    return $Call.ByID(737262974, id, minutes, since, refresh);
+}
+
+export function RefreshAgentMetrics(id: string): $CancellablePromise<{ [_ in string]?: string } | null> {
+    return $Call.ByID(3132509354, id);
 }
 
 export function RemoveAgentTool(id: string, name: string, version: string): $CancellablePromise<void> {

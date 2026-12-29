@@ -8,30 +8,63 @@ import (
 )
 
 func TestAgentMonitorHistory(t *testing.T) {
-	s := &Studio{}
-	s.agents = newAgentConnections(s)
-	defer s.agents.close()
+	root := t.TempDir()
+	s, err := Open(root, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
 	id := p.ID()
-	session := &agentSession{ready: true}
-	s.agents.sessions[id] = session
-	start := time.Now()
-	for i := range 150 {
-		session.recordSample(p.Health{
-			Resources: p.Resources{MemoryAvailable: uint64(i)},
-			Host:      &p.HostMetrics{Network: &p.Throughput{Out: float64(i)}},
-		}, start.Add(time.Duration(i)*15*time.Second))
+	now := time.Now().Truncate(time.Minute)
+	old := now.Add(-47 * time.Hour)
+	for _, at := range []time.Time{now.Add(-49 * time.Hour), old, old.Add(time.Second), now} {
+		sample := AgentSample{At: at.UnixMilli(), Health: p.Health{
+			Resources: p.Resources{CPUCount: 8}, RunningTasks: 2, MaxConcurrency: 3,
+			Host: &p.HostMetrics{Processes: 42, Network: &p.Throughput{Out: 551}, Interfaces: []p.NetworkInterface{{Name: "eth0", Drops: 3}}},
+		}}
+		if err := s.appendMetric(hostMetricKind, id, sample.At, sample); err != nil {
+			s.Close()
+			t.Fatal(err)
+		}
 	}
-	points := s.AgentMonitorHistory(id)
-	if len(points) != 121 || points[0].Resources.MemoryAvailable != 29 || points[120].Network.Out != 149 {
-		t.Fatalf("unexpected history window: %v", points)
+	if err := s.appendMetric("other", id, now.UnixMilli(), "not a host"); err != nil {
+		s.Close()
+		t.Fatal(err)
 	}
-	session.recordSample(p.Health{}, start.Add(2*time.Hour))
-	if fresh := s.AgentMonitorHistory(id); len(fresh) != 1 || fresh[0].Network != nil {
-		t.Fatalf("legacy heartbeat or expiry failed: %+v", fresh)
+	points, err := s.AgentMonitorHistory(id, 0)
+	if err != nil || len(points) != 3 || points[0].At != old.UnixMilli() || points[2].At != now.UnixMilli() {
+		s.Close()
+		t.Fatalf("retention or ordering failed: %v %v", points, err)
 	}
-	s.agents.sessions[id] = &agentSession{ready: true}
-	if len(s.AgentMonitorHistory(id)) != 0 || len(s.AgentMonitorHistory(p.ID())) != 0 {
-		t.Fatal("history leaked into another connection")
+	s.Close()
+	s, err = Open(root, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	points, err = s.AgentMonitorHistory(id, old.UnixMilli()+1)
+	if err != nil || len(points) != 2 || points[0].RunningTasks != 2 || points[0].Host.Network.Out != 551 || points[0].Host.Interfaces[0].Drops != 3 {
+		t.Fatalf("missing metrics after reopen: %v %v", points, err)
+	}
+	if got, err := s.AgentMonitorHistory(p.ID(), 0); err != nil || len(got) != 0 {
+		t.Fatalf("invalid target isolation: %v %v", got, err)
+	}
+	if got, err := readMetrics[AgentSample](s, hostMetricKind, id, 0, 1); err != nil || len(got) != 1 || got[0].At != now.UnixMilli() {
+		t.Fatalf("missing latest sample: %v %v", got, err)
+	}
+	if got, err := readMetricBuckets[AgentSample](s, hostMetricKind, id, 0, time.Minute.Milliseconds()); err != nil || len(got) != 2 || got[0].At != old.Add(time.Second).UnixMilli() || got[1].At != now.UnixMilli() {
+		t.Fatalf("invalid buckets: %v %v", got, err)
+	}
+	if err := s.pruneMetrics(t.Context(), now.Add(time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	if count, err := s.db.Model("metric_sample").Count(); err != nil || count != 4 {
+		t.Fatalf("removed nonexpired samples: %d, %v", count, err)
+	}
+	if err := s.pruneMetrics(t.Context(), now.Add(49*time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	if count, err := s.db.Model("metric_sample").Count(); err != nil || count != 0 {
+		t.Fatalf("failed to expire samples: %d, %v", count, err)
 	}
 }
 
@@ -73,7 +106,7 @@ func TestMonitorHeartbeat(t *testing.T) {
 	if err != nil || len(nodes) != 1 || nodes[0].Health.Host == nil || nodes[0].Health.Host.Processes != 12 {
 		t.Fatalf("missing snapshot: %+v, %v", nodes, err)
 	}
-	if points := s.AgentMonitorHistory(node.ID); len(points) != 1 || points[0].DiskIO.In != 24 {
+	if points, err := s.AgentMonitorHistory(node.ID, 0); err != nil || len(points) != 1 || points[0].Host.DiskIO.In != 24 || points[0].At != nodes[0].MetricAt {
 		t.Fatalf("expected exactly one heartbeat: %+v", points)
 	}
 	send(p.Heartbeat, p.Health{Resources: res})

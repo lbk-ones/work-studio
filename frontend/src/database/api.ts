@@ -1,5 +1,6 @@
 import { Events } from '@wailsio/runtime'
 import { api } from '../studio'
+import type { Snapshot } from './redisMonitor'
 import type { SQLScript } from '../../bindings/work-studio/internal/studio/models'
 import type { DBMetadata, DBNamespace, DBObject } from '../../bindings/work-studio/pkg/agentprotocol/models'
 
@@ -82,6 +83,13 @@ function check(value: Awaited<ReturnType<typeof api.DatabaseRun>>): Response {
 }
 
 export const db = {
+  async redisMonitor(id: string, minutes: number, since: number, refresh: boolean) {
+    const result = await api.RedisMonitorHistory(id, minutes, since, refresh)
+    const samples: Snapshot[] = (result.samples ?? []).map(sample => ({
+      time: sample.time, nodes: (sample.nodes ?? []).filter(node => node !== null),
+    }))
+    return { samples, problem: result.problem }
+  },
   profiles: async (): Promise<Profile[]> => (await api.DatabaseProfiles()) ?? [],
   save: (settings: Settings): Promise<Profile> => api.DatabaseSave(settings),
   rename: (id: string, name: string, group: string): Promise<Profile> => api.DatabaseRename(id, name, group),

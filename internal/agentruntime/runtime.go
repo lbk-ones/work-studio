@@ -216,10 +216,11 @@ func (r *Runtime) session(parent context.Context, owner *controller, ws *websock
 	}
 	ctx, stop := context.WithCancel(parent)
 	// 慢速系统性能计数器不应阻塞任务日志回传。
+	refresh := make(chan string, 1)
 	var reporters sync.WaitGroup
 	reporters.Go(func() {
 		defer stop()
-		r.heartbeat(ctx, owner, ws, time.Duration(welcome.HeartbeatInterval)*time.Second, capacity)
+		r.heartbeat(ctx, owner, ws, time.Duration(welcome.HeartbeatInterval)*time.Second, capacity, refresh)
 	})
 	reporters.Go(func() {
 		defer stop()
@@ -250,7 +251,16 @@ func (r *Runtime) session(parent context.Context, owner *controller, ws *websock
 		case p.ShellRun, p.ShellCancel:
 			err = r.shellCommand(ctx, owner, ws, msg, secure, capacity)
 		case p.Ping:
-			err = agentwire.Send(ctx, ws, p.Pong, msg.CorrelationID, struct{}{})
+			request, _ := p.Decode[p.PingRequest](msg)
+			if request.RefreshHealth && p.ValidID(msg.CorrelationID) {
+				// 正常控制端对同一连接只发一个未完成的刷新请求。避免重复请求阻塞读循环。
+				select {
+				case refresh <- msg.CorrelationID:
+				default:
+				}
+			} else {
+				err = agentwire.Send(ctx, ws, p.Pong, msg.CorrelationID, struct{}{})
+			}
 		case p.EventAck:
 			cursor, decodeErr := p.Decode[p.Cursor](msg)
 			if decodeErr != nil {
@@ -299,35 +309,46 @@ func serverError(msg p.Envelope) error {
 	return fmt.Errorf("unexpected desktop message %q", msg.Type)
 }
 
-func (r *Runtime) heartbeat(ctx context.Context, owner *controller, ws *websocket.Conn, interval time.Duration, capacity int) {
+func (r *Runtime) heartbeat(ctx context.Context, owner *controller, ws *websocket.Conn, interval time.Duration, capacity int, refresh <-chan string) {
 	previous := r.monitor.start()
 	var cpu cpuSample
 	cpu.update(cpuCounters())
 	tick := time.NewTicker(interval)
 	defer tick.Stop()
 	for {
+		var correlation string
 		select {
 		case <-ctx.Done():
 			return
+		case correlation = <-refresh:
+			// 避免刚连接或连续刷新时复用同一个计数基准，令速率缺失。
+			if delay := hostSampleWindow - time.Since(previous.started); delay > 0 {
+				select {
+				case <-ctx.Done():
+					return
+				case <-time.After(delay):
+				}
+			}
+			tick.Reset(interval)
 		case <-tick.C:
-			current := r.monitor.start()
-			usage, valid := cpu.update(cpuCounters())
-			r.mu.Lock()
-			running := len(owner.running)
-			if valid {
-				r.cpuUsage = usage
-			} else {
-				usage = r.cpuUsage
-			}
-			r.mu.Unlock()
-			resources := r.resourcesWithCPU(usage)
-			host := current.metrics(ctx, previous)
-			previous = current
-			if err := agentwire.Send(ctx, ws, p.Heartbeat, "", p.Health{
-				Resources: resources, Host: host, RunningTasks: running, MaxConcurrency: capacity,
-			}); err != nil {
-				return
-			}
+		}
+		current := r.monitor.start()
+		usage, valid := cpu.update(cpuCounters())
+		r.mu.Lock()
+		running := len(owner.running)
+		if valid {
+			r.cpuUsage = usage
+		} else {
+			usage = r.cpuUsage
+		}
+		r.mu.Unlock()
+		resources := r.resourcesWithCPU(usage)
+		host := current.metrics(ctx, previous)
+		previous = current
+		if err := agentwire.Send(ctx, ws, p.Heartbeat, correlation, p.Health{
+			Resources: resources, Host: host, RunningTasks: running, MaxConcurrency: capacity,
+		}); err != nil {
+			return
 		}
 	}
 }

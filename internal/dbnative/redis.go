@@ -125,6 +125,9 @@ func redisSnapshot(ctx context.Context, client redis.UniversalClient) (p.DBRespo
 	if err != nil {
 		return p.DBResponse{}, err
 	}
+	if len(nodes) > p.DatabasePageLimit {
+		return p.DBResponse{}, errors.New("Redis 主节点过多，无法返回完整监控快照")
+	}
 	columns := []string{"node", "redis_version", "uptime_in_seconds", "role", "connected_clients", "blocked_clients",
 		"used_memory", "maxmemory", "instantaneous_ops_per_sec", "keyspace_hits", "keyspace_misses", "evicted_keys",
 		"instantaneous_input_kbps", "instantaneous_output_kbps", "connected_slaves", "keys", "expires"}

@@ -16,16 +16,18 @@ import (
 // All fields are protected by agentConnections.mu. A workspace can own several
 // JDBC connections. Each pending call keeps its own wire ID and cancellation.
 type databaseHandle struct {
-	profileID string
-	active    map[string]*databasePending
-	engine    string
-	transfer  *databaseTransfer
-	closing   bool
-	pooled    bool
-	pool      p.DBPoolSettings
+	background bool
+	profileID  string
+	active     map[string]*databasePending
+	engine     string
+	transfer   *databaseTransfer
+	closing    bool
+	pooled     bool
+	pool       p.DBPoolSettings
 }
 
 type databasePending struct {
+	background  bool
 	local       *agentruntime.DatabaseExecutor
 	cancel      context.CancelFunc
 	transfer    *databaseTransfer
@@ -46,6 +48,11 @@ func (h *databaseHandle) reserveRun(req *p.DBRequest, work *databasePending) err
 		return errors.New("缺少数据库请求")
 	}
 	switch req.Action {
+	case "redisMonitor":
+		if h.engine != "redis" || len(h.active) != 0 {
+			return errors.New("Redis 连接忙或已断开")
+		}
+		work.background, work.control = true, true
 	case "forceOperation", "connections", "closeWorker", "resetLane", "releaseLane":
 		work.control = true
 	}
@@ -80,7 +87,17 @@ func (s *Studio) SetDatabaseExpired(fn func(string)) {
 }
 
 func (link *agentSession) databaseBusy() bool {
-	return len(link.databases) > 0 || len(link.dbPending) > 0
+	for _, session := range link.databases {
+		if !session.background {
+			return true
+		}
+	}
+	for _, pending := range link.dbPending {
+		if !pending.background {
+			return true
+		}
+	}
+	return false
 }
 
 func (g *agentConnections) databaseBusy() bool {
@@ -181,6 +198,9 @@ func (s *Studio) reserveDatabase(agentID, profileID, binding, id string, req age
 	if s.closed || s.restarting {
 		return nil, errors.New("应用正在关闭或更新")
 	}
+	if req.Endpoint != nil && req.Endpoint.Background && s.databaseProfileOps[profileID] {
+		return nil, errors.New("正在打开或修改 Redis 连接")
+	}
 	g := s.agents
 	g.mu.Lock()
 	defer g.mu.Unlock()
@@ -209,7 +229,7 @@ func (s *Studio) reserveDatabase(agentID, profileID, binding, id string, req age
 		switch {
 		case link == nil || !link.ready || link.ctx == nil || link.ctx.Err() != nil || time.Now().Unix()-link.last.Load() >= 45:
 			return nil, errors.New("Agent 离线，请检查节点连接")
-		case g.updating == agentID:
+		case g.updating == agentID && !(req.Operation == "close" && session.background):
 			return nil, errors.New("Agent 正在更新或重启")
 		case link.client == nil || !link.client.Secure():
 			return nil, errors.New("数据库中转要求 Agent 使用 HTTPS 和受信任的证书")
@@ -248,11 +268,12 @@ func (s *Studio) reserveDatabase(agentID, profileID, binding, id string, req age
 	}
 	if req.Operation == "open" {
 		work.control = true
-		session = &databaseHandle{profileID: profileID, engine: req.Endpoint.Engine,
+		session = &databaseHandle{profileID: profileID, engine: req.Endpoint.Engine, background: req.Endpoint.Background,
 			active: make(map[string]*databasePending), pool: req.Endpoint.Pool.Effective()}
 		link.databases[req.SessionID] = session
 	}
 	if session != nil {
+		work.background = session.background || work.background
 		session.active[id] = work
 	}
 	link.dbPending[id] = work
@@ -375,7 +396,7 @@ func (s *Studio) databaseCall(ctx context.Context, agentID, profileID, binding s
 		err = errors.New("等待 Agent 返回数据库结果超时，请核对实际执行状态")
 	}
 	_ = agentwire.Send(link.ctx, link.conn, p.DatabaseCancel, id, struct{}{})
-	if req.Operation == "run" {
+	if req.Operation == "run" && !work.background {
 		// The JDBC worker may still be unwinding a cancelled statement. Keep
 		// the session reserved until the acknowledgement so an immediate
 		// ROLLBACK cannot race the previous statement. A successful reply can

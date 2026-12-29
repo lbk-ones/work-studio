@@ -316,6 +316,15 @@ Work Studio 格式的自签名服务端证书和客户端证书分别续期一�
   "host": {
     "uptimeSeconds": 86400,
     "processes": 126,
+    "loadAverage": [1.2, 1.1, 0.9],
+    "swapTotal": 2147483648,
+    "swapFree": 1073741824,
+    "blockedProcesses": 0,
+    "oomKills": 1,
+    "pressure": { "cpu": 2.1, "memory": 0, "io": 0.3 },
+    "volumes": [
+      { "mount": "/", "total": 214748364800, "available": 107374182400, "files": 13107200, "filesFree": 11000000 }
+    ],
     "network": { "in": 2048, "out": 512 },
     "diskIO": { "in": 4096, "out": 1024 }
   },
@@ -324,9 +333,21 @@ Work Studio 格式的自签名服务端证书和客户端证书分别续期一�
 }
 ```
 
-心跳间隔为 15 秒，连续 45 秒未收到心跳判定离线。`resources.diskTotal` 和 `diskAvailable` 对应工作区所在卷，单位为字节。可选的 [host 字段](../../pkg/agentprotocol/monitor.go) 上报运行时间、进程数、各卷和网卡计数，以及 Linux 的 1、5、15 分钟平均负载。`network` 的 `in/out` 表示接收与发送，`diskIO` 表示读取与写入，均为每秒字节数。计数不可用时省略相应字段。
+桌面端启动后自动连接已启用的节点，页面是否打开不影响上报。默认心跳间隔为 15 秒。连续 45 秒未收到心跳、能力或工具报告时，控制端判定节点离线。控制端按节点 ID 和接收时间（Unix 毫秒）将心跳保存在本地 SQLite 中，保留最近 48 小时。能力和工具报告不会生成历史样本。
 
-WebSocket 原生 Ping/Pong 也要启用，应用层心跳则用于上报资源和任务状态。
+`resources.diskTotal` 和 `diskAvailable` 对应工作区所在卷，容量单位为字节。`runningTasks` 和 `maxConcurrency` 对应当前控制端。[host 扩展字段](../../pkg/agentprotocol/monitor.go) 均为可选项。无法采集时省略相应字段，接收方应区分缺失值和实测的零值。
+
+| `host` 字段 | 含义 |
+| --- | --- |
+| `uptimeSeconds`、`processes` | 系统运行秒数、进程数 |
+| `volumes[]` | 挂载点、总字节和可用字节。Linux 还可提供 inode 总数 `files` 和剩余数 `filesFree` |
+| `interfaces[]` | 网卡名称、累计收发字节数、错误和丢包计数 |
+| `network`、`diskIO` | 相邻样本间的平均字节速率（B/s）。`in/out` 分别表示网络接收与发送、磁盘读取与写入 |
+| `loadAverage`、`swapTotal`、`swapFree` | Linux 最近 1、5、15 分钟平均负载，以及交换空间总字节和空闲字节 |
+| `blockedProcesses`、`oomKills` | Linux 当前等待 I/O 的进程数，以及内核因内存不足而终止进程的累计次数 |
+| `pressure.cpu`、`pressure.memory`、`pressure.io` | Linux PSI 的 `some avg10`，表示最近 10 秒内至少一个任务等待相应资源的时间占比，取值为 0 至 100 |
+
+WebSocket 原生 Ping/Pong 用于连接保活。应用层发送 `agent.ping` 时，空载荷 `{}` 用于测试连接，Agent 回复 `agent.pong`。载荷 `{"refreshHealth":true}` 请求立即采样，使用 32 位小写十六进制 `correlationId`。新版 Agent 回复相同关联 ID 的 `agent.heartbeat`，控制端在该样本写入成功后确认刷新。旧 Agent 忽略载荷并回复 `agent.pong`，控制端提示升级，连接和定时心跳继续工作。
 
 ### **4.4 任务下发**
 

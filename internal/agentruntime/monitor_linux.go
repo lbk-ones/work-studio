@@ -16,9 +16,24 @@ func collectHost() (*p.HostMetrics, map[string]byteCounters) {
 	var info unix.Sysinfo_t
 	if unix.Sysinfo(&info) == nil {
 		host.UptimeSeconds = uint64(info.Uptime)
+		if info.Totalswap > 0 && info.Unit > 0 {
+			host.SwapTotal = uint64(info.Totalswap) * uint64(info.Unit)
+			free := uint64(info.Freeswap) * uint64(info.Unit)
+			host.SwapFree = &free
+		}
 		for _, value := range info.Loads {
 			host.LoadAverage = append(host.LoadAverage, float64(value)/65536)
 		}
+	}
+	host.BlockedProcesses = procCounter("/proc/stat", "procs_blocked")
+	host.OOMKills = procCounter("/proc/vmstat", "oom_kill")
+	psi := func(resource string) *float64 {
+		data, _ := os.ReadFile("/proc/pressure/" + resource)
+		return parsePressure(string(data))
+	}
+	pressure := &p.HostPressure{CPU: psi("cpu"), IO: psi("io"), Memory: psi("memory")}
+	if pressure.CPU != nil || pressure.IO != nil || pressure.Memory != nil {
+		host.Pressure = pressure
 	}
 	entries, _ := os.ReadDir("/proc")
 	for _, entry := range entries {
@@ -38,9 +53,13 @@ func collectHost() (*p.HostMetrics, map[string]byteCounters) {
 	for _, mount := range localMounts(string(mounts)) {
 		var fs unix.Statfs_t
 		if unix.Statfs(mount, &fs) == nil && fs.Blocks > 0 {
-			host.Volumes = append(host.Volumes, p.Volume{
+			volume := p.Volume{
 				Mount: mount, Total: fs.Blocks * uint64(fs.Bsize), Available: fs.Bavail * uint64(fs.Bsize),
-			})
+			}
+			if fs.Files > 0 && fs.Ffree <= fs.Files {
+				volume.Files, volume.FilesFree = fs.Files, &fs.Ffree
+			}
+			host.Volumes = append(host.Volumes, volume)
 		}
 	}
 
@@ -63,6 +82,30 @@ func collectHost() (*p.HostMetrics, map[string]byteCounters) {
 		}
 	}
 	return host, disks
+}
+
+func procCounter(path, key string) *uint64 {
+	data, _ := os.ReadFile(path)
+	for line := range strings.SplitSeq(string(data), "\n") {
+		if raw, ok := strings.CutPrefix(line, key+" "); ok {
+			if value, err := strconv.ParseUint(strings.TrimSpace(raw), 10, 64); err == nil {
+				return &value
+			}
+		}
+	}
+	return nil
+}
+
+func parsePressure(data string) *float64 {
+	for line := range strings.SplitSeq(data, "\n") {
+		if raw, ok := strings.CutPrefix(line, "some avg10="); ok {
+			s, _, _ := strings.Cut(raw, " ")
+			if n, err := strconv.ParseFloat(s, 64); err == nil && n >= 0 && n <= 100 {
+				return &n
+			}
+		}
+	}
+	return nil
 }
 
 func localMounts(mounts string) []string {

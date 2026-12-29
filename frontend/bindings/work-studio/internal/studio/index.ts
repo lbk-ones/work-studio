@@ -45,6 +45,8 @@ export type {
     PlannedStep,
     Project,
     ProjectImportSource,
+    RedisMonitorResult,
+    RedisSample,
     RunRequest,
     SQLScript,
     SSHConnection,

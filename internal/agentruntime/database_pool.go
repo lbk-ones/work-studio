@@ -60,10 +60,11 @@ type physicalConnection struct {
 }
 
 type poolOperation struct {
-	id, sql string
-	started time.Time
-	ctx     context.Context
-	forced  bool
+	cancelProbe context.CancelFunc
+	id, sql     string
+	started     time.Time
+	ctx         context.Context
+	forced      bool
 }
 
 func newDatabaseSession(h *DatabaseExecutor, e agentwire.DatabaseEndpoint, w *physicalConnection, readOnly bool) *databaseSession {
@@ -186,7 +187,9 @@ func (s *databaseSession) sweep(idle time.Duration) bool {
 	var retired []*physicalConnection
 	for _, w := range slices.Clone(s.workers) {
 		if w.op != nil {
-			expire = false
+			if w.op.cancelProbe == nil {
+				expire = false
+			}
 			continue
 		}
 		dead := w.dead()
@@ -270,12 +273,44 @@ func (s *databaseSession) manage(q p.DBRequest) (p.DBResponse, error) {
 
 var errCursor = errors.New("原结果集已失效，已保留加载过的页面，请重新查询后继续翻页")
 
+// Borrow only an idle, already connected Redis client. Never reconnect,
+// change session state or extend an idle timeout on behalf of the monitor.
+func (s *databaseSession) redisInfo(parent context.Context) (p.DBResponse, error) {
+	s.mu.Lock()
+	if s.endpoint.Engine != "redis" || s.ctx.Err() != nil {
+		s.mu.Unlock()
+		return p.DBResponse{}, errors.New("Redis 连接已断开")
+	}
+	if len(s.workers) == 0 || s.workers[0].dead() {
+		s.mu.Unlock()
+		return p.DBResponse{Lost: true}, errors.New("Redis 物理连接已释放")
+	}
+	if s.workers[0].op != nil {
+		s.mu.Unlock()
+		return p.DBResponse{}, errors.New("Redis 连接忙")
+	}
+	w := s.workers[0]
+	ctx, cancel := context.WithTimeout(parent, 2*time.Second)
+	w.op = &poolOperation{cancelProbe: cancel, started: time.Now(), ctx: ctx, sql: "INFO"}
+	s.mu.Unlock()
+	defer func() {
+		cancel()
+		s.mu.Lock()
+		w.op = nil
+		s.signal()
+		s.mu.Unlock()
+	}()
+	return w.worker.Call(ctx, p.DBRequest{Action: "nativeRead", SQL: "INFO", ObjectType: "REDIS MONITOR", Limit: p.DatabasePageLimit})
+}
+
 func (s *databaseSession) run(ctx context.Context, q p.DBRequest) (p.DBResponse, error) {
 	var res p.DBResponse
 	if len(q.Lane) > 80 || len(q.Label) > 512 || len(q.OperationID) > 128 || len(q.WorkerID) > 128 {
 		return res, errors.New("数据库请求标识过长")
 	}
 	switch q.Action {
+	case "redisMonitor":
+		return s.redisInfo(ctx)
 	case "connections", "forceOperation", "closeWorker", "releaseLane", "resetLane":
 		return s.manage(q)
 	case "validate", "pooledRead":
@@ -575,6 +610,11 @@ func (s *databaseSession) acquire(ctx context.Context, q *p.DBRequest) (*physica
 			return nil, false, err
 		}
 		s.last = time.Now()
+		if s.endpoint.Engine == "redis" && len(s.workers) != 0 {
+			if op := s.workers[0].op; op != nil && op.cancelProbe != nil {
+				op.cancelProbe()
+			}
+		}
 		w, retire, open, err := s.pick(q)
 		if err != nil {
 			s.mu.Unlock()

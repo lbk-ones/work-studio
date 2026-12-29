@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { defineAsyncComponent } from 'vue'
 import { Activity, ListTree, PanelLeftClose, PanelLeftOpen, Terminal } from 'lucide-vue-next'
-import type { Request, Response } from './api'
+import { db, type Request, type Response } from './api'
 import type { RedisTarget, RedisView, RedisWrite } from './redisKey'
 import type { Session } from './workspace'
 
@@ -32,7 +32,8 @@ const emit = defineEmits<{ changed: [catalog: string, key?: string]; restore: [t
       <el-tab-pane name="status" lazy>
         <template #label><Activity :size="15" />状态</template>
         <RedisMonitor :key="session.connection.sessionId" :active="active && view === 'status'"
-          :name="session.profile.name" :mode="session.profile.options?.redisMode" :request="request" :busy="busy" />
+          :name="session.profile.name" :mode="session.profile.options?.redisMode"
+          :read-history="(minutes, since, refresh) => db.redisMonitor(session.profile.id, minutes, since, refresh)" />
       </el-tab-pane>
       <el-tab-pane name="key" lazy>
         <template #label><ListTree :size="15" />键详情</template>

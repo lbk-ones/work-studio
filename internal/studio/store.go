@@ -17,6 +17,14 @@ import (
 )
 
 const schema = `
+CREATE TABLE IF NOT EXISTS metric_sample (
+	kind TEXT NOT NULL,
+	target TEXT NOT NULL,
+	at INTEGER NOT NULL,
+	record TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS metric_series ON metric_sample(kind, target, at);
+CREATE INDEX IF NOT EXISTS metric_expiry ON metric_sample(at);
 CREATE TABLE IF NOT EXISTS app_setting (
 	key TEXT PRIMARY KEY,
 	value TEXT NOT NULL
@@ -276,7 +284,7 @@ func openStore(root string) (gdb.DB, error) {
 	// SQLite 保留建表时的大小写，GoFrame 的缓存键区分大小写。
 	// 只按模型中的规范名称预热，跳过其他工具留下的表。
 	for _, table := range []string{
-		"app_setting", "project", "project_import_history", "project_order", "project_pipeline",
+		"metric_sample", "app_setting", "project", "project_import_history", "project_order", "project_pipeline",
 		"pipeline", "pipeline_version", "pipeline_tag", "execution", "artifact",
 		"toolchain", "tool_version", "custom_tool", "credential", "global_variable",
 		"agent_node", "agent_connection", "agent_controller_identity", "agent_controller_renewal", databaseProfiles, "database_script", "agent_remote_task", "agent_command", "agent_transfer",

@@ -154,7 +154,6 @@ func (g *agentConnections) handle(ctx context.Context, agentID string, session *
 		session.last.Store(time.Now().Unix())
 		var policy *p.ShellPolicy
 		var database *p.DatabasePolicy
-		var health p.Health
 		err := g.studio.db.Transaction(ctx, func(_ context.Context, tx gdb.TX) error {
 			node, err := readJSON[AgentNode](tx.Model("agent_node").Where("id", agentID), "record")
 			if err != nil || node.Management != agentEnabled {
@@ -163,32 +162,39 @@ func (g *agentConnections) handle(ctx context.Context, agentID string, session *
 			node.LastSeen = stamp()
 			if msg.Type == p.Heartbeat {
 				node.Health, err = p.Decode[p.Health](msg)
-				health = node.Health
+				if err != nil {
+					return err
+				}
+				node.MetricAt = time.Now().UnixMilli()
+				if err := insertMetric(tx, hostMetricKind, agentID, node.MetricAt, AgentSample{node.MetricAt, node.Health}); err != nil {
+					return err
+				}
 			} else {
 				node.Capabilities, err = p.Decode[p.Capabilities](msg)
 				policy = node.Capabilities.Shell
 				database = node.Capabilities.Database
-				if msg.Type == p.CapabilitiesReport {
-					node.Health.Host = nil
+				// 工具变动与重连只更新能力，保留最后一份完整心跳直至新样本到达。
+				if node.MetricAt == 0 {
+					node.Health.Resources = node.Capabilities.Resources
 				}
-				node.Health.Resources = node.Capabilities.Resources
 			}
 			if err != nil {
 				return err
 			}
 			return writeAgentNode(tx, node)
 		})
+		if msg.Type == p.Heartbeat {
+			g.finishMetricRefresh(session, msg.CorrelationID, err)
+		}
 		if err != nil {
 			return err
 		}
-		g.mu.Lock()
-		if msg.Type == p.Heartbeat {
-			session.recordSample(health, time.Now())
-		} else {
+		if msg.Type != p.Heartbeat {
+			g.mu.Lock()
 			session.setShellPolicy(policy)
 			session.dbPolicy = database
+			g.mu.Unlock()
 		}
-		g.mu.Unlock()
 		g.studio.changed()
 	case p.Pong:
 		g.mu.Lock()
@@ -197,6 +203,7 @@ func (g *agentConnections) handle(ctx context.Context, agentID string, session *
 			delete(session.probes, msg.CorrelationID)
 		}
 		g.mu.Unlock()
+		g.finishMetricRefresh(session, msg.CorrelationID, fmt.Errorf("当前 Agent 仅支持定时上报，请升级 Agent 后重试"))
 	case p.CommandAck, p.CommandResult, p.TaskQueryResult, p.ToolResult:
 		return g.commandResponse(ctx, agentID, msg)
 	case p.ToolProgress:

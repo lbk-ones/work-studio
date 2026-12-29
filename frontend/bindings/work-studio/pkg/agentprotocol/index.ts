@@ -17,6 +17,7 @@ export type {
     DatabasePolicy,
     Health,
     HostMetrics,
+    HostPressure,
     JDBCTiming,
     NetworkInterface,
     Platform,

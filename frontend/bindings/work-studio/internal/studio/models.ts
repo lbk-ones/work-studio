@@ -76,6 +76,7 @@ export interface AgentNode {
     "bundledVersion"?: string;
     "versionStatus"?: string;
     "lastSeen": string;
+    "metricAt"?: number;
     "capabilities": agentprotocol$0.Capabilities;
     "health": agentprotocol$0.Health;
 }
@@ -107,14 +108,12 @@ export interface AgentOperationPage {
     "items": AgentOperation[] | null;
 }
 
-/**
- * AgentSample 只保留趋势图需要的数值。时间取控制端收到心跳的 Unix 毫秒。
- */
 export interface AgentSample {
     "at": number;
     "resources": agentprotocol$0.Resources;
-    "network"?: agentprotocol$0.Throughput | null;
-    "diskIO"?: agentprotocol$0.Throughput | null;
+    "host"?: agentprotocol$0.HostMetrics | null;
+    "runningTasks": number;
+    "maxConcurrency": number;
 }
 
 export interface AgentSetupStep {
@@ -987,6 +986,16 @@ export interface ProjectImportSource {
     "source": string;
     "value": string;
     "name"?: string;
+}
+
+export interface RedisMonitorResult {
+    "samples": RedisSample[] | null;
+    "problem": string;
+}
+
+export interface RedisSample {
+    "time": number;
+    "nodes": ({ [_ in string]?: string } | null)[] | null;
 }
 
 /**

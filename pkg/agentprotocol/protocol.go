@@ -184,6 +184,12 @@ type SessionInfo struct {
 	ToolProgress  bool `json:"toolProgress,omitempty"`
 }
 
+// PingRequest 为空时只测试连接。支持按需采样的 Agent 对刷新请求返回同一关联 ID
+// 的 Heartbeat，旧 Agent 忽略载荷、回复 Pong，不会因收到未知命令而断开。
+type PingRequest struct {
+	RefreshHealth bool `json:"refreshHealth,omitempty"`
+}
+
 // Resources 记录 Agent 的资源快照。内存与磁盘使用字节，CPUUsage 为百分比。
 type Resources struct {
 	CPUCount        int     `json:"cpuCount"`

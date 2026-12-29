@@ -4,15 +4,21 @@ import { trend, type Reading, type TrendKey } from './redisMonitor'
 
 const props = defineProps<{
   title: string
+  minutes: number
   samples: Reading[]
   lines: { key: TrendKey, label: string, color: string }[]
   format: (value: number) => string
 }>()
 const id = useId()
-const plot = computed(() => trend(props.samples, props.lines.map(line => line.key)))
+const plot = computed(() => trend(props.samples, props.lines.map(line => line.key), props.minutes))
 const cursor = ref<number>()
 const sample = computed(() => props.samples[cursor.value ?? props.samples.length - 1])
-const clock = (time: number) => new Date(time).toTimeString().slice(0, 8)
+function clock(time: number) {
+  const date = new Date(time)
+  const { start, end } = plot.value
+  const prefix = new Date(start).toDateString() === new Date(end).toDateString() ? '' : (date.getMonth() + 1) + '/' + date.getDate() + ' '
+  return prefix + date.toTimeString().slice(0, 8)
+}
 watch(() => props.samples, () => { cursor.value = undefined })
 function inspect(event: PointerEvent) {
   const rect = (event.currentTarget as HTMLElement).getBoundingClientRect()

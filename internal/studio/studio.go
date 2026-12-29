@@ -31,6 +31,7 @@ type Studio struct {
 	restarting          bool
 	wg                  sync.WaitGroup
 	agents              *agentConnections
+	redisMonitor        *redisMonitor
 	agentDeployCancel   context.CancelFunc
 	agentSetupTasks     []*agentSetupJob
 	sshSessions         map[string]*sshSession
@@ -88,6 +89,8 @@ func Open(root string, notify func()) (*Studio, error) {
 		db.Close(context.Background())
 		return nil, err
 	}
+	s.agents.wg.Go(func() { s.maintainMetrics(s.agents.ctx) })
+	s.startRedisMonitor()
 	return s, nil
 }
 
@@ -110,6 +113,7 @@ func (s *Studio) Close() {
 	}
 	s.pump()
 	s.mu.Unlock()
+	s.stopRedisMonitor()
 	s.wg.Wait()
 	s.agents.close()
 	if err := s.db.Close(context.Background()); err != nil {

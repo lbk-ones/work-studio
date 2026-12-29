@@ -22,6 +22,8 @@ type hostMonitor struct {
 	latest *hostSample
 }
 
+const hostSampleWindow = 500 * time.Millisecond
+
 // 多个控制端共享同一轮系统调用。即使某个卷卡住也最多保留一个采集任务。
 func (m *hostMonitor) start() *hostSample {
 	m.mu.Lock()
@@ -29,7 +31,7 @@ func (m *hostMonitor) start() *hostSample {
 	if s := m.latest; s != nil {
 		select {
 		case <-s.ready:
-			if time.Since(s.started) < 500*time.Millisecond {
+			if time.Since(s.started) < hostSampleWindow {
 				return s
 			}
 		default:

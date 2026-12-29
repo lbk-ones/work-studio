@@ -252,7 +252,14 @@ func (h *DatabaseExecutor) dial(ctx context.Context, e agentwire.DatabaseEndpoin
 	}
 	// Reject denied targets before eviction. Take a slot before hashing
 	// driver JARs so queued requests never repeat that work on every poll.
-	if err := h.reserveSlot(ctx); err != nil {
+	if e.Background {
+		// A periodic sample may use a free slot, never park a user's workspace.
+		select {
+		case h.dbSlots <- struct{}{}:
+		default:
+			return nil, empty, errSlots
+		}
+	} else if err := h.reserveSlot(ctx); err != nil {
 		return nil, empty, err
 	}
 	retained := false

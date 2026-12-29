@@ -202,6 +202,7 @@ export interface DBTiming {
 }
 
 export interface DatabasePolicy {
+    "redisMonitor"?: boolean;
     "pooled"?: boolean;
     "jdbcOptions"?: boolean;
     "enabled": boolean;
@@ -232,6 +233,20 @@ export interface HostMetrics {
     "interfaces"?: NetworkInterface[] | null;
     "network"?: Throughput | null;
     "diskIO"?: Throughput | null;
+    "swapTotal"?: number;
+    "swapFree"?: number | null;
+    "blockedProcesses"?: number | null;
+    "oomKills"?: number | null;
+    "pressure"?: HostPressure | null;
+}
+
+/**
+ * HostPressure 是 Linux PSI some avg10，表示最近 10 秒内至少有一个任务等待资源的时间百分比。
+ */
+export interface HostPressure {
+    "cpu"?: number | null;
+    "memory"?: number | null;
+    "io"?: number | null;
 }
 
 export interface JDBCTiming {
@@ -345,4 +360,6 @@ export interface Volume {
     "mount": string;
     "total": number;
     "available": number;
+    "files"?: number;
+    "filesFree"?: number | null;
 }

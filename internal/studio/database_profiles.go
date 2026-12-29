@@ -293,14 +293,14 @@ func (s *Studio) reserveDatabaseProfile(id string, edit bool) (func(), error) {
 		defer g.mu.Unlock()
 		if g.localDB != nil {
 			for _, db := range g.localDB.databases {
-				if db.profileID == id {
+				if db.profileID == id && !db.background {
 					return nil, errors.New("请先断开该数据库连接")
 				}
 			}
 		}
 		for _, link := range g.sessions {
 			for _, db := range link.databases {
-				if db.profileID == id {
+				if db.profileID == id && !db.background {
 					return nil, errors.New("请先断开该数据库连接")
 				}
 			}
@@ -359,7 +359,7 @@ func (s *Studio) DatabaseSaveNotes(ctx context.Context, id, notes string) error 
 	})
 }
 
-func (s *Studio) databaseConnect(ctx context.Context, input DatabaseSettings, test bool) (p.DBResponse, error) {
+func (s *Studio) databaseConnect(ctx context.Context, input DatabaseSettings, test bool, monitorTarget string) (p.DBResponse, error) {
 	var request agentwire.DatabaseRequest
 	var profile DatabaseProfile
 	var binding string
@@ -384,6 +384,15 @@ func (s *Studio) databaseConnect(ctx context.Context, input DatabaseSettings, te
 		if test {
 			request.Operation = "test"
 		}
+		if monitorTarget != "" {
+			// Load the credentials and verify the scheduled target in one snapshot.
+			// A concurrent edit must never redirect a queued Redis probe to a different database.
+			if v.Engine != "redis" || redisMetricTarget(v, b) != monitorTarget {
+				return errors.New("Redis 连接已变更")
+			}
+			request.Endpoint.ReadOnly = true
+			request.Endpoint.Background = true
+		}
 		return nil
 	})
 	if err != nil {
@@ -394,7 +403,7 @@ func (s *Studio) databaseConnect(ctx context.Context, input DatabaseSettings, te
 }
 
 func (s *Studio) DatabaseTest(ctx context.Context, input DatabaseSettings) (p.DBResponse, error) {
-	return s.databaseConnect(ctx, input, true)
+	return s.databaseConnect(ctx, input, true, "")
 }
 
 func (s *Studio) DatabaseOpen(ctx context.Context, id string) (p.DBResponse, error) {
@@ -406,5 +415,5 @@ func (s *Studio) DatabaseOpen(ctx context.Context, id string) (p.DBResponse, err
 		return p.DBResponse{}, err
 	}
 	defer release()
-	return s.databaseConnect(ctx, DatabaseSettings{Profile: DatabaseProfile{ID: id}}, false)
+	return s.databaseConnect(ctx, DatabaseSettings{Profile: DatabaseProfile{ID: id}}, false, "")
 }

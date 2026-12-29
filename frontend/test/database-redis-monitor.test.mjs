@@ -3,7 +3,7 @@ import test from 'node:test'
 import { setImmediate as settle } from 'node:timers/promises'
 import { h, ref } from 'vue'
 import { databaseComponent, mountClient } from '../test-support/database-client.mjs'
-import { metric, snapshot, summary, trend, uptime } from '../src/database/redisMonitor.ts'
+import { mergeHistory, metric, summary, trend, uptime } from '../src/database/redisMonitor.ts'
 
 const result = {
   columns: ['node', 'instantaneous_ops_per_sec', 'used_memory', 'keyspace_hits', 'keyspace_misses',
@@ -14,6 +14,9 @@ const result = {
     ['primary-b', '15', '400', '0', '10', '2', '34', '3456', '800', '7.4', 'master', '0.5', '3'],
   ],
 }
+const snapshot = (time = Date.now()) => ({
+  time, nodes: result.rows.map(row => Object.fromEntries(result.columns.map(({ name }, index) => [name, row[index]]))),
+})
 
 test('connection form saves Sentinel settings separately and resets them when switching to Cluster', async t => {
   const Dialog = await databaseComponent(t, 'ConnectionDialog', {
@@ -60,7 +63,7 @@ test('connection form saves Sentinel settings separately and resets them when sw
 })
 
 test('Redis monitoring sums primary metrics and weights hit rate by request count', () => {
-  const frame = snapshot(result)
+  const frame = snapshot()
   const all = summary(frame, '')
   assert.equal(all.ops, 35)
   assert.equal(all.clients, 6)
@@ -76,8 +79,6 @@ test('Redis monitoring sums primary metrics and weights hit rate by request coun
   assert.equal(metric(all.evicted), '—')
   assert.equal(summary(frame, 'primary-a').hitRate, 90)
   assert.equal(summary(frame, 'primary-b').ops, 15)
-  assert.throws(() => snapshot({ ...result, truncated: true }), /不完整/)
-  assert.throws(() => snapshot({ columns: [], rows: [] }), /INFO/)
 })
 
 test('Redis charts share the time and traffic scales and do not bridge missing samples or long pauses', () => {
@@ -94,14 +95,23 @@ test('Redis charts share the time and traffic scales and do not bridge missing s
   assert.equal(trend([{ time: 0, ops: 0 }], ['ops']).y(0), 100)
 })
 
-async function mountMonitor(t, request) {
+test('incremental history expires old samples and replaces the same bucket without bridging outages', () => {
+  const bucket = 240000
+  const start = 721 * bucket
+  const old = [snapshot(100), snapshot(start), snapshot(start + bucket)]
+  const history = mergeHistory(old, [snapshot(start + bucket + 5000), snapshot(start + bucket * 3)], 2880, start + bucket * 3)
+  assert.deepEqual(history.map(sample => sample.time), [start, start + bucket + 5000, start + bucket * 3])
+  assert.equal(trend(history.map(frame => summary(frame, '')), ['ops'], 2880).lines[0].length, 2)
+})
+
+async function mountMonitor(t, readHistory) {
   const Monitor = await databaseComponent(t, 'RedisMonitor', {
     '../studio': 'export const errorText = e => e.message, formatBytes = n => n + " B"',
   })
   t.mock.timers.enable({ apis: ['setTimeout'] })
-  const visible = ref(true), active = ref(true), busy = ref(false)
+  const visible = ref(true), active = ref(true)
   const ui = mountClient(t, () => visible.value ? h(Monitor, {
-    mode: 'cluster', name: 'test', request, busy: busy.value, active: active.value,
+    mode: 'cluster', name: 'test', readHistory, active: active.value,
   }) : null, app => {
     for (const name of ['button', 'tag', 'tabs', 'tab-pane', 'select', 'option'])
       app.component('el-' + name, (_, { attrs, slots }) => h(name, attrs, slots.default?.()))
@@ -109,18 +119,19 @@ async function mountMonitor(t, request) {
   const text = el => ui.all(el).map(node => node.text).join('')
   const button = label => ui.all().find(el => el.type === 'button' && text(el).trim() === label)
   await settle()
-  return { ...ui, visible, active, busy, text, button }
+  return { ...ui, visible, active, text, button }
 }
 
-test('monitor reads INFO only when active, pauses, and retains the last successful sample on error', async t => {
+test('monitor reads local history incrementally while visible and retains the last sample on collection errors', async t => {
   const calls = []
-  const { all, role, active, busy, visible, text, button } = await mountMonitor(t, async q => {
+  const first = snapshot()
+  const { all, role, active, visible, text, button } = await mountMonitor(t, async (...q) => {
     calls.push(q)
-    if (calls.length === 2) throw new Error('temporarily unavailable')
-    return result
+    if (calls.length === 2) return { samples: [], problem: 'temporarily unavailable' }
+    return { samples: [first], problem: '' }
   })
   assert.equal(calls.length, 1)
-  assert.deepEqual([calls[0].action, calls[0].sql, calls[0].objectType], ['nativeRead', 'INFO', 'REDIS MONITOR'])
+  assert.deepEqual(calls[0], [5, 0, false])
   assert.match(text(), /35 \/s/)
   assert.match(text(), /最短运行时长20 分钟/)
   assert.match(text(), /v7\.4clustermaster/)
@@ -133,6 +144,7 @@ test('monitor reads INFO only when active, pauses, and retains the last successf
   button('继续').props.onClick()
   await settle()
   assert.equal(role('alert').length, 1)
+  assert.deepEqual(calls[1], [5, first.time + 1, false])
   assert.match(text(), /35 \/s/)
   t.mock.timers.tick(5000)
   await settle()
@@ -147,25 +159,31 @@ test('monitor reads INFO only when active, pauses, and retains the last successf
   t.mock.timers.tick(16000)
   assert.equal(calls.length, 3)
   assert.match(text(), /15 \/s/)
-  busy.value = active.value = true
-  await settle()
-  assert.equal(calls.length, 3)
-  busy.value = false
+  active.value = true
   await settle()
   assert.equal(calls.length, 4)
+  all().find(el => el.type === 'select' && el.props['aria-label'] === '历史范围').props['onUpdate:modelValue'](2880)
+  await settle()
+  assert.deepEqual(calls[4], [2880, 0, false])
   visible.value = false
   await settle()
   t.mock.timers.tick(10000)
-  assert.equal(calls.length, 4)
+  assert.equal(calls.length, 5)
 })
 
 test('an in-flight sample does not restart a hidden monitor and a paused monitor can refresh manually', async t => {
   const first = Promise.withResolvers()
   let calls = 0
-  const { active, button, text } = await mountMonitor(t, () => ++calls === 1 ? first.promise : result)
+  const forced = []
+  const frame = { samples: [snapshot()], problem: '' }
+  const { active, button, text } = await mountMonitor(t, (minutes, since, force) => {
+    calls++
+    forced.push(force)
+    return calls === 1 ? first.promise : frame
+  })
   active.value = false
   await settle()
-  first.resolve(result)
+  first.resolve(frame)
   await settle()
   t.mock.timers.tick(10000)
   assert.equal(calls, 1)
@@ -177,5 +195,6 @@ test('an in-flight sample does not restart a hidden monitor and a paused monitor
   await button('刷新').props.onClick()
   t.mock.timers.tick(10000)
   assert.equal(calls, 3)
+  assert.deepEqual(forced, [false, false, true])
   assert.match(text(), /已暂停/)
 })

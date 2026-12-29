@@ -1,15 +1,22 @@
-import type { Response } from './api'
-
-export type RedisStats = Record<string, string | null>
+export type RedisStats = Partial<Record<string, string>>
 export type Snapshot = { time: number, nodes: RedisStats[] }
 
-export function snapshot(response: Response): Snapshot {
-  if (response.truncated || response.more) throw new Error('监控数据不完整，请检查集群规模和 Agent 版本')
-  const names = response.columns.map(c => c.name)
-  const nodes: RedisStats[] = response.rows.map(row => Object.fromEntries(names.map((key, i) => [key, row[i]])))
-  if (!nodes.length || !names.includes('node') || !names.includes('used_memory'))
-    throw new Error('未获取到监控数据，请检查 INFO 权限并确认 Agent 已升级')
-  return { time: Date.now(), nodes }
+export const sampleInterval = 5000
+export const bucketSize = (minutes: number) => minutes > 60 ? minutes * 60_000 / 720 : 0
+
+// Long-range reads return the last point per time bucket. Incremental
+// updates replace that bucket's point rather than accumulating raw samples.
+export function mergeHistory(history: Snapshot[], samples: Snapshot[], minutes: number, now = Date.now()) {
+  const since = now - minutes * 60_000
+  const merged = history.filter(point => point.time >= since)
+  const bucket = bucketSize(minutes)
+  for (const sample of samples) {
+    if (sample.time < since) continue
+    const last = merged.at(-1)
+    if (last && (sample.time === last.time || (bucket && Math.floor(last.time / bucket) === Math.floor(sample.time / bucket)))) merged.pop()
+    merged.push(sample)
+  }
+  return merged
 }
 
 export function summary(frame: Snapshot, address: string) {
@@ -40,11 +47,10 @@ export function uptime(seconds: number) {
 
 export type Reading = ReturnType<typeof summary>
 export type TrendKey = 'ops' | 'clients' | 'memory' | 'input' | 'output'
-export const sampleInterval = 5000
 
 // Preserve gaps in time and missing node readings instead of drawing a line
 // across a pause or interpreting a missing value as zero.
-export function trend(samples: Reading[], keys: TrendKey[]) {
+export function trend(samples: Reading[], keys: TrendKey[], minutes = 5) {
   const end = samples.at(-1)?.time ?? 0
   const start = Math.min(samples[0]?.time ?? end, end - 6 * sampleInterval)
   const peak = Math.max(0, ...samples.flatMap(sample => keys.map(key => sample[key]).filter(Number.isFinite)))
@@ -58,7 +64,7 @@ export function trend(samples: Reading[], keys: TrendKey[]) {
     for (const sample of samples) {
       const value = sample[key]
       if (!Number.isFinite(value)) { last = -Infinity; continue }
-      if (sample.time - last > 3 * sampleInterval) segments.push([])
+      if (sample.time - last > Math.max(3 * sampleInterval, bucketSize(minutes) + 2 * sampleInterval)) segments.push([])
       segments.at(-1)!.push({ x: x(sample.time), y: y(value) })
       last = sample.time
     }

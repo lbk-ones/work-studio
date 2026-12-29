@@ -169,11 +169,12 @@ type DBForeignKey struct {
 }
 
 type DatabasePolicy struct {
-	Pooled      bool `json:"pooled,omitempty"`
-	JDBCOptions bool `json:"jdbcOptions,omitempty"`
-	Enabled     bool `json:"enabled"`
-	ReadOnly    bool `json:"readOnly"`
-	FileAccess  bool `json:"fileAccess"`
-	MaxSessions int  `json:"maxSessions"`
-	IdleMinutes int  `json:"idleMinutes"`
+	RedisMonitor bool `json:"redisMonitor,omitempty"`
+	Pooled       bool `json:"pooled,omitempty"`
+	JDBCOptions  bool `json:"jdbcOptions,omitempty"`
+	Enabled      bool `json:"enabled"`
+	ReadOnly     bool `json:"readOnly"`
+	FileAccess   bool `json:"fileAccess"`
+	MaxSessions  int  `json:"maxSessions"`
+	IdleMinutes  int  `json:"idleMinutes"`
 }

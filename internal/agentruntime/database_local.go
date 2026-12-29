@@ -24,7 +24,7 @@ func NewLocalDatabase(ctx context.Context, root string, java func() (string, err
 		ctx: ctx, owner: LocalDatabaseID, root: root, drivers: drivers, policy: policy,
 		dbSlots: make(chan struct{}, policy.MaxSessions), dbDownloads: make(chan struct{}, 2),
 		sessions: make(map[string]*databaseSession), expired: expired,
-		java: func() (string, func(), error) {
+		java: func(_ string) (string, func(), error) {
 			file, err := java()
 			if err != nil {
 				return "", nil, err

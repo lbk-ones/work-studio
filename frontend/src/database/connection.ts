@@ -26,6 +26,37 @@ function major(value?: number) {
   return value && Number.isSafeInteger(value) && value > 0 ? value : undefined
 }
 
+// Use only the managed toolchain label, never a path or any connection data.
+const jdkKey = (agent: string) => 'work-studio.sql.jdk.' + agent
+export const validJdkVersion = (version: string) => /^[A-Za-z0-9][A-Za-z0-9_.+-]{0,79}$/.test(version)
+
+export function defaultAgentJdk(agent: string) {
+  try {
+    const version = localStorage.getItem(jdkKey(agent))
+    if (version && validJdkVersion(version)) return version
+  } catch { /* Storage is optional. */ }
+  return ''
+}
+
+export function rememberAgentJdk(agent: string, version: string) {
+  try {
+    if (!version) localStorage.removeItem(jdkKey(agent))
+    else if (validJdkVersion(version)) localStorage.setItem(jdkKey(agent), version)
+  } catch { /* Saving the connection itself does not depend on local storage. */ }
+}
+
+export function catalogJava(catalog: Driver[]) {
+  return major(catalog.find(d => major(d.agentJava))?.agentJava)
+}
+
+// Driver recommendations and pasted JDBC URLs must see the same runtime.
+// Zero means the selected toolchain's major is unknown, not the default JDK.
+export function jdkCatalog(catalog: Driver[], selectedMajor?: number) {
+  if (selectedMajor === undefined) return catalog
+  const agentJava = major(selectedMajor)
+  return catalog.map(d => ({ ...d, agentJava }))
+}
+
 export function requiredJava(driver: Driver) {
   // Older catalogs can omit Java requirements. Local builds have their own bytecode target.
   const version = driver.version ?? driver.id.split('@')[1]
@@ -35,7 +66,7 @@ export function requiredJava(driver: Driver) {
 
 export function driverOptions(catalog: Driver[], engine: string, selectedId = '') {
   // database.java can refer to a different runtime than the Java toolchain.
-  const java = major(catalog.find(d => major(d.agentJava))?.agentJava)
+  const java = catalogJava(catalog)
   const generic = engine === 'generic'
   const drivers = generic ? catalog.filter(d => d.kind !== 'builtin').sort((a, b) => Number(b.engine === 'generic') - Number(a.engine === 'generic')) :
     catalog.filter(d => d.engine === engine)

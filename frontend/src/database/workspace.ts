@@ -79,6 +79,7 @@ export type Tab = {
   selected: number
   filter: string
   order: string
+  recentConditions?: { filter: string, order: string }[]
   error: string
 }
 
@@ -761,6 +762,12 @@ export function useWorkspace(session: Session, visible = () => true) {
           appendPage(entry, response)
           if (item.kind === 'table') {
             item.tableSessionId = session.connection.sessionId
+            // Only retain successful, bounded drafts in this table tab's memory.
+            const filter = applied.filter.trim(), order = applied.order.trim()
+            if ((filter || order) && filter.length + order.length <= 4096 && !job.cancelled) {
+              const other = item.recentConditions?.filter(c => c.filter !== filter || c.order !== order) ?? []
+              item.recentConditions = [{ filter, order }, ...other.slice(0, 11)]
+            }
             if (!applied.fields.length && cachedColumns && !job.cancelled && !completeColumns(item.description, response)) {
               const start = performance.now()
               await readColumns(item, job, true)

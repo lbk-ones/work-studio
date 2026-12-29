@@ -146,62 +146,16 @@ func (s *Studio) maintainAgent(ctx context.Context, req AgentUpdateRequest, prog
 // 调用方持有部署任务槽，并为本次 SSH 操作设置了超时。
 func (s *Studio) runAgentMaintenance(ctx context.Context, req AgentUpdateRequest, programs fs.FS, restartOnly bool, report func(string)) (AgentUpdateResult, error) {
 	var result AgentUpdateResult
-	node, err := s.updateNode(req.NodeID)
-	if err != nil {
-		return result, err
-	}
-	if req.Address != node.Address {
-		return result, errors.New("节点地址已改变，请刷新后重试")
-	}
-	host, err := AgentCertificateHost(node.Address)
-	if err != nil {
-		return result, err
-	}
-	port := deployPort(node.Address)
-	report("验证 SSH 主机并登录")
-	conn, pin, err := s.agentDeploySSH(ctx, host, req.CredentialID, req.Revision, req.ConfirmedFingerprint)
+	installation, pin, err := s.openAgentInstallation(ctx, req, report)
 	if err != nil || pin != "" {
 		return AgentUpdateResult{Fingerprint: pin}, err
 	}
-	defer conn.Close()
-	report("核对 Linux 架构、安装目录与节点 ID")
-	target, err := inspectDeployHost(conn, port, true)
-	if err != nil {
+	defer installation.close()
+	if err := installation.lock(); err != nil {
 		return result, err
 	}
-	files, err := sftp.NewClient(conn)
-	if err != nil {
-		return result, fmt.Errorf("打开 SFTP 失败：%w", err)
-	}
-	defer files.Close()
-	original, err := target.readInstallation(files)
-	if err != nil {
-		return result, err
-	}
-	defer clear(original)
-	stage := path.Join(target.dir, updateDir)
-	if err := files.Mkdir(stage); err != nil {
-		return result, fmt.Errorf("无法新建 %s，请检查是否已有维护任务或未处理的备份：%w", stage, err)
-	}
-	// 暂存目录同时充当远端互斥锁。替换结果不确定时保留备份以供恢复。
-	keep := false
-	defer func() {
-		if keep {
-			return
-		}
-		if !restartOnly {
-			for _, name := range []string{"next", "previous", "candidate", "agent.json.next", "agent.json.previous"} {
-				_ = files.Remove(path.Join(stage, name))
-			}
-		}
-		_ = files.RemoveDirectory(stage)
-	}()
-	if err := files.Chmod(stage, 0700); err != nil {
-		return result, err
-	}
-	if err := target.checkLaunchMethod(conn, files); err != nil {
-		return result, err
-	}
+	node, target, original := installation.node, installation.target, installation.original
+	conn, files, stage := installation.conn, installation.files, installation.stage
 	config, err := s.prepareAgentConfig(original, node.ID, restartOnly, req.EnrollOnly)
 	if err != nil {
 		return result, err
@@ -224,9 +178,7 @@ func (s *Studio) runAgentMaintenance(ctx context.Context, req AgentUpdateRequest
 			}
 		}
 	}
-	configPath := path.Join(target.dir, "agent.json")
-	stagedConfig := path.Join(stage, "agent.json.next")
-	oldConfig := path.Join(stage, "agent.json.previous")
+	oldConfig := installation.backupPath()
 	var hashes string
 	if !restartOnly && !enroll {
 		program, err := target.program(programs)
@@ -242,11 +194,11 @@ func (s *Studio) runAgentMaintenance(ctx context.Context, req AgentUpdateRequest
 	}
 	if config.data != nil {
 		report("合并本机客户端证书，保留原有 Agent 配置")
-		nextConfig := deployFile{"agent.json.next", config.data, 0600}
-		if err := nextConfig.upload(files, stagedConfig); err != nil {
-			return result, fmt.Errorf("上传临时 agent.json 失败：%w", err)
+		checksum, err := installation.stageConfig(config.data)
+		if err != nil {
+			return result, err
 		}
-		hashes += fmt.Sprintf("%x  agent.json.next\n", sha256.Sum256(config.data))
+		hashes += checksum
 	}
 	if hashes != "" {
 		report("校验上传文件 SHA-256")
@@ -294,32 +246,8 @@ func (s *Studio) runAgentMaintenance(ctx context.Context, req AgentUpdateRequest
 			}
 		}
 	}
-	if config.data != nil {
-		if err := files.Link(configPath, oldConfig); err != nil {
-			return result, fmt.Errorf("备份 agent.json 失败，未替换程序：%w", err)
-		}
-	}
-	if err := target.checkConfigUnchanged(files, original); err != nil {
+	if err := installation.replaceConfig(config.data); err != nil {
 		return result, err
-	}
-	if config.data != nil {
-		keep = true
-		if err := files.PosixRename(stagedConfig, configPath); err != nil {
-			if _, ok := errors.AsType[*sftp.StatusError](err); ok {
-				keep = false
-				return result, fmt.Errorf("SFTP 原子替换 agent.json 失败：%w", err)
-			}
-			return result, fmt.Errorf("无法确认配置替换结果，请检查 %s 和备份 %s：%w", configPath, oldConfig, err)
-		}
-	}
-	restoreConfig := func() error {
-		if config.data == nil {
-			return nil
-		}
-		if err := target.checkConfigUnchanged(files, config.data); err != nil {
-			return err
-		}
-		return files.PosixRename(oldConfig, configPath)
 	}
 	if enroll {
 		// 仅刷新本机连接。登记失败也不允许退回到替换程序或重启服务。
@@ -329,25 +257,25 @@ func (s *Studio) runAgentMaintenance(ctx context.Context, req AgentUpdateRequest
 		}
 		// 服务始终在线，无需等待进程启动。及时结束失败的探测，为 SSH 回退保留时间。
 		if err := s.TestAgent(ctx, node.ID); err != nil {
-			if restoreErr := restoreConfig(); restoreErr != nil {
+			if restoreErr := installation.restoreConfig(config.data); restoreErr != nil {
 				return result, fmt.Errorf("证书登记验证失败（%v），请检查配置备份 %s：%w", err, oldConfig, restoreErr)
 			}
-			keep = false
+			installation.keep = false
 			if config.data != nil {
 				s.agents.reload(node.ID)
 			}
 			return result, fmt.Errorf("证书验证失败，保留原配置，未重启 Agent。请确认当前服务支持在线登记：%w", err)
 		}
-		keep = false
+		installation.keep = false
 		return s.finishAgentUpdate(ctx, node, req.CredentialID, config.pending, true)
 	}
-	keep = true
+	installation.keep = true
 	if err := files.PosixRename(path.Join(stage, "next"), exe); err != nil {
 		if _, ok := errors.AsType[*sftp.StatusError](err); ok {
-			if restoreErr := restoreConfig(); restoreErr != nil {
+			if restoreErr := installation.restoreConfig(config.data); restoreErr != nil {
 				return result, fmt.Errorf("程序替换失败（%v），请检查配置备份 %s：%w", err, oldConfig, restoreErr)
 			}
-			keep = false
+			installation.keep = false
 			return result, fmt.Errorf("SFTP 原子替换失败：%w", err)
 		}
 		return result, fmt.Errorf("无法确认替换结果，请检查程序与配置及备份目录 %s：%w", stage, err)
@@ -373,16 +301,16 @@ func (s *Studio) runAgentMaintenance(ctx context.Context, req AgentUpdateRequest
 		if restoreErr := files.PosixRename(previous, exe); restoreErr != nil {
 			return result, fmt.Errorf("更新失败（%v），自动回退失败，请检查备份 %s：%w", err, previous, restoreErr)
 		}
-		if restoreErr := restoreConfig(); restoreErr != nil {
+		if restoreErr := installation.restoreConfig(config.data); restoreErr != nil {
 			return result, fmt.Errorf("更新失败（%v），已还原程序，请检查配置备份 %s：%w", err, oldConfig, restoreErr)
 		}
-		keep = false
+		installation.keep = false
 		if restartErr := restart("candidate"); restartErr != nil {
 			return result, fmt.Errorf("更新失败（%v），已还原旧程序，但未能确认旧版可用：%w", err, restartErr)
 		}
 		return result, fmt.Errorf("更新失败，已恢复旧程序并通过连接测试：%w", err)
 	}
-	keep = false
+	installation.keep = false
 	return s.finishAgentUpdate(ctx, node, req.CredentialID, config.pending, false)
 }
 

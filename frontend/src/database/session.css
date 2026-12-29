@@ -32,6 +32,11 @@
 .db-status .stop { color: #b22542; }
 .rollback, .db-status .manual { color: #aa6512; }
 .action-bar, .filter-bar { border-bottom: 1px solid var(--line); padding-block: 5px; min-height: 38px; flex-wrap: wrap; }
+.filter-bar { position: relative; gap: 6px; }
+.filter-actions { display: flex; align-items: center; gap: 1px; margin-left: auto; }
+.filter-actions .db-btn.run { height: 28px; margin-right: 3px; }
+.condition-option { display: grid; min-width: 190px; max-width: min(460px, 58vw); font-size: 12px; line-height: 1.6; padding-block: 3px; }
+.condition-option b { color: var(--accent-dark); font-size: 11px; }
 .action-bar .run, .filter-bar .run { background: #147c5a; color: white; padding: 0 11px; font-weight: 620; }
 .action-bar .run:not(:disabled):hover, .filter-bar .run:not(:disabled):hover { background: #086b48; color: white; }
 .action-bar .stop:not(:disabled) { color: #b22542; background: #fff0f3; }
@@ -68,6 +73,11 @@
   .action-bar { gap: 0; padding-inline: 2px; }
   .action-bar .db-btn { padding-inline: 2px; min-width: 22px; }
   .action-bar .db-divider { margin-inline: 1px; }
+}
+@container (max-width: 700px) {
+  .filter-bar { row-gap: 4px; }
+  .filter-bar .clause { flex-grow: 1; }
+  .filter-actions { flex-basis: 100%; justify-content: flex-end; }
 }
 @media (max-width: 920px) {
   .db-status .cursor-status { display: none !important; }

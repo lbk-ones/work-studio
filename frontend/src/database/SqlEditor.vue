@@ -2,12 +2,12 @@
 import { onBeforeUnmount, onMounted, ref, watch, nextTick } from 'vue'
 import { acceptCompletion, autocompletion, closeBrackets, closeBracketsKeymap, completionKeymap, snippetCompletion, startCompletion, type CompletionContext } from '@codemirror/autocomplete'
 import { defaultKeymap, historyKeymap, indentWithTab } from '@codemirror/commands'
-import { bracketMatching, foldGutter, foldKeymap, indentOnInput, HighlightStyle, syntaxHighlighting } from '@codemirror/language'
+import { bracketMatching, foldGutter, foldKeymap, indentOnInput } from '@codemirror/language'
 import { keywordCompletionSource } from '@codemirror/lang-sql'
 import { highlightSelectionMatches, openSearchPanel, search, searchKeymap } from '@codemirror/search'
 import { EditorState, EditorSelection, type Extension, type Transaction } from '@codemirror/state'
 import { drawSelection, EditorView, highlightActiveLine, highlightActiveLineGutter, keymap, lineNumbers, placeholder, rectangularSelection } from '@codemirror/view'
-import { tags } from '@lezer/highlight'
+import { sqlHighlight } from './sqlHighlight'
 import type { Column, DBObject } from './api'
 import { dialect, scopeNames, viewKind } from './dialect'
 import ResizeHandle from './ResizeHandle.vue'
@@ -67,16 +67,6 @@ let secondary: EditorView | undefined
 let view: EditorView | undefined
 const snippets = (native ? [] : templatesFor(props.engine)).map(({ label, text, detail }) =>
   snippetCompletion(text, { label, detail, type: 'text' }))
-const theme = HighlightStyle.define([
-  { tag: tags.keyword, color: '#5743c7', fontWeight: '650' },
-  { tag: [tags.string, tags.regexp], color: '#107548' },
-  { tag: [tags.number, tags.bool, tags.null], color: '#b55311' },
-  { tag: [tags.typeName, tags.standard(tags.name), tags.propertyName], color: '#0c7394' },
-  { tag: [tags.comment], color: '#778398', fontStyle: 'italic' },
-  { tag: [tags.operator, tags.punctuation], color: '#536183' },
-])
-
-
 function snippetSource(context: CompletionContext) {
   const match = context.matchBefore(/[A-Za-z]+/)
   if (!match || (match.from > 0 && context.state.sliceDoc(match.from - 1, match.from) === '.')) return null
@@ -233,7 +223,7 @@ function createState(doc: string | EditorState['doc'], peer = false) {
     phrases, sqlMouse, native ? [] : EditorView.mouseSelectionStyle.of((view, event) => sqlStatementSelection(view, event, language)),
     lineNumbers(), canMark ? sqlExecutionMarks : [], foldGutter({ markerDOM: foldIcon }),
     drawSelection(), bracketMatching(), rectangularSelection(),
-    syntax, syntaxHighlighting(theme), search({ top: true }),
+    syntax, sqlHighlight, search({ top: true }),
     EditorView.contentAttributes.of({ spellcheck: 'false', 'aria-label': props.readonly ? '对象 DDL' :
       (native ? '命令编辑器' : 'SQL 编辑器') + (peer ? '右侧' : '') }),
     EditorView.updateListener.of(update => {

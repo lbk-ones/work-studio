@@ -24,7 +24,7 @@ test('connection form saves Sentinel settings separately and resets them when sw
     '../studio': 'export const api = {}, errorText = e => e.message, formatBytes = String',
     '@wailsio/runtime': 'export const Browser = {}',
     './api': `export const localDatabaseID = 'local', db = {
-      drivers: async () => [{ id: 'redis@builtin', kind: 'builtin', engine: 'redis', installed: true, port: 6379 }],
+      drivers: async () => ({ drivers: [{ id: 'redis@builtin', kind: 'builtin', engine: 'redis', installed: true, port: 6379 }], jdks: [] }),
       onProgress: () => () => {}, save: async settings => settings,
     }`,
   })

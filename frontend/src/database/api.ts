@@ -20,7 +20,7 @@ export type ConnectionInfo = {
 
 export type Profile = {
   pool?: PoolSettings
-  id: string; agentId: string; name: string; engine: string; driverId: string
+  id: string; agentId: string; name: string; engine: string; driverId: string; jdkVersion?: string
   host: string; port: number; database: string; user: string; ssl: boolean
   readOnly: boolean; hasPassword: boolean; color: string; group: string; trustedCertificate?: string
   options?: Partial<Record<string, string>> | null
@@ -103,7 +103,10 @@ export const db = {
       return check(value)
     }),
   cancel: (id: string) => api.DatabaseCancel(id),
-  drivers: async (agentId: string): Promise<Driver[]> => (await api.DatabaseDrivers(agentId)) ?? [],
+  async drivers(agentId: string) {
+    const { drivers, jdks } = await api.DatabaseCatalog(agentId)
+    return { drivers: drivers ?? [], jdks: jdks ?? [] }
+  },
   install: (agentId: string, driverId: string) => api.DatabaseInstall(agentId, driverId),
   notes: (profileId: string) => api.DatabaseNotes(profileId),
   saveNotes: (profileId: string, notes: string) => api.DatabaseSaveNotes(profileId, notes),

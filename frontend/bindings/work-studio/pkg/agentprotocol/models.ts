@@ -201,7 +201,16 @@ export interface DBTiming {
     "jdbc"?: JDBCTiming | null;
 }
 
+/**
+ * DatabaseJDK identifies an installed Java toolchain, never an executable path.
+ */
+export interface DatabaseJDK {
+    "version": string;
+    "major": number;
+}
+
 export interface DatabasePolicy {
+    "managedJdk"?: boolean;
     "redisMonitor"?: boolean;
     "pooled"?: boolean;
     "jdbcOptions"?: boolean;

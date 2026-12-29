@@ -3,6 +3,9 @@
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
+import * as dbdrivers$0 from "../dbdrivers/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
 import * as dbfile$0 from "../dbfile/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
@@ -340,6 +343,11 @@ export interface CredentialRequest {
     "sessionToken"?: string;
 }
 
+export interface DatabaseCatalog {
+    "drivers": dbdrivers$0.Driver[] | null;
+    "jdks": agentprotocol$0.DatabaseJDK[] | null;
+}
+
 export interface DatabaseExport {
     "lane"?: string;
     "workerId"?: string;
@@ -416,6 +424,7 @@ export interface DatabaseProfile {
     "name": string;
     "engine": string;
     "driverId": string;
+    "jdkVersion"?: string;
     "host": string;
     "database": string;
     "user": string;
@@ -999,6 +1008,16 @@ export interface RedisMonitorResult {
 export interface RedisSample {
     "time": number;
     "nodes": ({ [_ in string]?: string } | null)[] | null;
+}
+
+/**
+ * RemoteAgentConfig 仅包含可编辑的运行策略，不向界面传输完整文件、口令或证书。
+ */
+export interface RemoteAgentConfig {
+    "fingerprint": string;
+    "revision": string;
+    "content": string;
+    "warning": string;
 }
 
 /**

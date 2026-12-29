@@ -2,11 +2,12 @@
 import { computed, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { Events } from '@wailsio/runtime'
-import { ArrowLeft, Database, Download, FileKey2, MonitorCheck, Plus, RefreshCw, RotateCw, Server, Terminal } from 'lucide-vue-next'
+import { ArrowLeft, Database, Download, FileCog, FileKey2, MonitorCheck, Plus, RefreshCw, RotateCw, Server, Terminal } from 'lucide-vue-next'
 import AgentCards from '../components/AgentCards.vue'
 import AgentCertificateDialog from '../components/AgentCertificateDialog.vue'
 import AgentConfigHelp from '../components/AgentConfigHelp.vue'
 import AgentDownloadDialog from '../components/AgentDownloadDialog.vue'
+import AgentRemoteConfigDialog from '../components/AgentRemoteConfigDialog.vue'
 import AgentSetupDialog from '../components/AgentSetupDialog.vue'
 import AgentSetupTasks from '../components/AgentSetupTasks.vue'
 import AgentUpdateDialog from '../components/AgentUpdateDialog.vue'
@@ -14,6 +15,7 @@ import Modal from '../components/Modal.vue'
 import Status from '../components/Status.vue'
 import { returnToPath } from '../router'
 import { agentTags } from '../agentSetup'
+import { supportsRemoteConfig } from '../remoteAgentConfig'
 import { api, copyText, errorText, formatBytes, formatTime, useStudio, type AgentCertificate, type AgentNode, type AgentOperation, type AgentSetupTask, type AgentToolPreset, type Execution } from '../studio'
 
 const store = useStudio()
@@ -40,6 +42,7 @@ const setupOpen = ref(false)
 const setupTasks = shallowRef<AgentSetupTask[]>([])
 const setupError = ref('')
 const checked = ref<string[]>([])
+const configuring = shallowRef<AgentNode>()
 const maintenance = shallowRef<{ nodes: AgentNode[]; mode: 'update' | 'batch' | 'restart'; enrollOnly?: boolean }>()
 const editingOpen = ref(false)
 const certificateOpen = ref(false)
@@ -417,7 +420,7 @@ function clearOperations() {
     <AgentSetupTasks v-if="!selectedID" :tasks="setupTasks" :load-error="setupError" @reload="loadSetupTasks"
       @open="openNode" @refresh="refresh" @retry="retryUpdates" />
     <AgentCards v-model:checked="checked" :hidden="!!selected" :nodes="nodes" :loading="loading" :failed="!!loadError"
-      :disabled="busy" @open="openNode" @refresh="refreshPage" @update="items => maintenance = { nodes: items, mode: 'batch' }">
+      :disabled="busy" @open="openNode" @configure="node => configuring = node" @refresh="refreshPage" @update="items => maintenance = { nodes: items, mode: 'batch' }">
       <template #empty>
         <p>新节点可以在同一窗口生成证书、创建配置并登记。已有运行中的 Agent 可直接添加。</p>
         <div class="row-actions">
@@ -444,10 +447,12 @@ function clearOperations() {
             <RouterLink class="button" :to="{ path: '/agent-monitor', query: { agent: selectedID } }"><MonitorCheck :size="15" />主机监控</RouterLink>
             <RouterLink class="button" :to="{ path: '/agent-shell', query: { agent: selectedID } }"><Terminal :size="15" />Agent Shell</RouterLink>
             <RouterLink class="button" :to="{ path: '/agent-database', query: { agentId: selectedID } }"><Database :size="15" />数据库</RouterLink>
-            <el-button :disabled="busy" @click="edit(selected)">编辑</el-button>
+            <el-button :disabled="busy" @click="edit(selected)">编辑节点</el-button>
+            <el-button title="通过 SSH 修改一键部署的 Linux Agent 的 agent.json"
+              :disabled="busy || !supportsRemoteConfig(selected)" @click="configuring = selected"><FileCog :size="15" />远程配置</el-button>
             <el-button :disabled="busy || selected.management !== 'ENABLED' || !selected.address" @click="perform(() => api.TestAgent(selectedID), '节点连接正常')">测试连接</el-button>
             <el-button title="通过 SSH 重启一键部署的 Linux Agent，重新加载 agent.json"
-              :disabled="busy || selected.management !== 'ENABLED' || !selected.address || !!selected.capabilities.platform.os && selected.capabilities.platform.os !== 'linux'"
+              :disabled="busy || !supportsRemoteConfig(selected)"
               @click="maintenance = { nodes: [selected], mode: 'restart' }"><RotateCw :size="15" />重启 Agent</el-button>
             <el-button type="primary" plain :disabled="busy || selected.management !== 'ENABLED' || !selected.address"
               @click="maintenance = { nodes: [selected], mode: 'update' }"><RefreshCw :size="15" />一键更新 Agent</el-button>
@@ -531,13 +536,14 @@ function clearOperations() {
     </div>
 
     <AgentSetupDialog v-if="setupOpen" :tasks="setupTasks" @started="setupStarted" @close="setupOpen = false" />
+    <AgentRemoteConfigDialog v-if="configuring" :node="configuring" @saved="refresh" @close="configuring = undefined" />
     <AgentUpdateDialog v-if="maintenance" v-bind="maintenance" @close="closeMaintenance" />
     <AgentDownloadDialog v-if="downloadOpen" :platform="selected?.capabilities.platform.os || store.info?.platform"
       :arch="selected?.capabilities.platform.arch" @close="downloadOpen = false" />
     <Modal v-if="editingOpen" :title="editing.id ? '编辑节点' : '添加节点'" :busy="busy" @close="closeEdit">
       <el-form label-position="top" class="form-stack" :disabled="busy" @submit.prevent="save">
         <p v-if="!editing.id" class="muted">请使用本机生成的节点 ID、客户端证书和口令。首次接入已有 Agent 时，需在服务器登记本机客户端证书。</p>
-        <p v-else class="muted">这里的设置保存后在控制端生效。修改服务器上的 agent.json 后，请在节点空闲时重启 Agent。</p>
+        <p v-else class="muted">这里的设置在控制端生效。一键部署的 Linux 节点可通过「远程配置」修改服务器上的 agent.json。</p>
         <el-form-item label="节点名称"><el-input v-model="editing.name" /></el-form-item>
         <el-form-item label="Agent 地址"><el-input v-model="editing.address" placeholder="https://agent.example.com:18765" />
           <small>仅支持 HTTPS，服务器和控制端必须互相验证证书。</small>

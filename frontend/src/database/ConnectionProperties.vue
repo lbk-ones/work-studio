@@ -7,7 +7,7 @@ import type { Session } from './workspace'
 import { db, localDatabaseID, type Profile } from './api'
 import { connectionEngineName } from './connection'
 import { poolFields, poolValues } from './connectionPool'
-import { connectionTemplate, profileEngine } from './engineTemplate'
+import { connectionTemplate, nativeEngine, profileEngine } from './engineTemplate'
 import { scopeNames } from './dialect'
 import DbEngineIcon from './DbEngineIcon.vue'
 
@@ -73,6 +73,9 @@ async function save() {
           <dt>{{ file ? '数据库文件' : '默认数据库' }}</dt><dd>{{ profile.database || '未指定' }}</dd>
           <template v-if="profile.user"><dt>用户名</dt><dd>{{ profile.user }}</dd></template>
           <dt>驱动</dt><dd>{{ profile.driverId }}</dd>
+          <template v-if="profile.agentId !== localDatabaseID && !nativeEngine(engine)">
+            <dt>运行 JDK</dt><dd>{{ profile.jdkVersion || '自动 · 跟随 Agent' }}</dd>
+          </template>
           <template v-if="!file">
             <dt>数据库 TLS</dt><dd>{{ profile.ssl ? (profile.trustedCertificate ? '已开启，指定可信证书' : '已开启') : '未开启' }}</dd>
           </template>

@@ -81,6 +81,26 @@ func (r *Runtime) capabilities() p.Capabilities {
 	return result
 }
 
+// A second controller can change the installed JDKs without reconnecting
+// this one. Read manifests on each JDBC catalog request, not at handshake.
+func (r *Runtime) databaseJDKs() []p.DatabaseJDK {
+	var jdks []p.DatabaseJDK
+	versions, _ := os.ReadDir(filepath.Join(r.root, "toolchains", "java"))
+	for _, version := range versions {
+		if !version.IsDir() {
+			continue
+		}
+		file, err := r.managedTool(p.ToolRef{Name: "java", Version: version.Name()})
+		if err != nil {
+			continue
+		}
+		if jdk, ok := databaseJDKInfo(version.Name(), file); ok {
+			jdks = append(jdks, jdk)
+		}
+	}
+	return jdks
+}
+
 func systemTool(name string) (string, error) {
 	if name == "powershell" {
 		if file, err := exec.LookPath("pwsh"); err == nil {

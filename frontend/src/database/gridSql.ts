@@ -60,7 +60,7 @@ type Target = Pick<DBObject, 'catalog' | 'schema' | 'name'> | string[]
 const utf8 = new TextEncoder()
 const sqlCopyLimit = 8 << 20
 
-function literal(engine: string, column: Column, value: Cell | undefined, truncated: boolean) {
+export function literal(engine: string, column: Column, value: Cell | undefined, truncated: boolean) {
   if (value === undefined || (truncated && value?.endsWith('…[已截断]')))
     throw new Error('选区有缺失或截断的值，请缩小查询范围后重新复制')
   if (value === null) return 'NULL'

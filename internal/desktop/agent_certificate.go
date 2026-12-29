@@ -67,6 +67,14 @@ func (s *Service) AgentUpdateCredentials(id string) ([]studio.Credential, error)
 	return s.core.AgentUpdateCredentials(id)
 }
 
+func (s *Service) ReadRemoteAgentConfig(ctx context.Context, request studio.AgentUpdateRequest) (studio.RemoteAgentConfig, error) {
+	return s.core.ReadRemoteAgentConfig(ctx, request)
+}
+
+func (s *Service) SaveRemoteAgentConfig(ctx context.Context, request studio.AgentUpdateRequest, revision, content string, restart bool) (studio.RemoteAgentConfig, error) {
+	return s.core.SaveRemoteAgentConfig(ctx, request, revision, content, restart)
+}
+
 func (s *Service) StartAgentUpdates(requests []studio.AgentUpdateRequest) (string, error) {
 	return s.core.StartAgentUpdates(requests, agentPrograms, s.notifyAgentTask)
 }

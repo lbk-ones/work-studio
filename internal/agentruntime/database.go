@@ -35,7 +35,8 @@ type DatabaseExecutor struct {
 	owner, root          string
 	drivers              *dbdrivers.Manager
 	dbSlots, dbDownloads chan struct{}
-	java                 func() (string, func(), error)
+	java                 func(string) (string, func(), error)
+	jdks                 func() []p.DatabaseJDK
 	target               func(agentwire.DatabaseEndpoint) (string, error)
 	policy               DatabaseConfig
 	expired              func(string)
@@ -46,7 +47,7 @@ type DatabaseExecutor struct {
 
 func (r *Runtime) newDatabaseHub(ctx context.Context, owner string, ws *websocket.Conn, secure bool) *databaseHub {
 	exec := &DatabaseExecutor{ctx: ctx, owner: owner, root: r.root, drivers: r.drivers, dbSlots: r.dbSlots, dbDownloads: r.dbDownloads,
-		java: r.databaseJava, policy: r.config.Database, sessions: make(map[string]*databaseSession),
+		java: r.databaseJava, jdks: r.databaseJDKs, policy: r.config.Database, sessions: make(map[string]*databaseSession),
 		target:  func(e agentwire.DatabaseEndpoint) (string, error) { return r.databaseTarget(owner, e) },
 		expired: func(id string) { _ = agentwire.Send(ctx, ws, p.DatabaseExpired, id, struct{}{}) },
 	}
@@ -128,9 +129,12 @@ func (h *DatabaseExecutor) Execute(ctx context.Context, req agentwire.DatabaseRe
 	switch req.Operation {
 	case "drivers":
 		result.Drivers = h.drivers.List()
+		if h.jdks != nil {
+			result.JDKs = h.jdks()
+		}
 		// Report the same runtime that would be reserved by open. Keep the
 		// catalog available for installation even before Java is installed.
-		if java, release, err := h.java(); err == nil {
+		if java, release, err := h.java(""); err == nil {
 			major := databaseJavaMajor(java, "")
 			release()
 			for i := range result.Drivers {
@@ -294,7 +298,7 @@ func (h *DatabaseExecutor) dial(ctx context.Context, e agentwire.DatabaseEndpoin
 	if err != nil {
 		return nil, empty, err
 	}
-	java, releaseJava, err := h.java()
+	java, releaseJava, err := h.java(e.JDKVersion)
 	if err != nil {
 		return nil, empty, err
 	}
@@ -303,6 +307,11 @@ func (h *DatabaseExecutor) dial(ctx context.Context, e agentwire.DatabaseEndpoin
 			releaseJava()
 		}
 	}()
+	if driver.RequiredJava > 17 {
+		if major := databaseJavaMajor(java, e.JDKVersion); major > 0 && major < driver.RequiredJava {
+			return nil, empty, fmt.Errorf("当前驱动需要 JDK %d 或更高版本，已选择 JDK %d，请更换 JDK 或驱动", driver.RequiredJava, major)
+		}
+	}
 	fileOptions := databaseFileOptions(e.Engine, database, readOnly)
 	if properties == nil {
 		properties = fileOptions
@@ -337,6 +346,9 @@ func newPhysical(worker databaseWorker, res p.DBResponse, release func()) *physi
 }
 
 func (h *DatabaseExecutor) open(ctx context.Context, id string, e agentwire.DatabaseEndpoint, test bool) (p.DBResponse, error) {
+	if e.JDKVersion != "" && (!p.ValidToolVersion(e.JDKVersion) || dbdrivers.NativeEngine(e.Engine) || h.owner == LocalDatabaseID) {
+		return p.DBResponse{}, errors.New("无效的 Agent JDBC 工具链版本")
+	}
 	if err := e.Pool.Validate(); err != nil {
 		return p.DBResponse{}, err
 	}

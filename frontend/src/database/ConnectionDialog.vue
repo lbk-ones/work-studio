@@ -1,11 +1,14 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, reactive, ref, shallowRef, watch } from 'vue'
 import { Browser } from '@wailsio/runtime'
-import { Check, CircleAlert, CircleCheck, Download, FileKey2, LockKeyhole, RefreshCw, Search, Server, ShieldCheck, X } from 'lucide-vue-next'
+import { Check, CircleAlert, CircleCheck, Coffee, Download, FileKey2, LockKeyhole, RefreshCw, Search, Server, ShieldCheck, X } from 'lucide-vue-next'
 import Modal from '../components/Modal.vue'
 import { api, errorText, formatBytes, type AgentNode } from '../studio'
 import { db, localDatabaseID, type Driver, type DriverProgress, type Profile, type Settings } from './api'
-import { certificatePem, connectionDefaults, driverOptions, engineMatches, engineNames as names, requiredJava } from './connection'
+import {
+  catalogJava, certificatePem, connectionDefaults, defaultAgentJdk, driverOptions, engineMatches, engineNames as names,
+  jdkCatalog, rememberAgentJdk, requiredJava, validJdkVersion,
+} from './connection'
 import { defaultDatabaseConnections, poolFields, poolOverrides, poolValues } from './connectionPool'
 import { formatJdbc, parseJdbc } from './jdbc'
 import { connectionTemplate, profileEngine } from './engineTemplate'
@@ -23,7 +26,9 @@ const sentinelPassword = ref('')
 const clearPassword = ref(false)
 const search = ref('')
 const agents = shallowRef<AgentNode[]>([])
-const catalog = shallowRef<Driver[]>([])
+type Catalog = Awaited<ReturnType<typeof db.drivers>>
+const inventory = shallowRef<Catalog>()
+const catalog = computed<Driver[]>(() => inventory.value?.drivers ?? [])
 const loading = ref(false)
 const busy = ref<'install' | 'save' | 'test' | 'connect' | ''>('')
 const problem = ref('')
@@ -68,8 +73,32 @@ const products = computed(() => {
 })
 const choices = new Map<string, string>()
 if (model.driverId) choices.set(model.engine, model.driverId)
-const versions = computed(() => driverOptions(catalog.value, model.engine, model.driverId))
+// Keep drafts per node. Existing profiles, including those saved before the
+// selector was added, must never inherit a later default for new connections.
+const jdkChoices = reactive(new Map<string, string>())
+const jdkVersion = computed({
+  get() {
+    if (local.value || !model.agentId) return ''
+    const draft = jdkChoices.get(model.agentId)
+    if (draft !== undefined) return draft
+    if (props.profile) return props.profile.agentId === model.agentId ? props.profile.jdkVersion || '' : ''
+    return defaultAgentJdk(model.agentId)
+  },
+  set(version: string) { jdkChoices.set(model.agentId, version) },
+})
+const jdks = computed(() => policy.value?.managedJdk ? (inventory.value?.jdks ?? []).filter(item =>
+  validJdkVersion(item.version) && Number.isSafeInteger(item.major) && (item.major === 0 || item.major >= 17)) : [])
+const jdk = computed(() => jdks.value.find(item => item.version === jdkVersion.value))
+const automaticJava = computed(() => catalogJava(catalog.value))
+const activeCatalog = computed(() => jdkCatalog(catalog.value, jdkVersion.value ? jdk.value?.major ?? 0 : undefined))
+const versions = computed(() => driverOptions(activeCatalog.value, model.engine, model.driverId))
 const driver = computed(() => versions.value.driver)
+const jdkIssue = computed(() => {
+  if (local.value || native.value || !jdkVersion.value || loading.value || !online.value) return ''
+  if (!policy.value?.managedJdk) return '当前 Agent 不支持指定 JDK，请升级 Agent 或切换为自动。'
+  if (!jdk.value) return '此节点已找不到所选的 JDK，请重新选择，或安装后刷新。'
+  return ''
+})
 const warning = computed(() => {
   if (catalogWarning.value || loading.value) return catalogWarning.value
   if (!local.value) {
@@ -79,7 +108,7 @@ const warning = computed(() => {
     if (!policy.value) return '请先升级 Agent 至具备数据库中转能力的版本'
     if (!policy.value.enabled) return '请在 Agent 的 agent.json 中开启 database.enabled 并重启节点'
   }
-  if (native.value || versions.value.java) return ''
+  if (native.value || jdkVersion.value || versions.value.java) return ''
   if (local.value) return '未检测到可用的 JDK。请在本机「工具链」配置 JDK 17 或更高版本后刷新。'
   return selected.value?.capabilities.toolchains?.some(tool => tool.name === 'java')
     ? '' : '尚未确认 Agent 的 JDBC 运行环境。请检查 JDK 或 database.java 配置。'
@@ -102,7 +131,7 @@ const optionIssue = computed(() => {
   if (selectedOptions.value.some(name => !model.options?.[name]?.trim())) return '请填写参数值或移除空参数'
   return ''
 })
-const isReady = computed(() => online.value && driver.value?.installed && !versions.value.incompatible &&
+const isReady = computed(() => online.value && driver.value?.installed && !versions.value.incompatible && !jdkIssue.value &&
   (local.value || !isFile.value || policy.value?.fileAccess))
 const fallbackName = computed(() => (generic.value && driver.value
   ? driver.value.engine === 'generic' ? driver.value.name : title(driver.value.engine)
@@ -163,7 +192,7 @@ function typeAddress(input: string) {
   invalidAddress.value = ''
   if (!input.trim()) return
   try {
-    const { driver: next, ...fields } = parseJdbc(input, catalog.value, driver.value)
+    const { driver: next, ...fields } = parseJdbc(input, activeCatalog.value, driver.value)
     if (next.id !== model.driverId) {
       const username = isFile.value ? '' : model.user
       if (!generic.value && next.engine !== model.engine) selectProduct(next.engine)
@@ -200,6 +229,7 @@ let revision = 0
 async function refresh() {
   const rev = ++revision
   loading.value = true
+  inventory.value = undefined
   catalogWarning.value = ''
   try {
     const items = local.value ? [] : (await api.Agents()) ?? []
@@ -207,15 +237,17 @@ async function refresh() {
     agents.value = items
     if (!model.agentId) model.agentId = (items.find(a => a.connection === 'ONLINE' && a.capabilities.database?.enabled) ?? items[0])?.id || ''
     const id = model.agentId
-    let list: Driver[]
-    try { list = await db.drivers(online.value ? id : '') }
+    const source = online.value ? id : ''
+    let list: Catalog
+    try { list = await db.drivers(source) }
     catch (error) {
       if (rev !== revision) return
+      if (!source) throw error
       catalogWarning.value = errorText(error)
       list = await db.drivers('')
     }
     if (rev !== revision || id !== model.agentId) return
-    catalog.value = list
+    inventory.value = list
     if (!model.driverId && driver.value) {
       model.driverId = driver.value.id
       if (generic.value) Object.assign(model, connectionDefaults(driver.value.engine, driver.value.port))
@@ -238,7 +270,7 @@ onBeforeUnmount(() => {
   abort?.()
   password.value = ''
 })
-watch([model, pool, password, sentinelPassword, clearPassword], () => { problem.value = ''; success.value = '' }, { deep: true })
+watch([model, pool, password, sentinelPassword, clearPassword, jdkVersion], () => { problem.value = ''; success.value = '' }, { deep: true })
 watch(sentinelAuth, enabled => { if (!enabled) sentinelPassword.value = '' })
 watch([() => model.agentId, () => model.host, () => model.port, redisMode, () => model.options?.redisNodes,
   () => model.options?.redisMaster], () => { password.value = ''; sentinelPassword.value = '' })
@@ -275,13 +307,15 @@ async function irisTerms() {
   catch (error) { problem.value = errorText(error) }
 }
 async function act(action: 'save' | 'test' | 'connect') {
-  if (busy.value) return
+  if (busy.value || loading.value || (action !== 'save' && !isReady.value)) return
   problem.value = success.value = ''
   if (invalidAddress.value || optionIssue.value) { problem.value = invalidAddress.value || optionIssue.value; return }
   if ((!local.value && !selected.value) || !driver.value) { problem.value = local.value ? '请选择驱动版本' : '请选择 Agent 和驱动版本'; return }
   if (changed.value && !password.value && !sentinelPassword.value && !clearPassword.value) { problem.value = '连接目标发生变化，请重新输入密码或选择清除原密码'; return }
   const settings: Settings = { profile: { ...model, pool: optionsPool.value, name: model.name.trim() || fallbackName.value },
     password: password.value, sentinelPassword: sentinelAuth.value ? sentinelPassword.value : undefined, clearPassword: clearPassword.value }
+  if (!local.value && !native.value && jdkVersion.value) settings.profile.jdkVersion = jdkVersion.value
+  else delete settings.profile.jdkVersion
   busy.value = action
   try {
     if (action === 'test') {
@@ -290,7 +324,11 @@ async function act(action: 'save' | 'test' | 'connect') {
       const value = await op
       success.value = ['连接成功', value.product, value.version, value.readOnly ? '只读' : ''].filter(Boolean).join(' · ')
     } else {
-      emit('saved', await db.save(settings), action === 'connect')
+      const profile = await db.save(settings)
+      const { agentId, jdkVersion: version } = settings.profile
+      if (!local.value && !native.value && (!props.profile || jdkChoices.has(agentId)) && (!version || jdk.value))
+        rememberAgentJdk(agentId, version || '')
+      emit('saved', profile, action === 'connect')
     }
   } catch (e) { if (!(e instanceof Error && e.name === 'CancelError')) problem.value = errorText(e) }
   finally { busy.value = ''; abort = undefined }
@@ -337,7 +375,7 @@ async function pickFile() {
           </div>
         </el-form-item>
         <p v-if="warning" class="warning"><CircleAlert :size="14" />{{ warning }}</p>
-        <p v-else-if="online && !local" class="plain"><ShieldCheck :size="14" />通过加密连接访问 Agent · 最多 {{ policy?.maxSessions }} 个物理连接 · 会话空闲 {{ policy?.idleMinutes }} 分钟断开<template v-if="!native && !loading && versions.java"> · JDK {{ versions.java }}</template></p>
+        <p v-else-if="online && !local" class="plain"><ShieldCheck :size="14" />通过加密连接访问 Agent · 最多 {{ policy?.maxSessions }} 个物理连接 · 会话空闲 {{ policy?.idleMinutes }} 分钟断开</p>
         <section v-if="native" class="driver">
           <strong class="installed"><CircleCheck :size="14" />{{ template.name }} · 内置客户端</strong>
           <p v-if="!driver && !loading && !warning && !local" class="warning">当前 Agent 尚不支持此数据库，请升级 Agent。</p>
@@ -366,12 +404,33 @@ async function pickFile() {
               <Download v-if="busy !== 'install'" :size="14" />{{ busy === 'install' ? '下载中' : '下载到' + location }}
             </el-button>
           </div>
+          <div v-if="!local" class="jdk-line">
+            <span><Coffee :size="14" />运行 JDK</span>
+            <el-select v-model="jdkVersion" size="small" aria-label="Agent 运行 JDK" :loading="loading"
+              :disabled="loading || (!jdks.length && !jdkVersion)" :filterable="jdks.length > 6">
+              <el-option value="" :label="automaticJava ? '自动 · JDK ' + automaticJava : '自动 · 跟随 Agent'" />
+              <el-option v-if="jdkVersion && !jdk" :value="jdkVersion" :label="jdkVersion + (online ? ' · 不可用' : ' · 待确认')" disabled />
+              <el-option v-for="item in jdks" :key="item.version" :value="item.version"
+                :label="item.version + (item.major ? ' · JDK ' + item.major : ' · 主版本未知')" />
+            </el-select>
+            <span v-if="loading">正在刷新</span>
+            <span v-else-if="!online">上线后确认</span>
+            <span v-else-if="!policy?.managedJdk">升级 Agent 后可指定版本</span>
+            <span v-else-if="!jdks.length">未安装托管 JDK 17+</span>
+            <span v-else-if="jdk && !jdk.major">连接时验证兼容性</span>
+            <span v-else>按节点记忆选择</span>
+          </div>
+          <div v-if="jdkIssue" class="java-mismatch" role="alert">
+            <CircleAlert :size="14" />
+            <div>{{ jdkIssue }} <el-button type="primary" link :disabled="!!busy" @click="jdkVersion = ''">改用自动</el-button></div>
+          </div>
           <template v-if="driver">
             <div v-if="!loading && versions.incompatible" class="java-mismatch" role="status">
               <CircleAlert :size="14" />
               <div>{{ location }}使用 JDK {{ versions.java }}，当前驱动需要 JDK {{ requiredJava(driver) }} 或更高版本。可先下载驱动并保存配置。
                 <el-button v-if="versions.alternative" type="primary" link class="terms" :disabled="!!busy"
                   @click="selectDriver(versions.alternative.id)">改用 {{ versions.alternative.name }} {{ versions.alternative.version }}（JDK {{ requiredJava(versions.alternative) }}+）</el-button>
+                <template v-else-if="!local && jdks.length">请选择更高版本的 JDK。</template>
                 <template v-else>请升级{{ location }}使用的 JDK。</template>
               </div>
             </div>
@@ -551,6 +610,9 @@ aside { min-height: 0; display: flex; flex-direction: column; gap: 10px; border-
 .port .ep-input-number, .agent-line { width: 100%; }
 .agent-line { grid-template-columns: minmax(0,1fr) auto; gap: 8px; align-items: center; }
 .driver { display: grid; min-width: 0; background: #f7f8fc; border: 1px solid var(--line); border-radius: 8px; padding: 10px; gap: 6px; }
+.jdk-line { display: grid; grid-template-columns: auto minmax(0,1fr) auto; align-items: center; gap: 10px; font-size: 12px; color: var(--muted); }
+.jdk-line span:first-child { display: flex; align-items: center; gap: 5px; color: var(--text); }
+.jdk-line .ep-select { min-width: 0; }
 .driver-icon { margin-right: 6px; }
 .generic-info { display: flex; align-items: center; justify-content: space-between; font-size: 12px; color: #49526b; }
 .generic-info span { color: var(--accent-dark); }

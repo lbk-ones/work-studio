@@ -186,6 +186,10 @@ export function DatabaseCancel(id: string): $CancellablePromise<void> {
     return $Call.ByID(1934112150, id);
 }
 
+export function DatabaseCatalog(agentID: string): $CancellablePromise<studio$0.DatabaseCatalog> {
+    return $Call.ByID(3836515051, agentID);
+}
+
 export function DatabaseClose(id: string): $CancellablePromise<void> {
     return $Call.ByID(4017927368, id);
 }
@@ -574,6 +578,10 @@ export function ReadLog(id: string, offset: number): $CancellablePromise<studio$
     return $Call.ByID(1079266405, id, offset);
 }
 
+export function ReadRemoteAgentConfig(request: studio$0.AgentUpdateRequest): $CancellablePromise<studio$0.RemoteAgentConfig> {
+    return $Call.ByID(1519307570, request);
+}
+
 export function RedisMonitorHistory(id: string, minutes: number, since: number, refresh: boolean): $CancellablePromise<studio$0.RedisMonitorResult> {
     return $Call.ByID(737262974, id, minutes, since, refresh);
 }
@@ -692,6 +700,10 @@ export function SavePipelineTag(tag: studio$0.PipelineTag): $CancellablePromise<
  */
 export function SaveProject(p: studio$0.Project): $CancellablePromise<studio$0.Project> {
     return $Call.ByID(3773255233, p);
+}
+
+export function SaveRemoteAgentConfig(request: studio$0.AgentUpdateRequest, revision: string, content: string, restart: boolean): $CancellablePromise<studio$0.RemoteAgentConfig> {
+    return $Call.ByID(1300781069, request, revision, content, restart);
 }
 
 /**

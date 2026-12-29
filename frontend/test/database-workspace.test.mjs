@@ -847,6 +847,26 @@ test('a cancelled or failed refresh keeps the last page, and closes only the aba
   assert.deepEqual(ws.page.value.response.rows, [['1']])
 })
 
+test('recent conditions belong to one table tab and retain only distinct successful, bounded queries', async t => {
+  const ws = open(t, async (_, req) => {
+    if (req.sql?.includes('invalid_filter')) throw new Error('invalid filter')
+    return response()
+  })
+  await ws.openObject(table, 'data')
+  const item = ws.tab.value
+  assert.equal(item.recentConditions, undefined)
+  for (let i = 1; i <= 15; ++i) await ws.browse(item, 'id > ' + i, 'id DESC')
+  await ws.browse(item, '  id > 5 ', 'id DESC')
+  await ws.browse(item, 'invalid_filter', '')
+  await ws.browse(item, "name = '" + 'x'.repeat(4096) + "'", '')
+  assert.equal(item.recentConditions.length, 12)
+  assert.deepEqual(item.recentConditions[0], { filter: 'id > 5', order: 'id DESC' })
+  assert.equal(item.recentConditions.filter(c => c.filter === 'id > 5').length, 1)
+  assert.equal(item.recentConditions.at(-1).filter, 'id > 4')
+  await ws.openObject({ ...table, name: 'books_copy' }, 'data')
+  assert.equal(ws.tab.value.recentConditions, undefined)
+})
+
 test('periodic table refresh reuses the applied filter and order, leaving unsent edits alone', async t => {
   const requests = []
   const ws = open(t, async (_, req) => { requests.push(req); return response() })

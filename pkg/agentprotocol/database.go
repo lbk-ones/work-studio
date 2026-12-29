@@ -168,7 +168,14 @@ type DBForeignKey struct {
 	ReferencedColumns []string `json:"referencedColumns"`
 }
 
+// DatabaseJDK identifies an installed Java toolchain, never an executable path.
+type DatabaseJDK struct {
+	Version string `json:"version"`
+	Major   int    `json:"major"`
+}
+
 type DatabasePolicy struct {
+	ManagedJDK   bool `json:"managedJdk,omitempty"`
 	RedisMonitor bool `json:"redisMonitor,omitempty"`
 	Pooled       bool `json:"pooled,omitempty"`
 	JDBCOptions  bool `json:"jdbcOptions,omitempty"`

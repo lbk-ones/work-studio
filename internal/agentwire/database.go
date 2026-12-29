@@ -18,6 +18,7 @@ type DatabaseEndpoint struct {
 	Pool               p.DBPoolSettings  `json:"pool,omitzero"`
 	Engine             string            `json:"engine"`
 	DriverID           string            `json:"driverId"`
+	JDKVersion         string            `json:"jdkVersion,omitempty"`
 	Host               string            `json:"host"`
 	Database           string            `json:"database"`
 	User               string            `json:"user"`
@@ -68,6 +69,7 @@ type DatabaseRequest struct {
 type DatabaseResult struct {
 	Response p.DBResponse       `json:"response"`
 	Drivers  []dbdrivers.Driver `json:"drivers,omitempty"`
+	JDKs     []p.DatabaseJDK    `json:"jdks,omitempty"`
 }
 
 type DatabaseDownload struct {

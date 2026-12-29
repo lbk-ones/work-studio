@@ -21,6 +21,9 @@ func (s *Service) DatabaseRename(ctx context.Context, id, name, group string) (s
 }
 func (s *Service) DatabaseRemove(id string) error { return s.core.DatabaseRemove(id) }
 
+func (s *Service) DatabaseCatalog(ctx context.Context, agentID string) (studio.DatabaseCatalog, error) {
+	return s.core.DatabaseCatalog(ctx, agentID)
+}
 func (s *Service) DatabaseDrivers(ctx context.Context, agentID string) ([]dbdrivers.Driver, error) {
 	return s.core.DatabaseDrivers(ctx, agentID)
 }

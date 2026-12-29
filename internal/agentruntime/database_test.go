@@ -3,6 +3,7 @@ package agentruntime
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -178,6 +179,10 @@ func TestDatabaseManagedJavaReservation(t *testing.T) {
 	if err != nil || len(got.Drivers) == 0 || len(r.inUse) != 0 {
 		t.Fatalf("list drivers: %v, held tools: %v", err, r.inUse)
 	}
+	first := p.DatabaseJDK{Version: current.Version, Major: 17}
+	if !slices.Equal(got.JDKs, []p.DatabaseJDK{first}) {
+		t.Fatalf("initial JDBC catalog JDKs = %+v", got.JDKs)
+	}
 	for _, d := range got.Drivers {
 		if d.AgentJava != 17 || (d.RequiredJava > d.AgentJava) != (d.ID == "hive@4.2.1") {
 			t.Errorf("unexpected Java version for %s: required %d, detected %d", d.ID, d.RequiredJava, d.AgentJava)
@@ -186,14 +191,52 @@ func TestDatabaseManagedJavaReservation(t *testing.T) {
 	if r.drivers.List()[0].AgentJava != 0 {
 		t.Fatal("runtime version leaked into the driver catalog")
 	}
-	a, releaseA, err := r.databaseJava()
+	a, releaseA, err := r.databaseJava("")
 	if err != nil || a != path {
 		t.Fatal(a, path, err)
 	}
 	r.config.Database.Java = path
-	b, releaseB, err := r.databaseJava()
+	b, releaseB, err := r.databaseJava("")
 	if err != nil || b != path {
 		t.Fatal(b, path, err)
+	}
+	r.config.Database.Enabled = true
+	other, selected := add("corretto-21", "21.0.7")
+	incomplete, jre := add("jre-22", "22.0.1")
+	if err := os.Remove(filepath.Join(filepath.Dir(jre), "javac")); err != nil {
+		t.Fatal(err)
+	}
+	if !r.capabilities().Database.ManagedJDK {
+		t.Fatal("managed JDK selection was not advertised")
+	}
+	// The same connection observes another controller's changes on refresh.
+	checkJDKs := func(want ...p.DatabaseJDK) {
+		t.Helper()
+		catalog, err := hub.Execute(t.Context(), agentwire.DatabaseRequest{Operation: "drivers"}, nil)
+		if err != nil || !slices.Equal(catalog.JDKs, want) {
+			t.Fatalf("refreshed JDKs = %+v, want %+v, err = %v", catalog.JDKs, want, err)
+		}
+	}
+	checkJDKs(first, p.DatabaseJDK{Version: other.Version, Major: 21})
+	for _, invalid := range []string{"../corretto-21", path, old.Version, incomplete.Version, "missing"} {
+		if _, _, err := r.databaseJava(invalid); err == nil {
+			t.Fatalf("invalid selection %q fell back to the default JDK", invalid)
+		}
+	}
+	c, releaseC, err := hub.java(other.Version)
+	if err != nil || c != selected || r.inUse[other] != 1 || r.inUse[current] != 2 {
+		t.Fatal(c, r.inUse, err)
+	}
+	if err := r.removeTool(other); err == nil {
+		t.Fatal("selected JDK removed during use")
+	}
+	releaseC()
+	if err := r.removeTool(other); err != nil {
+		t.Fatal(err)
+	}
+	checkJDKs(first)
+	if _, _, err := hub.java(other.Version); err == nil {
+		t.Fatal("removed JDK silently replaced on reconnect")
 	}
 	if err := r.removeTool(old); err != nil {
 		t.Error("unused JDK locked", err)
@@ -206,6 +249,7 @@ func TestDatabaseManagedJavaReservation(t *testing.T) {
 	if err := r.removeTool(current); err != nil {
 		t.Fatal(err)
 	}
+	checkJDKs()
 }
 
 func TestDatabaseJavaVersion(t *testing.T) {

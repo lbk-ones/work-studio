@@ -105,6 +105,12 @@ function matchesTab(item: Tab, needle: string) {
 }
 const filterInput = ref<InstanceType<typeof ClauseInput>>()
 const filterColumns = computed(() => tab.value?.description?.columns ?? result.value?.pages[result.value.page]?.response.columns ?? [])
+const filterBusy = computed(() => busy.value || gridBusy.value || transactionLost.value || !databaseActive.value)
+function useCondition(condition: { filter: string, order: string }) {
+  if (tab.value?.kind !== 'table') return
+  tab.value.filter = condition.filter
+  tab.value.order = condition.order
+}
 const modal = shallowRef<{ title: string, body: string, code?: string, action: string, skipClear?: Ref<boolean>, run: () => void }>()
 const notebook = ref<'history' | 'favorites' | 'new'>()
 const settings = ref(false)
@@ -562,13 +568,13 @@ function locateResult(path?: string[]) {
   void showStructure(path ?? refs[0], result.value?.scope, 'locate')
 }
 function resetFilter() {
-  if (tab.value?.kind !== 'table') return
+  if (tab.value?.kind !== 'table' || filterBusy.value) return
   tab.value.filter = tab.value.order = ''
   void browse(tab.value)
 }
 function applyConditions() {
   const item = tab.value
-  if (item?.kind !== 'table' || busy.value) return
+  if (item?.kind !== 'table' || filterBusy.value) return
   const order = item.order.trim()
   if (order && order === result.value?.appliedOrder?.trim()) {
     void browse(item, item.filter, order, result.value.appliedFields)
@@ -810,18 +816,37 @@ watch(databaseActive, active => {
             <PanelRightClose v-if="showList" :size="15" /><PanelRightOpen v-else :size="15" />
           </button>
         </div>
-        <form v-if="tab?.kind === 'table'" :key="tab.id" class="filter-bar" @submit.prevent="applyConditions">
-          <ClauseInput ref="filterInput" v-model="tab.filter" :columns="filterColumns" />
-          <ClauseInput v-model="tab.order" :columns="filterColumns" order />
-          <button class="db-btn run" type="submit" :disabled="busy || transactionLost">应用</button>
-          <button type="button" class="db-btn" title="清空条件" aria-label="清空条件" :disabled="busy || transactionLost" @click="resetFilter"><RotateCcw :size="14" /></button>
-          <button type="button" class="db-btn" title="在编辑器打开当前查询" aria-label="生成查询" :disabled="gridBusy" @click="createQuery(tab.sql)"><FilePlus2 :size="14" /></button>
-          <button type="button" class="db-btn" title="查询设置" aria-label="查询设置" @click="settings = true"><Settings2 :size="14" /></button>
-          <button type="button" class="db-btn" :title="showScripts ? '收起脚本侧栏' : '展开脚本侧栏'" aria-label="切换脚本侧栏"
-            :aria-expanded="showScripts" @click="showScripts = !showScripts">
-            <PanelRightClose v-if="showScripts" :size="15" /><PanelRightOpen v-else :size="15" />
-          </button>
-        </form>
+        <div v-if="tab?.kind === 'table'" :key="tab.id" class="filter-bar" role="group" aria-label="筛选与排序">
+          <ClauseInput ref="filterInput" v-model="tab.filter" :columns="filterColumns" :engine="engine" :active="databaseActive"
+            :disabled="filterBusy" :applied="result?.appliedFilter" @apply="applyConditions" />
+          <ClauseInput v-model="tab.order" :columns="filterColumns" :engine="engine" :active="databaseActive"
+            :disabled="filterBusy" :applied="result?.appliedOrder" order @apply="applyConditions" />
+          <div class="filter-actions">
+            <button class="db-btn run" :title="shortcutTitle('应用筛选与排序', 'Enter')" :disabled="filterBusy" @click="applyConditions">应用</button>
+            <el-dropdown trigger="click" placement="bottom-end" :disabled="!tab.recentConditions?.length">
+              <button class="db-btn" title="最近使用的条件" aria-label="最近使用的条件" :disabled="!tab.recentConditions?.length"><History :size="14" /></button>
+              <template #dropdown>
+                <el-dropdown-menu>
+                  <el-dropdown-item v-for="(item, index) in tab.recentConditions" :key="index" @click="useCondition(item)">
+                    <div class="condition-option" title="填入筛选和排序，点击应用后执行">
+                      <code v-if="item.filter" class="truncate" :title="item.filter"><b>WHERE</b> {{ item.filter }}</code>
+                      <code v-if="item.order" class="truncate" :title="item.order"><b>ORDER BY</b> {{ item.order }}</code>
+                    </div>
+                  </el-dropdown-item>
+                  <el-dropdown-item divided @click="tab.recentConditions = []"><Trash2 :size="13" />清空此标签的条件记录</el-dropdown-item>
+                </el-dropdown-menu>
+              </template>
+            </el-dropdown>
+            <button type="button" class="db-btn" title="清空筛选和排序并重新查询" aria-label="清空条件" :disabled="filterBusy" @click="resetFilter"><RotateCcw :size="14" /></button>
+            <span class="db-divider" />
+            <button type="button" class="db-btn" title="在编辑器打开当前查询" aria-label="生成查询" :disabled="gridBusy" @click="createQuery(tab.sql)"><FilePlus2 :size="14" /></button>
+            <button type="button" class="db-btn" title="查询设置" aria-label="查询设置" @click="settings = true"><Settings2 :size="14" /></button>
+            <button type="button" class="db-btn" :title="showScripts ? '收起脚本侧栏' : '展开脚本侧栏'" aria-label="切换脚本侧栏"
+              :aria-expanded="showScripts" @click="showScripts = !showScripts">
+              <PanelRightClose v-if="showScripts" :size="15" /><PanelRightOpen v-else :size="15" />
+            </button>
+          </div>
+        </div>
         <div class="query-area" :class="{ editing: query, previewing: showPreview }" :style="{ gridTemplateRows: mainRows,
           gridTemplateColumns: showPreview ? 'minmax(0,1fr) 4px min(' + previewWidth + 'px, 48%)' :
             showList ? 'minmax(0,1fr) 4px min(' + scriptsWidth + 'px, 35%)' : 'minmax(0,1fr)' }">

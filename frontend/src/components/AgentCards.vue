@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import { FolderOpen, RefreshCw, Server } from 'lucide-vue-next'
+import { FileCog, FolderOpen, RefreshCw, Server } from 'lucide-vue-next'
 import { shellUnavailable, usesNativeTerminal } from '../agentShell'
+import { supportsRemoteConfig } from '../remoteAgentConfig'
 import type { AgentNode } from '../studio'
 import RemoteCardGrid, { type RemoteCardItem } from './RemoteCardGrid.vue'
 import RemoteListToolbar from './RemoteListToolbar.vue'
@@ -15,7 +16,7 @@ const props = defineProps<{
   runningIds?: Set<string>
   failed?: boolean
 }>()
-defineEmits<{ open: [id: string], files: [id: string], refresh: [], update: [nodes: AgentNode[]] }>()
+defineEmits<{ open: [id: string], files: [id: string], refresh: [], update: [nodes: AgentNode[]], configure: [node: AgentNode] }>()
 const checked = defineModel<string[]>('checked', { default: () => [] })
 const query = ref('')
 const filtered = ref(false)
@@ -106,6 +107,12 @@ watch(() => props.nodes, () => {
         <template v-if="shell" #actions="{ id }">
           <el-button v-if="fileNodes.has(id) && !runningIds?.has(id)" text size="small" :disabled="disabled" @click="$emit('files', id)">
             <FolderOpen :size="14" />仅文件
+          </el-button>
+        </template>
+        <template v-else #actions="{ item: { node } }">
+          <el-button v-if="supportsRemoteConfig(node)" text size="small" :disabled="disabled"
+            :aria-label="'远程配置 · ' + node.name" title="远程配置 · agent.json" @click="$emit('configure', node)">
+            <FileCog :size="15" />
           </el-button>
         </template>
         <template v-if="!shell" #meta="{ item: { node } }">

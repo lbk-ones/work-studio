@@ -168,6 +168,11 @@ func TestDatabaseLegacyAgentRouting(t *testing.T) {
 	s := &Studio{agents: &agentConnections{sessions: map[string]*agentSession{agentID: link}}}
 	endpoint := &agentwire.DatabaseEndpoint{Engine: "postgresql", Pool: p.DBPoolSettings{MaxConnections: 3}}
 	open := agentwire.DatabaseRequest{Operation: "open", SessionID: sid, Endpoint: endpoint}
+	endpoint.JDKVersion = "jdk-21"
+	if _, err := s.reserveDatabase(agentID, "", "", p.ID(), open, &databasePending{}); err == nil {
+		t.Fatal("legacy Agent would silently ignore a saved JDK selection")
+	}
+	endpoint.JDKVersion = ""
 	if _, err := s.reserveDatabase(agentID, "", "", p.ID(), open, &databasePending{}); err != nil {
 		t.Fatal(err)
 	}

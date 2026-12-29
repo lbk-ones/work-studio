@@ -14,6 +14,7 @@ export type {
     DBRequest,
     DBResponse,
     DBTiming,
+    DatabaseJDK,
     DatabasePolicy,
     Health,
     HostMetrics,

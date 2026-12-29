@@ -24,6 +24,7 @@ type DatabaseProfile struct {
 	Name               string            `json:"name"`
 	Engine             string            `json:"engine"`
 	DriverID           string            `json:"driverId"`
+	JDKVersion         string            `json:"jdkVersion,omitempty"`
 	Host               string            `json:"host"`
 	Database           string            `json:"database"`
 	User               string            `json:"user"`
@@ -93,6 +94,9 @@ func (v *DatabaseProfile) normalize() error {
 	engine := dbdrivers.ProfileEngine(v.Engine, v.DriverID)
 	if engine == "" {
 		return errors.New("请选择有效的 JDBC 驱动")
+	}
+	if v.JDKVersion != "" && (v.AgentID == agentruntime.LocalDatabaseID || dbdrivers.NativeEngine(engine) || !p.ValidToolVersion(v.JDKVersion)) {
+		return errors.New("仅 Agent JDBC 连接可选择已安装的 JDK 工具链版本")
 	}
 	if dbdrivers.FileEngine(engine) {
 		v.Host, v.Port, v.SSL = "", 0, false
@@ -378,7 +382,8 @@ func (s *Studio) databaseConnect(ctx context.Context, input DatabaseSettings, te
 			password, sentinelPassword = pair[0], pair[1]
 		}
 		request = agentwire.DatabaseRequest{Operation: "open", SessionID: p.ID(), Endpoint: &agentwire.DatabaseEndpoint{
-			Engine: dbdrivers.ProfileEngine(v.Engine, v.DriverID), DriverID: v.DriverID, Host: v.Host, Port: v.Port, Database: v.Database, SSL: v.SSL,
+			JDKVersion: v.JDKVersion,
+			Engine:     dbdrivers.ProfileEngine(v.Engine, v.DriverID), DriverID: v.DriverID, Host: v.Host, Port: v.Port, Database: v.Database, SSL: v.SSL,
 			User: v.User, Password: password, SentinelPassword: sentinelPassword, ReadOnly: v.ReadOnly, TrustedCertificate: v.TrustedCertificate, Options: v.Options, Pool: v.Pool,
 		}}
 		if test {

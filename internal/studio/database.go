@@ -237,6 +237,8 @@ func (s *Studio) reserveDatabase(agentID, profileID, binding, id string, req age
 			return nil, errors.New("此 Agent 版本不支持数据库中转，请先升级")
 		case !link.dbPolicy.Enabled:
 			return nil, errors.New("请在 Agent 配置中开启 database.enabled 并重启 Agent")
+		case req.Endpoint != nil && req.Endpoint.JDKVersion != "" && !link.dbPolicy.ManagedJDK:
+			return nil, errors.New("当前 Agent 不支持指定 JDK，请升级 Agent 或编辑连接改用自动选择")
 		case req.Endpoint != nil && len(req.Endpoint.Options) > 0 && !link.dbPolicy.JDBCOptions:
 			return nil, errors.New("当前 Agent 不支持额外 JDBC 参数，请先升级 Agent 或移除这些参数")
 		case binding != "" && link.dbBinding != binding:
@@ -430,12 +432,22 @@ func (s *Studio) databaseCall(ctx context.Context, agentID, profileID, binding s
 	return result, err
 }
 
-func (s *Studio) DatabaseDrivers(ctx context.Context, agentID string) ([]dbdrivers.Driver, error) {
+type DatabaseCatalog struct {
+	Drivers []dbdrivers.Driver `json:"drivers"`
+	JDKs    []p.DatabaseJDK    `json:"jdks"`
+}
+
+func (s *Studio) DatabaseCatalog(ctx context.Context, agentID string) (DatabaseCatalog, error) {
 	if agentID == "" {
-		return dbdrivers.Builtins(), nil
+		return DatabaseCatalog{Drivers: dbdrivers.Builtins()}, nil
 	}
 	result, err := s.databaseCall(ctx, agentID, "", "", agentwire.DatabaseRequest{Operation: "drivers"}, nil)
-	return result.Drivers, err
+	return DatabaseCatalog{Drivers: result.Drivers, JDKs: result.JDKs}, err
+}
+
+func (s *Studio) DatabaseDrivers(ctx context.Context, agentID string) ([]dbdrivers.Driver, error) {
+	catalog, err := s.DatabaseCatalog(ctx, agentID)
+	return catalog.Drivers, err
 }
 
 func (s *Studio) DatabaseInstall(ctx context.Context, agentID, driverID string, progress func(agentwire.DatabaseDownload)) error {

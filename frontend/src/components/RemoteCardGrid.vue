@@ -46,7 +46,7 @@ const icons = { agent: Server, shell: Terminal, ssh: SquareTerminal }
       <slot name="meta" :item="item" />
       <div class="card-foot">
         <span class="detail truncate" :title="item.detail">{{ item.detail }}</span>
-        <div v-if="$slots.actions" class="actions"><slot name="actions" :id="item.id" /></div>
+        <div v-if="$slots.actions" class="actions"><slot name="actions" :id="item.id" :item="item" /></div>
         <button v-if="!item.busy" type="button" :aria-label="(item.action || action) + ' · ' + item.name" :title="item.name + ' · ' + item.address"
           :disabled="disabled || item.disabled" @click="$emit('open', item.id)">
           {{ item.action || action }}<ArrowUpRight :size="14" />

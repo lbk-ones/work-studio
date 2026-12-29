@@ -98,6 +98,37 @@ func TestPoolColdWorkspaceRouting(t *testing.T) {
 	}
 }
 
+func TestPoolKeepsSelectedJDKOnExpansionAndReconnect(t *testing.T) {
+	const version = "corretto-21.0.7+6"
+	// Intercept each physical dial before driver resolution or network I/O.
+	intercepted := errors.New("dial intercepted")
+	var selected string
+	h := &DatabaseExecutor{ctx: t.Context(), dbSlots: make(chan struct{}, 2),
+		target: func(e agentwire.DatabaseEndpoint) (string, error) {
+			selected = e.JDKVersion
+			return "", intercepted
+		}}
+	ep := agentwire.DatabaseEndpoint{Engine: "postgresql", JDKVersion: version, Pool: p.DBPoolSettings{MaxConnections: 2}.Effective()}
+	main := newPhysical(&poolProbe{}, p.DBResponse{}, func() {})
+	s := newDatabaseSession(h, ep, main, false)
+	defer s.stop()
+	check := func(lane string) {
+		t.Helper()
+		selected = ""
+		ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+		defer cancel()
+		if _, _, err := s.acquire(ctx, &p.DBRequest{Action: "query", Lane: lane}); !errors.Is(err, intercepted) || selected != version {
+			t.Fatalf("physical dial on lane %q used JDK %q, want %q: %v", lane, selected, version, err)
+		}
+	}
+	main.op = &poolOperation{}
+	check("pin:script")
+	main.op = nil
+	s.remove(main, true)
+	main.close()
+	check("")
+}
+
 func TestPoolPressureReclaimsOldestEligibleWorker(t *testing.T) {
 	h := &DatabaseExecutor{ctx: t.Context(), dbSlots: make(chan struct{}, 3), sessions: map[string]*databaseSession{}}
 	var workers []*physicalConnection

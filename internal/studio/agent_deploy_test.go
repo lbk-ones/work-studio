@@ -884,6 +884,85 @@ func testAgentSSHDeployment(t *testing.T, shellEnabled *bool, replaceAutostart b
 				t.Fatalf("restart changed %s: %v", name, err)
 			}
 		}
+		t.Run("remote configuration", func(t *testing.T) {
+			start := restarts.Load()
+			untrusted := request
+			untrusted.ConfirmedFingerprint = ""
+			probe, err := s.ReadRemoteAgentConfig(ctx, untrusted)
+			if err != nil || probe.Fingerprint != check.Fingerprint || probe.Content != "" || probe.Revision != "" {
+				t.Fatal("configuration accessed before confirming the SSH host", err)
+			}
+			result, err := s.ReadRemoteAgentConfig(ctx, request)
+			if err != nil || result.Revision == "" || strings.Contains(result.Content, node.Password) ||
+				strings.Contains(result.Content, node.ID) || strings.Contains(result.Content, "CERTIFICATE") {
+				t.Fatal("reading the editable configuration failed or exposed identity data", err)
+			}
+			var form map[string]json.RawMessage
+			if err := json.Unmarshal([]byte(result.Content), &form); err != nil {
+				t.Fatal(err)
+			}
+			form["maxConcurrency"] = json.RawMessage("4")
+			content, err := json.Marshal(form)
+			if err != nil {
+				t.Fatal(err)
+			}
+			save := func(revision string, restart bool) (RemoteAgentConfig, error) {
+				return s.SaveRemoteAgentConfig(ctx, request, revision, string(content), restart)
+			}
+			checkConfig := func(want []byte, count int32) {
+				t.Helper()
+				if got, err := read("agent.json"); err != nil || !bytes.Equal(got, want) || restarts.Load() != start+count {
+					t.Fatal("unexpected configuration or restart", err)
+				}
+				if err := stat(remote + "/" + updateDir); !errors.Is(err, os.ErrNotExist) {
+					t.Fatalf("configuration staging directory left behind: %v", err)
+				}
+			}
+			original := before["agent.json"]
+			concurrent := append(bytes.Clone(original), '\n')
+			writeConfig(concurrent)
+			if _, err := save(result.Revision, true); err == nil || !strings.Contains(err.Error(), "重新读取") {
+				t.Fatalf("accepted a stale revision: %v", err)
+			}
+			checkConfig(concurrent, 0)
+			writeConfig(original)
+			failChecksum.Store(true)
+			_, err = save(result.Revision, false)
+			failChecksum.Store(false)
+			if err == nil || !strings.Contains(err.Error(), "SHA-256") {
+				t.Fatalf("configuration checksum failure ignored: %v", err)
+			}
+			checkConfig(original, 0)
+			failRestart.Store(true)
+			if _, err := save(result.Revision, true); err == nil || !strings.Contains(err.Error(), "已恢复原配置") {
+				t.Fatalf("expected rollback after a failed configuration restart: %v", err)
+			}
+			checkConfig(original, 2)
+			saved, err := save(result.Revision, false)
+			if err != nil || saved.Revision == "" || saved.Revision == result.Revision || saved.Content != string(content) {
+				t.Fatal("configuration save failed", err)
+			}
+			got, err := read("agent.json")
+			var cfg agentruntime.Config
+			if err != nil || json.Unmarshal(got, &cfg) != nil || cfg.MaxConcurrency != 4 || cfg.Password != node.Password {
+				t.Fatal("wrong configuration after save", err)
+			}
+			checkConfig(got, 2)
+			reloadConfig.Store(true)
+			if _, err := s.SaveRemoteAgentConfig(ctx, request, saved.Revision, result.Content, true); err != nil {
+				t.Fatal("save and restart failed", err)
+			}
+			if restarts.Load() != start+3 || !s.agents.online(node.ID) || s.agents.isUpdating(node.ID) {
+				t.Fatal("configuration restart did not verify a new session or release the node")
+			}
+			for name, original := range before {
+				if name != "agent.json" {
+					if got, err := read(name); err != nil || !bytes.Equal(got, original) {
+						t.Fatalf("configuration edit changed %s: %v", name, err)
+					}
+				}
+			}
+		})
 		t.Run("legacy multi-controller certificate enrollment", func(t *testing.T) {
 			other, err := Open(t.TempDir(), nil)
 			if err != nil {

@@ -138,6 +138,20 @@ func TestDatabaseProfileVaultAndAgentIdentity(t *testing.T) {
 	if err != nil || profile.Name != "demo" || !profile.HasPassword {
 		t.Fatal(profile, err)
 	}
+	for _, version := range []string{"../java", "/bin/java", "jdk 21"} {
+		bad := profile
+		bad.JDKVersion = version
+		if _, err := s.DatabaseSave(ctx, DatabaseSettings{Profile: bad}); err == nil {
+			t.Fatal("accepted invalid JDK version", version)
+		}
+	}
+	profile.JDKVersion = "21.0.7+6"
+	if _, err := s.DatabaseSave(ctx, DatabaseSettings{Profile: profile}); err != nil {
+		t.Fatal(err)
+	}
+	if saved, err := s.DatabaseProfiles(); err != nil || len(saved) != 1 || saved[0].JDKVersion != profile.JDKVersion || !saved[0].HasPassword {
+		t.Fatalf("failed to persist JDK without changing credentials: %v", err)
+	}
 	note := "SELECT 'sql-favorite-" + p.ID() + "'"
 	if err = s.DatabaseSaveNotes(ctx, profile.ID, note); err != nil {
 		t.Fatal(err)

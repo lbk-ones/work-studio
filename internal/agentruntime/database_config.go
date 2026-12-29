@@ -68,7 +68,7 @@ func (c *Config) ValidateDatabase() error {
 }
 
 func (d DatabaseConfig) policy() *p.DatabasePolicy {
-	return &p.DatabasePolicy{Enabled: d.Enabled, ReadOnly: d.ReadOnly, FileAccess: d.FileAccess, JDBCOptions: true, Pooled: true, RedisMonitor: true,
+	return &p.DatabasePolicy{Enabled: d.Enabled, ReadOnly: d.ReadOnly, FileAccess: d.FileAccess, JDBCOptions: true, Pooled: true, RedisMonitor: true, ManagedJDK: true,
 		MaxSessions: d.MaxSessions, IdleMinutes: d.IdleMinutes}
 }
 
@@ -177,11 +177,16 @@ func databaseFileOptions(engine, database string, readOnly bool) map[string]stri
 }
 
 func databaseJDK(version, file string) bool {
+	_, ok := databaseJDKInfo(version, file)
+	return ok
+}
+
+func databaseJDKInfo(version, file string) (p.DatabaseJDK, bool) {
 	if !regularFile(filepath.Join(filepath.Dir(file), "javac"+filepath.Ext(file))) {
-		return false
+		return p.DatabaseJDK{}, false
 	}
 	major := databaseJavaMajor(file, version)
-	return major == 0 || major >= 17
+	return p.DatabaseJDK{Version: version, Major: major}, major == 0 || major >= 17
 }
 
 // Reading the JDK release file avoids executing java just to render a driver
@@ -211,11 +216,19 @@ func databaseJavaMajor(file, version string) int {
 
 // Reserve exactly the JDK used by the JDBC process. Keep other toolchains
 // removable and leave system Java and explicit external paths unmanaged.
-func (r *Runtime) databaseJava() (string, func(), error) {
+func (r *Runtime) databaseJava(selected string) (string, func(), error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	java := r.config.Database.Java
-	if java == "" {
+	if selected != "" {
+		// Resolve again under the removal lock, including for pool expansion
+		// and reconnects. A missing selection must not switch JVMs silently.
+		file, err := r.managedTool(p.ToolRef{Name: "java", Version: selected})
+		if err != nil || !databaseJDK(selected, file) {
+			return "", nil, errors.New("所选 JDK 已移除或不可用，请在连接中重新选择含 javac 的 JDK 17 或更高版本")
+		}
+		java = file
+	} else if java == "" {
 		var err error
 		java, err = r.matchManagedTool("java", databaseJDK)
 		if err != nil {

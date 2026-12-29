@@ -207,7 +207,7 @@ async function action(task: () => Promise<unknown>, success = '') {
           <el-button :disabled="!logs" @click="action(() => api.ExportLog(id))"><ArrowDownToLine :size="15" />导出 TXT</el-button>
         </div></div>
         <div class="row-actions console-search">
-          <el-input v-model="search" clearable class="search-box" aria-label="搜索日志" placeholder="搜索日志文本" @keydown.esc="search = ''"><template #prefix><Search :size="16" /></template></el-input>
+          <el-input v-model="search" clearable class="search-box" aria-label="搜索日志" placeholder="搜索日志文本" @keydown.esc="if (search) { $event.stopPropagation(); search = '' }"><template #prefix><Search :size="16" /></template></el-input>
           <span v-if="matchingLines" class="muted">匹配 {{ matchingLines.length }} 行</span>
           <span v-if="logError" role="alert">{{ logError }} <el-button link type="primary" @click="retryLog">重试</el-button></span>
         </div>
@@ -221,7 +221,7 @@ async function action(task: () => Promise<unknown>, success = '') {
       <div class="list-toolbar execution-toolbar">
         <div class="row-actions execution-filters">
           <el-input v-model="executionSearch" clearable class="search-box" aria-label="搜索执行记录"
-            placeholder="项目、流水线、节点、标签或 #编号" @keydown.esc="executionSearch = ''">
+            placeholder="项目、流水线、节点、标签或 #编号" @keydown.esc="if (executionSearch) { $event.stopPropagation(); executionSearch = '' }">
             <template #prefix><Search :size="16" /></template>
           </el-input>
           <el-select v-model="filter" class="status-filter" aria-label="筛选执行状态">

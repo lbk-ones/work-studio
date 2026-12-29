@@ -195,7 +195,7 @@ async function save() {
         </table>
       </div>
       <div v-if="!multiple" class="row-tools">
-        <label><Search :size="14" /><input v-model="search" placeholder="搜索列名、类型、注释" aria-label="搜索编辑列" /></label>
+        <el-input v-model="search" :prefix-icon="Search" clearable placeholder="搜索列名、类型、注释" aria-label="搜索编辑列" />
         <el-checkbox v-if="updating" v-model="changedOnly">仅显示修改 ({{ changed }})</el-checkbox>
         <span>{{ matching.length }} 列</span>
         <template v-if="pageCount > 1">
@@ -256,7 +256,7 @@ async function save() {
 
 <style scoped>
 .row-editor { display: flex; flex-direction: column; gap: 10px; min-height: 120px; max-height: 65dvh; font-size: 12px; }
-.row-warning, .row-problem, .row-tools, .row-tools label, .field-controls, .row-actions { display: flex; gap: 8px; align-items: center; }
+.row-warning, .row-problem, .row-tools, .field-controls, .row-actions { display: flex; gap: 8px; align-items: center; }
 .row-warning, .row-problem { padding: 9px 12px; background: #fff8e8; color: #996014; border-radius: 6px; line-height: 1.6; }
 .row-problem { background: #fff0f2; color: #a8223b; }
 .row-problem span { overflow-wrap: anywhere; max-height: 88px; overflow: auto; }
@@ -268,10 +268,8 @@ async function save() {
 .delete-preview thead th { position: sticky; top: 0; }
 .delete-preview th:first-child { width: 84px; }
 .delete-preview td { min-width: 85px; white-space: pre-wrap; overflow-wrap: anywhere; font-family: Consolas, monospace; }
-.row-tools label { padding: 0 9px; width: min(300px, 55%); border: 1px solid #d9dcec; border-radius: 6px; height: 32px; }
-.row-tools label:focus-within { border-color: var(--accent); }
-.row-tools input { border: none; outline: none; flex: 1; min-width: 0; }
-.row-tools span:first-of-type { margin-left: auto; }
+.row-tools .ep-input { width: min(300px, 55%); }
+.row-tools > span:first-of-type { margin-left: auto; }
 .row-tools button, .field-controls button { height: 25px; width: 25px; display: grid; place-items: center; border: none; background: transparent; color: var(--accent); padding: 3px; }
 button:disabled { opacity: .4; cursor: default; }
 .row-fields { overflow: auto; flex: 1 1 auto; min-height: 66px; border: 1px solid var(--line); border-radius: 6px; }

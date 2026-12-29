@@ -7,10 +7,8 @@ import { refreshTasks as manager, stateLabels, checkInterval, type RefreshJob } 
 const open = ref(false)
 const count = computed(() => manager.active.value.length)
 const time = (n: number) => n ? new Date(n).toLocaleTimeString() : '—'
-function update(job: RefreshJob, event: Event) {
-  const input = event.target as HTMLInputElement
-  if (checkInterval(input.valueAsNumber)) manager.setIntervalSeconds(job, input.valueAsNumber)
-  input.value = String(job.seconds)
+function update(job: RefreshJob, seconds: number | null | undefined) {
+  if (seconds != null && checkInterval(seconds)) manager.setIntervalSeconds(job, seconds)
 }
 </script>
 
@@ -30,15 +28,16 @@ function update(job: RefreshJob, event: Event) {
         </div>
         <span class="state">{{ stateLabels[job.state] }}</span>
         <label v-if="job.state !== 'stopped'">
-          <input type="number" :value="job.seconds" min="1" max="86400" step="1" aria-label="调整间隔秒数"
-            @change="update(job, $event)" @keydown.enter="($event.target as HTMLInputElement).blur()" /> 秒
+          <el-input-number :model-value="job.seconds" :min="1" :max="86400" :precision="0" :value-on-clear="job.seconds"
+            size="small" :controls="false" aria-label="调整间隔秒数" @change="update(job, $event)"
+            @keydown.enter="($event.target as HTMLInputElement).blur()" /> 秒
         </label>
         <span v-else>{{ job.seconds }} 秒</span>
         <div v-if="job.state !== 'stopped'" class="controls">
-          <button :disabled="job.state === 'running'" @click="manager.runNow(job)">立即刷新</button>
-          <button v-if="job.state === 'paused' || job.state === 'failed'" @click="manager.resume(job)">恢复</button>
-          <button v-else @click="manager.pause(job)">暂停</button>
-          <button @click="manager.stop(job)">停止</button>
+          <el-button size="small" type="primary" link :disabled="job.state === 'running'" @click="manager.runNow(job)">立即刷新</el-button>
+          <el-button size="small" type="primary" link v-if="job.state === 'paused' || job.state === 'failed'" @click="manager.resume(job)">恢复</el-button>
+          <el-button size="small" type="primary" link v-else @click="manager.pause(job)">暂停</el-button>
+          <el-button size="small" type="danger" link @click="manager.stop(job)">停止</el-button>
         </div>
       </article>
     </div>
@@ -63,8 +62,5 @@ small { color: var(--muted); font-size: 11px; }
 .failed .state, .failed small:last-child { color: #bf3652; }
 .stopped .state, .paused .state { color: var(--muted); }
 .controls { display: flex; justify-content: flex-end; gap: 5px; }
-.controls button { padding: 4px; background: none; color: var(--accent-dark); border: none; font-size: 12px; }
-.controls button:disabled { opacity: .4; }
-.controls button:last-child { color: #b23753; }
-input { width: 70px; padding: 5px; border-radius: 5px; border: 1px solid var(--line); font-size: 12px; }
+.ep-input-number { width: 70px; }
 </style>

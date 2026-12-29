@@ -42,11 +42,12 @@ test('creation dialog previews without writing and keeps input for retry after a
   const sent = [], editor = [], created = []
   const ui = mountClient(t, () => {
     getCurrentInstance().appContext.components['el-button'] ??= (_, { slots, attrs }) => h('button', attrs, slots.default?.())
+    getCurrentInstance().appContext.components['el-input'] ??= props => h('input', props)
     return h(Dialog, { target: collection, connection: 'Mongo', disabled: false,
       onEditor: sql => editor.push(sql), onCreated: name => created.push(name),
       run: async op => { sent.push(op); if (sent.length === 1) throw Error('已存在同名集合') } })
   })
-  const confirm = () => ui.all().find(el => el.props.type === 'primary')
+  const confirm = () => ui.all().find(el => el.type === 'button' && ui.all(el).some(child => child.text === '确认创建'))
   assert.equal(confirm().props.disabled, true)
   const field = ui.all().find(el => el.props['aria-label'] === '集合名称')
   field.value = 'events'

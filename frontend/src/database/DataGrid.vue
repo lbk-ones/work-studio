@@ -503,7 +503,13 @@ function key(e: KeyboardEvent) {
   else if (ctrl && key === 'f') toggleFind()
   else if (ctrl && key === 'g') toggleColumns()
   else if (key === 'delete' && !ctrl && !e.altKey && canDelete.value) confirmDelete()
-  else if (key === 'escape') { menu.value = undefined; columnsOpen.value = false; place(target) }
+  else if (key === 'escape') {
+    if (!menu.value && !columnsOpen.value && !wholeRows.value && !wholeColumn.value &&
+      anchor.value.row === target.row && anchor.value.col === target.col) return
+    menu.value = undefined
+    columnsOpen.value = false
+    place(target)
+  }
   else if (key === 'enter' && !ctrl && hasRows.value) inspecting.value = true
   else if (key === 'f2' && ready.value && !blocked.value && !props.busy && !props.mainBusy) editing.value = 'update'
   else {
@@ -587,7 +593,7 @@ function draft(direction?: 'ASC' | 'DESC') {
     </div>
     <div v-if="showSearch" class="find">
       <Search :size="14" />
-      <input ref="searchBox" v-model="keyword" aria-label="查找当前页" placeholder="查找当前页中的值，回车定位" @keydown.enter.prevent="find($event.shiftKey ? -1 : 1)" @keydown.esc="toggleFind">
+      <input ref="searchBox" v-model="keyword" aria-label="查找当前页" placeholder="查找当前页中的值，回车定位" @keydown.enter.prevent="find($event.shiftKey ? -1 : 1)" @keydown.esc.stop="toggleFind">
       <span v-if="filter">{{ hitList.length ? match + 1 : 0 }} / {{ hitList.length }}</span>
       <button :disabled="!hitList.length" aria-label="上一处" @click="find(-1)"><ChevronUp :size="14" /></button>
       <button :disabled="!hitList.length" aria-label="下一处" @click="find(1)"><ChevronDown :size="14" /></button>
@@ -647,7 +653,7 @@ function draft(direction?: 'ASC' | 'DESC') {
       <aside v-if="columnsOpen" class="navigator">
         <div class="find">
           <Search :size="13" />
-          <input ref="columnBox" v-model="columnQuery" placeholder="列名、类型或备注" aria-label="搜索列" @keydown.esc="toggleColumns"
+          <input ref="columnBox" v-model="columnQuery" placeholder="列名、类型或备注" aria-label="搜索列" @keydown.esc.stop="toggleColumns"
             @keydown.enter="namedColumns.length && jump(namedColumns[0].index)">
           <button title="关闭" aria-label="关闭列面板" @click="toggleColumns"><X :size="14" /></button>
         </div>

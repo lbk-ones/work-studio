@@ -110,7 +110,7 @@ async function apply() {
         <strong>连接 {{ workers.length }} / {{ limit || '—' }}</strong>
         <span>执行中 {{ running }}</span><span>空闲 {{ idle }}</span><span>事务中 {{ transactions }}</span>
         <small>每 2 秒更新</small>
-        <button :disabled="loading || applying" @click="refresh"><RefreshCw :size="13" />刷新</button>
+        <el-button type="primary" text size="small" :disabled="loading || applying" @click="refresh"><RefreshCw :size="13" />刷新</el-button>
       </header>
       <p v-if="failure" role="alert">{{ failure }}</p>
       <p v-if="notice" role="status">{{ notice }}</p>
@@ -137,11 +137,11 @@ async function apply() {
           </div>
           <div class="controls">
             <template v-if="item.busy">
-              <button :disabled="!!pending || !!failure || !item.operationId || item.stopping" @click="ask(item, 'cancelOperation')">停止</button>
-              <button class="danger" :disabled="!!pending || !!failure || !item.operationId" @click="ask(item, 'forceOperation')">强制终止</button>
+              <el-button type="primary" text size="small" :disabled="!!pending || !!failure || !item.operationId || item.stopping" @click="ask(item, 'cancelOperation')">停止</el-button>
+              <el-button type="danger" text size="small" :disabled="!!pending || !!failure || !item.operationId" @click="ask(item, 'forceOperation')">强制终止</el-button>
             </template>
-            <button v-else :title="releaseBlock(item) || '释放空闲连接'" :disabled="!!pending || !!failure || !!releaseBlock(item)"
-              @click="ask(item, 'closeWorker')">释放</button>
+            <el-button v-else type="primary" text size="small" :title="releaseBlock(item) || '释放空闲连接'" :disabled="!!pending || !!failure || !!releaseBlock(item)"
+              @click="ask(item, 'closeWorker')">释放</el-button>
           </div>
           <details v-if="item.sql" :key="item.operationId">
             <summary>SQL　<code>{{ item.sql }}</code></summary>
@@ -173,7 +173,7 @@ async function apply() {
 
 <style scoped>
 .pool, .confirm { font-size: 12px; color: var(--text); font-variant-numeric: tabular-nums; }
-header, .controls, .confirm, .pool button { display: flex; align-items: center; }
+header, .controls, .confirm { display: flex; align-items: center; }
 header { gap: 12px; flex-wrap: wrap; padding-bottom: 10px; }
 header small { margin-left: auto; }
 strong { font-size: 13px; }
@@ -182,15 +182,14 @@ small { color: var(--muted); font-size: 11px; }
 .rows { overflow: auto; max-height: 51dvh; }
 article { display: grid; grid-template-columns: minmax(0,1fr) 137px 200px 116px; align-items: center; gap: 7px 10px;
   padding: 11px 6px; border-top: 1px solid var(--line); }
-article.selected, .pool button:enabled:hover, details { background: var(--canvas); }
+article.selected, details { background: var(--canvas); }
 article > div:not(.controls) { display: grid; gap: 5px; }
 .identity > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .controls { justify-content: flex-end; }
-.pool button { gap: 5px; color: var(--accent-dark); border: none; background: transparent; padding: 5px 6px; border-radius: 5px; }
-.pool button:disabled { color: var(--muted); opacity: .55; cursor: default; }
+.controls .ep-button { padding-inline: 6px; }
 .active { color: var(--ep-color-success-dark-2); }
 .warn { color: var(--ep-color-warning-dark-2); }
-.pool .danger, [role=alert] { color: var(--ep-color-danger-dark-2); }
+[role=alert] { color: var(--ep-color-danger-dark-2); }
 details { grid-column: 1 / -1; min-width: 0; border-radius: 5px; }
 summary { cursor: pointer; padding: 6px; color: var(--muted); white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
 details[open] code { display: none; }

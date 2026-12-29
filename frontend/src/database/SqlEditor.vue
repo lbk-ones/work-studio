@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref, watch, nextTick } from 'vue'
-import { acceptCompletion, autocompletion, clearSnippet, closeBrackets, closeBracketsKeymap, closeCompletion, completionKeymap, snippet, snippetCompletion, startCompletion, type CompletionContext } from '@codemirror/autocomplete'
-import { defaultKeymap, historyKeymap, indentWithTab, isolateHistory } from '@codemirror/commands'
+import { acceptCompletion, autocompletion, closeBrackets, closeBracketsKeymap, completionKeymap, snippetCompletion, startCompletion, type CompletionContext } from '@codemirror/autocomplete'
+import { defaultKeymap, historyKeymap, indentWithTab } from '@codemirror/commands'
 import { bracketMatching, foldGutter, foldKeymap, indentOnInput, HighlightStyle, syntaxHighlighting } from '@codemirror/language'
 import { keywordCompletionSource } from '@codemirror/lang-sql'
 import { highlightSelectionMatches, openSearchPanel, search, searchKeymap } from '@codemirror/search'
@@ -21,7 +21,7 @@ import { codeOnly, expandStar, identifierJump, irisCompletion, metadataSource, p
 import { formatSQL } from './sqlFormat'
 import { cleanupSQL, type SQLCleanup } from './sqlCleanup'
 import { templatesFor, type SQLTemplate } from './sqlTemplates'
-import { queryInsertion } from './sqlInsertion'
+import { applyQueryInsertion } from './sqlInsertion'
 import { commandHint, nativeStatement } from './nativeCommands'
 import { nativeCommandText, nativeCompletion, nativeLanguage } from './nativeEditor'
 import { nativeEngine } from './engineTemplate'
@@ -205,16 +205,7 @@ function insert(text: string) {
 
 function insertQuery(input: string | SQLTemplate) {
   if (!view || props.readonly) return
-  closeCompletion(view)
-  clearSnippet(view)
-  const text = typeof input === 'string' ? input : input.text
-  const edit = queryInsertion(view.state, text, native ? undefined : language)
-  // Generated identifiers can themselves contain snippet-like syntax.
-  if (typeof input !== 'string' && /[#$]\{/.test(text)) snippet(edit.insert)(view, null, edit.from, edit.to)
-  else view.dispatch({
-    changes: edit, selection: { anchor: edit.from + edit.insert.trimEnd().length }, scrollIntoView: true,
-    annotations: isolateHistory.of('full'),
-  })
+  applyQueryInsertion(view, input, native ? undefined : language)
   view.focus()
 }
 

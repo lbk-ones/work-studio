@@ -249,7 +249,7 @@ async function stop() {
         <ChevronRight :size="17" />
         <input ref="prompt" v-model="input" aria-label="命令名" spellcheck="false" autocomplete="off" maxlength="80"
           :placeholder="blocked ? '等待节点就绪' : '输入白名单命令名'" :disabled="running || !!blocked"
-          @keydown.up.prevent="recall(-1)" @keydown.down.prevent="recall(1)" @keydown.tab="complete" @keydown.esc="pick('')">
+          @keydown.up.prevent="recall(-1)" @keydown.down.prevent="recall(1)" @keydown.tab="complete" @keydown.esc="if (input || showCommands) { $event.stopPropagation(); pick('') }">
         <el-button v-if="running" type="danger" :loading="stopping" :disabled="!runID" @click="stop"><Square :size="13" />停止</el-button>
         <el-button v-else type="primary" native-type="submit" :disabled="!valid"><Play :size="14" />执行</el-button>
       </form>

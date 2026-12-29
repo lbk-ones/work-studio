@@ -27,13 +27,12 @@ function show() {
   </button>
   <Modal v-if="open" title="查询耗时明细" wide @close="open = false">
     <div class="query-timing">
-      <select aria-label="选择查询记录" :value="pinned ? samples.indexOf(pinned) : -1"
-        @change="pinned = samples[Number(($event.target as HTMLSelectElement).value)]">
-        <option :value="-1">跟随当前结果 · 本标签最近 {{ samples.length }} 次请求</option>
-        <option v-for="(item, i) in samples" :key="item.started" :value="i">
-          {{ time(item) }}　{{ item.label }}{{ item.failed ? ' · 失败' : '' }}　{{ formatMs(totalMs(item)) }} ms　{{ item.rows }} 行
-        </option>
-      </select>
+      <el-select aria-label="选择查询记录" :model-value="pinned ? samples.indexOf(pinned) : -1"
+        @update:model-value="index => pinned = samples[index]">
+        <el-option :value="-1" :label="'跟随当前结果 · 本标签最近 ' + samples.length + ' 次请求'" />
+        <el-option v-for="(item, i) in samples" :key="item.started" :value="i"
+          :label="time(item) + '　' + item.label + (item.failed ? ' · 失败' : '') + '　' + formatMs(totalMs(item)) + ' ms　' + item.rows + ' 行'" />
+      </el-select>
       <div class="summary">
         <div>
           <strong>{{ formatMs(totalMs(selected)) }} ms</strong>
@@ -66,7 +65,6 @@ function show() {
 .query-duration { font-size: 11px; flex: none; font-variant-numeric: tabular-nums; color: var(--accent-dark); }
 @container (max-width: 620px) { .query-duration span { display: none; } }
 .query-timing { font-size: 12px; font-variant-numeric: tabular-nums; color: var(--text); }
-select { width: 100%; padding: 6px 8px; color: inherit; background: white; border: 1px solid var(--line); border-radius: 6px; }
 .summary { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 14px 0; flex-wrap: wrap; }
 .summary div { display: grid; gap: 4px; }
 .summary strong { font-size: 20px; color: var(--accent-dark); }

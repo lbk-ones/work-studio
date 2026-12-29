@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, nextTick, ref } from 'vue'
+import type { InputInstance } from 'element-plus'
 import { Pencil } from 'lucide-vue-next'
 import Modal from '../components/Modal.vue'
 import type { Session } from './workspace'
@@ -23,6 +24,7 @@ const limit = computed(() => info.value.pooled && !file.value ? info.value.maxCo
 const scope = computed(() => scopeNames(engine.value, info.value).join(' / ') || '未指定')
 const options = computed(() => Object.keys(profile.value.options ?? {}).join('、'))
 const editing = ref(false)
+const nameInput = ref<InputInstance>()
 const saving = ref(false)
 const name = ref('')
 const group = ref('')
@@ -31,6 +33,7 @@ function edit() {
   name.value = profile.value.name
   group.value = profile.value.group || ''
   editing.value = true
+  void nextTick(() => nameInput.value?.focus())
 }
 async function save() {
   if (saving.value || !name.value.trim()) return
@@ -52,10 +55,10 @@ async function save() {
       <header>
         <DbEngineIcon :engine="engine" :size="30" />
         <div><strong>{{ profile.name }}</strong><small>{{ connectionEngineName(profile) }} · {{ location }}</small></div>
-        <button v-if="!editing" class="db-btn" @click="edit"><Pencil :size="14" />编辑名称和分组</button>
+        <el-button v-if="!editing" type="primary" plain size="small" @click="edit"><Pencil :size="14" />编辑名称和分组</el-button>
       </header>
       <form v-if="editing" @submit.prevent="save">
-        <label>连接名称<el-input v-model="name" aria-label="连接名称" :disabled="saving" maxlength="200" /></label>
+        <label>连接名称<el-input ref="nameInput" v-model="name" aria-label="连接名称" :disabled="saving" maxlength="200" /></label>
         <label>分组<el-input v-model="group" aria-label="分组" :disabled="saving" maxlength="200" clearable placeholder="未分组" /></label>
         <p v-if="problem" role="alert" class="db-warning">{{ problem }}</p>
       </form>
@@ -116,9 +119,9 @@ header { display: flex; align-items: center; gap: 12px; padding: 13px 15px; back
 header div { flex: 1; min-width: 0; }
 strong { font-size: 15px; }
 small { display: block; margin-top: 4px; color: var(--muted); font-size: 12px; }
-header .db-btn { color: var(--accent-dark); }
+header .ep-button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 form { display: grid; gap: 10px; padding: 14px 4px 0; }
-form label { display: grid; grid-template-columns: 109px 1fr; align-items: center; }
+form label { display: grid; grid-template-columns: 109px minmax(0, 1fr); align-items: center; }
 section { padding: 14px 4px 0; }
 section + section { border-top: 1px solid var(--line); margin-top: 14px; }
 h3 { margin: 0; font-size: 13px; font-weight: 600; }

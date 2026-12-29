@@ -118,7 +118,7 @@ watch([() => props.tab.id, () => props.engine, () => objectKey(table.value)], ()
       <button v-for="(label, detail) in (relation ? groups : { ddl: '创建语句' })" :key="detail" class="db-btn" :class="{ picked: tab.detail === detail }"
         :disabled="busy" @click="emit('inspect', detail)">{{ label }}</button>
       <template v-if="tab.detail === 'columns' && columns.length">
-        <label class="db-search"><Search :size="13" /><input v-model="search" placeholder="搜索列、类型或注释" aria-label="搜索列、类型或注释" /></label>
+        <el-input v-model="search" :prefix-icon="Search" size="small" clearable placeholder="搜索列、类型或注释" aria-label="搜索列、类型或注释" />
         <button class="db-btn" title="复制选中列名，未勾选时复制全部列" @click="copy(listed.join(', '))"><Copy :size="13" />复制列名{{ selected.size ? ' · ' + selected.size : '' }}</button>
         <button class="db-btn" title="使用勾选的列生成查询" @click="emit('query', tableSQL(engine, table, listed))"><FileCode2 :size="13" />生成查询</button>
       </template>
@@ -213,7 +213,7 @@ watch([() => props.tab.id, () => props.engine, () => objectKey(table.value)], ()
 .detail-title small, .detail-title span { color: var(--muted); }
 .detail-title small { flex: 1; }
 .detail-tools { flex-wrap: wrap; }
-.detail-tools .db-search { max-width: 250px; min-width: 120px; flex: 1; margin-left: auto; }
+.detail-tools .ep-input { max-width: 250px; min-width: 120px; flex: 1; margin-left: auto; }
 .detail-scroll { flex: 1; overflow: auto; }
 .column-pages { display: flex; align-items: center; justify-content: flex-end; gap: 5px; padding: 4px 12px; border-top: 1px solid var(--line); color: var(--muted); }
 .detail-scroll table { width: 100%; border-spacing: 0; text-align: left; font-size: 12px; white-space: nowrap; }

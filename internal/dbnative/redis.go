@@ -240,7 +240,7 @@ func (r *redisAdapter) run(ctx context.Context, q p.DBRequest, ro bool) (p.DBRes
 		if q.Action == "nativeRead" && q.ObjectType == "REDIS MONITOR" && q.SQL == "INFO" {
 			return redisSnapshot(ctx, c)
 		}
-		if db, rest, ok := strings.Cut(strings.TrimSpace(q.SQL), " "); ok && strings.HasPrefix(db, "@") {
+		if db, rest, ok := strings.Cut(strings.TrimSpace(q.SQL), " "); q.ObjectType != "REDIS KEY" && ok && strings.HasPrefix(db, "@") {
 			q.Catalog, q.SQL = db[1:], rest
 		}
 	}
@@ -256,6 +256,9 @@ func (r *redisAdapter) run(ctx context.Context, q p.DBRequest, ro bool) (p.DBRes
 		opt.DB = settings.DB
 		c = redis.NewUniversalClient(&opt)
 		defer c.Close()
+	}
+	if q.ObjectType == "REDIS KEY" {
+		return redisKey(ctx, c, q, ro)
 	}
 	if q.Action == "objects" {
 		// Never use KEYS. Stop scanning as soon as the requested page is filled.

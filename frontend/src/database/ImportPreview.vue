@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import { AlertCircle, ArrowRight, ChevronLeft, ChevronRight, Search, X } from 'lucide-vue-next'
+import { AlertCircle, ArrowRight, ChevronLeft, ChevronRight, Search } from 'lucide-vue-next'
 import type { Column } from './api'
 import { importMapping } from './grid'
 import type { DataSlice, MappingReport } from './transfer'
@@ -53,28 +53,30 @@ watch(indexes, items => {
 <template>
   <section class="import-preview">
     <div class="preview-controls">
-      <button type="button" :class="{ selected: !preview }" @click="preview = false">列映射</button>
-      <button type="button" :class="{ selected: preview }" @click="preview = true">预览前 {{ source.rows.length }} 行</button>
+      <el-radio-group v-model="preview" aria-label="导入预览" size="small">
+        <el-radio-button :value="false">列映射</el-radio-button>
+        <el-radio-button :value="true">预览前 {{ source.rows.length }} 行</el-radio-button>
+      </el-radio-group>
       <span class="preview-space" />
       <template v-if="!preview">
-        <button type="button" :disabled="disabled" @click="reset('name')">按名称</button>
-        <button type="button" :disabled="disabled" @click="reset('position')">按顺序</button>
-        <button type="button" :disabled="disabled" @click="reset('skip')">全部跳过</button>
+        <el-button size="small" text :disabled="disabled" @click="reset('name')">按名称</el-button>
+        <el-button size="small" text :disabled="disabled" @click="reset('position')">按顺序</el-button>
+        <el-button size="small" text :disabled="disabled" @click="reset('skip')">全部跳过</el-button>
       </template>
       <small v-else>预览只显示长字段的前缀，导入时读取完整值</small>
     </div>
     <div class="preview-controls">
-      <label><Search :size="13" /><input v-model="search" placeholder="搜索源列或目标列" aria-label="搜索导入列" />
-        <button v-if="search" type="button" aria-label="清空列搜索" @click="search = ''"><X :size="13" /></button>
-      </label>
-      <button type="button" :class="{ selected: filter === 'all' }" @click="filter = 'all'">已映射 {{ report.mapped }} / {{ mapping.length }}</button>
-      <button type="button" :class="{ selected: filter === 'skipped' }" @click="filter = 'skipped'">跳过 {{ report.skipped }}</button>
-      <button v-if="report.errors.size" type="button" class="map-error" :class="{ selected: filter === 'errors' }" @click="filter = 'errors'">异常 {{ report.errors.size }}</button>
+      <el-input v-model="search" :prefix-icon="Search" size="small" clearable placeholder="搜索源列或目标列" aria-label="搜索导入列" />
+      <el-radio-group v-model="filter" size="small" aria-label="筛选列映射">
+        <el-radio-button value="all">已映射 {{ report.mapped }} / {{ mapping.length }}</el-radio-button>
+        <el-radio-button value="skipped">跳过 {{ report.skipped }}</el-radio-button>
+        <el-radio-button v-if="report.errors.size" value="errors">异常 {{ report.errors.size }}</el-radio-button>
+      </el-radio-group>
       <span class="preview-space" />
       <template v-if="indexes.length > size">
-        <button type="button" :disabled="offset === 0" aria-label="上一页导入列" @click="offset -= size"><ChevronLeft :size="14" /></button>
+        <el-button size="small" text :disabled="offset === 0" aria-label="上一页导入列" @click="offset -= size"><ChevronLeft :size="14" /></el-button>
         {{ offset + 1 }}–{{ offset + visible.length }}
-        <button type="button" :disabled="offset + size >= indexes.length" aria-label="下一页导入列" @click="offset += size"><ChevronRight :size="14" /></button>
+        <el-button size="small" text :disabled="offset + size >= indexes.length" aria-label="下一页导入列" @click="offset += size"><ChevronRight :size="14" /></el-button>
       </template>
     </div>
     <div class="preview-scroll" :key="offset + ':' + filter + ':' + preview">
@@ -115,14 +117,9 @@ watch(indexes, items => {
 
 <style scoped>
 .import-preview { display: flex; min-height: 0; flex-direction: column; gap: 7px; }
-.preview-controls, .preview-controls label { display: flex; align-items: center; gap: 6px; }
+.preview-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .preview-space { flex: 1; }
-.preview-controls button { display: inline-flex; align-items: center; background: transparent; border: none; padding: 4px 7px; white-space: nowrap; border-radius: 5px; color: #555e77; }
-.preview-controls button:hover, .preview-controls button.selected { background: #efecff; color: var(--accent-dark); }
-.preview-controls button:disabled { opacity: .5; cursor: default; }
-.preview-controls label { width: min(255px, 35%); gap: 6px; height: 28px; padding: 0 8px; border: 1px solid #dce0ed; border-radius: 6px; }
-.preview-controls label:focus-within { border-color: var(--accent); }
-.preview-controls input { flex: 1; min-width: 0; outline: none; border: none; }
+.preview-controls .ep-input { width: min(255px, 35%); }
 .preview-scroll { overflow: auto; min-height: 98px; height: min(255px, 30dvh); border: 1px solid var(--line); border-radius: 7px; }
 table { width: 100%; border-spacing: 0; font-size: 12px; text-align: left; }
 th, td { padding: 5px 9px; max-width: 220px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; border-bottom: 1px solid var(--line); }
@@ -133,7 +130,7 @@ th small { display: block; color: var(--accent); font-weight: 400; margin-top: 3
 .mapping-table th:nth-child(4) { width: 27%; }
 .mapping-table td:last-child { white-space: normal; overflow-wrap: anywhere; }
 .skipped, .null { color: #8a93ac; }
-.preview-controls .map-error, .map-error { color: #ae2544; }
+.map-error { color: #ae2544; }
 .preview-empty { padding: 20px; text-align: center; color: var(--muted); }
 .required-warning { color: #a16a21; font-size: 11px; overflow-wrap: anywhere; }
 </style>

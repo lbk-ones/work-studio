@@ -108,10 +108,9 @@ onUnmounted(() => clearTimeout(timer))
 <template>
   <aside class="commands" aria-label="SSH / SFTP 常用命令">
     <h3><Terminal :size="16" />常用命令</h3>
-    <div class="sections" role="group" aria-label="命令分类">
-      <button v-for="section in sections" :key="section" type="button" :aria-pressed="current === section"
-        @click="current = section; error = ''">{{ section }}</button>
-    </div>
+    <el-radio-group v-model="current" size="small" class="sections" aria-label="命令分类" @change="error = ''">
+      <el-radio-button v-for="section in sections" :key="section" :value="section">{{ section }}</el-radio-button>
+    </el-radio-group>
     <p>{{ examples.help }}</p>
     <div v-for="[label, command] in examples.commands" :key="label" class="snippet">
       <div>{{ label }}</div>
@@ -136,11 +135,8 @@ p, small { line-height: 1.6; color: var(--muted); }
 small { font-size: 11px; }
 button { border: 0; border-radius: 6px; background: transparent; color: var(--muted); }
 button:hover { color: var(--accent-dark); }
-.sections {
-  padding: 3px; display: flex; background: #e9ebf4; border-radius: 8px;
-  button { flex: 1; padding: 6px 3px; white-space: nowrap; }
-  [aria-pressed=true] { color: var(--accent-dark); background: white; box-shadow: var(--shadow); font-weight: 650; }
-}
+.sections .ep-radio-button { flex: 1; }
+.sections :deep(.ep-radio-button__inner) { width: 100%; }
 .snippet {
   display: grid; align-items: center; grid-template-columns: minmax(0, 1fr) 30px; gap: 4px 8px;
   padding: 10px 8px 10px 12px; border-radius: 8px; border: 1px solid var(--line); background: white;

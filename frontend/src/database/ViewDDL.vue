@@ -45,7 +45,7 @@ function openEditor() {
         <span>{{ columns.length }} 列</span>
       </div>
       <label class="view-name">视图名
-        <input v-model="name" aria-label="视图名" autocomplete="off" spellcheck="false" placeholder="输入视图名，无需引号" />
+        <el-input v-model="name" aria-label="视图名" autocomplete="off" spellcheck="false" placeholder="输入视图名，无需引号" />
       </label>
       <p v-if="otherDatabase" class="warning" role="status">
         执行前请切换到目标数据库「{{ table.catalog }}」。脚本不会自动切换数据库。
@@ -53,7 +53,7 @@ function openEditor() {
       <p v-if="notice" class="warning" role="status">{{ notice }}</p>
       <div class="heading">
         <b>DDL 预览</b>
-        <label v-if="result.comments"><input v-model="nativeComments" type="checkbox" />附加 COMMENT ON 语句</label>
+        <el-checkbox v-if="result.comments" v-model="nativeComments" size="small">附加 COMMENT ON 语句</el-checkbox>
       </div>
       <pre v-if="result.sql" tabindex="0" aria-label="视图 DDL 预览"><code>{{ result.sql }}</code></pre>
       <p v-if="result.issue || copyIssue" class="issue" role="alert">{{ result.issue || copyIssue }}</p>
@@ -73,19 +73,13 @@ function openEditor() {
 
 <style scoped>
 .view-ddl { display: grid; gap: 12px; grid-template-columns: minmax(0, 1fr); font-size: 13px; }
-.source, .view-name, .heading, .heading label, .view-actions { display: flex; align-items: center; gap: 8px; }
-.source, .heading label, p { font-size: 12px; color: var(--muted); }
+.source, .view-name, .heading, .view-actions { display: flex; align-items: center; gap: 8px; }
+.source, p { font-size: 12px; color: var(--muted); }
 .source strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); }
 .source span { flex: none; }
 .view-name { font-weight: 600; }
-.view-name input {
-  flex: 1; min-width: 0; height: 32px; padding: 0 10px; color: var(--text); font-size: 13px;
-  background: white; border: 1px solid var(--line); border-radius: 6px;
-}
-.view-name input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px #6f5be918; outline: none; }
+.view-name .ep-input { flex: 1; min-width: 0; }
 .heading { justify-content: space-between; }
-.heading label { cursor: pointer; gap: 4px; }
-.heading input { margin: 0; accent-color: var(--accent); }
 pre {
   margin: -4px 0 0; padding: 12px 14px; min-height: 90px; max-height: min(42dvh, max(100px, 100dvh - 380px)); overflow: auto; user-select: text;
   background: #f7f8fd; border: 1px solid var(--line); border-radius: 8px; color: #393e60;

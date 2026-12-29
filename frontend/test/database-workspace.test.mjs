@@ -3,7 +3,8 @@ import assert from 'node:assert/strict'
 import { fileURLToPath } from 'node:url'
 import { createServer } from 'vite'
 import vue from '@vitejs/plugin-vue'
-import { effectScope, h, nextTick, reactive } from 'vue'
+import { createSSRApp, effectScope, h, nextTick, reactive } from 'vue'
+import { ElButton, ElInput, ElOption, ElSelect, ID_INJECTION_KEY, ZINDEX_INJECTION_KEY } from 'element-plus'
 import { renderToString } from 'vue/server-renderer'
 import { CompletionContext, snippet } from '@codemirror/autocomplete'
 import { keywordCompletionSource } from '@codemirror/lang-sql'
@@ -35,9 +36,18 @@ const server = await createServer({
       if (id === '\0mock:studio') return 'export const api = {}, useStudio = () => ({}), copyText = () => {}, formatBytes = String;' +
         'export function errorText(error) { return error.message }'
     },
-  }, vue({ template: { compilerOptions: { isCustomElement: tag => tag === 'el-button' } } })],
+  }, vue()],
 })
 after(() => server.close())
+
+function renderWorkspace(node) {
+  const app = createSSRApp(() => node)
+  app.provide(ID_INJECTION_KEY, { prefix: 1, current: 0 })
+  app.provide(ZINDEX_INJECTION_KEY, { current: 0 })
+  for (const component of [ElButton, ElInput, ElSelect, ElOption]) app.use(component)
+  return renderToString(app)
+}
+
 const { useWorkspace, closeTargets, completeColumns, canAutoReconnect } = await server.ssrLoadModule('/src/database/workspace.ts')
 const { metadataSource, parserFor, irisCompletion, expandStar, resolveTable } = await server.ssrLoadModule('/src/database/sqlCompletion.ts')
 const { templatesFor } = await server.ssrLoadModule('/src/database/sqlTemplates.ts')
@@ -54,6 +64,63 @@ test('two-part table references respect the current catalog even when another ca
     assert.equal(await resolveTable(engine, hints, [current.schema, current.name]), current)
     assert.equal(await resolveTable(engine, hints, [other.catalog, other.schema, other.name]), other)
   }
+})
+
+test('F11 toggles one shared workspace without changing native maximisation', async t => {
+  const { workspaceShortcut, workspaceExpanded, maximised } = await server.ssrLoadModule('/src/windowControls.ts')
+  const { default: WindowControls } = await server.ssrLoadModule('/src/components/WindowControls.vue')
+  const native = maximised.value
+  t.after(() => { workspaceExpanded.value = false })
+  function press(options = {}) {
+    const event = new Event('keydown', { cancelable: true })
+    Object.assign(event, { key: 'F11', ...options })
+    workspaceShortcut(event)
+    return event
+  }
+  for (const options of [{ key: 'F10' }, { ctrlKey: true }, { metaKey: true }, { altKey: true }, { shiftKey: true }, { isComposing: true }])
+    assert.equal(press(options).defaultPrevented, false)
+  assert.equal(workspaceExpanded.value, false)
+  const panel = () => renderWorkspace(h(WindowControls, { embedded: true }))
+  assert.doesNotMatch(await panel(), /window-controls/)
+  const first = press()
+  assert.ok(first.defaultPrevented && first.cancelBubble)
+  assert.ok(press({ repeat: true }).defaultPrevented)
+  assert.equal(workspaceExpanded.value, true)
+  assert.equal(maximised.value, native)
+  for (const html of [await panel(), await renderWorkspace(h(WindowControls))]) {
+    for (const label of ['退出全屏', '窗口置顶', '最小化', native ? '还原' : '最大化', '退出程序'])
+      assert.ok(html.includes('aria-label="' + label + '"'), label)
+  }
+  press()
+  assert.equal(workspaceExpanded.value, false)
+  assert.equal(maximised.value, native)
+})
+
+test('Escape leaves popups, terminal input and editor shortcuts to their owners', async t => {
+  const { workspaceEscape, workspaceExpanded } = await server.ssrLoadModule('/src/windowControls.ts')
+  const saved = { Element: globalThis.Element, document: globalThis.document }
+  t.after(() => {
+    workspaceExpanded.value = false
+    for (const [name, value] of Object.entries(saved)) {
+      if (value === undefined) delete globalThis[name]
+      else globalThis[name] = value
+    }
+  })
+  let visible = true
+  globalThis.Element = class { closest(selector) { return selector === '.xterm' } }
+  globalThis.document = { querySelectorAll: () => [{ getClientRects: () => visible ? [{}] : [] }] }
+  const escape = { key: 'Escape', preventDefault() { this.defaultPrevented = true } }
+  workspaceExpanded.value = true
+  workspaceEscape(escape)
+  assert.equal(workspaceExpanded.value, true)
+  visible = false
+  for (const options of [{ target: new Element() }, { defaultPrevented: true }, { isComposing: true }, { repeat: true }]) {
+    workspaceEscape({ ...escape, ...options })
+    assert.equal(workspaceExpanded.value, true)
+  }
+  workspaceEscape(escape)
+  assert.equal(workspaceExpanded.value, false)
+  assert.equal(escape.defaultPrevented, true)
 })
 
 test('the two title bars share one pin state and only reflect successful native changes', async () => {
@@ -124,6 +191,40 @@ function pooled(t, run, maxConnections = 5) {
   Object.assign(ws.session.connection, { pooled: true, maxConnections })
   return ws
 }
+
+test('Redis key writes respect the selected DB, connection state and existing command workspace', async t => {
+  const sent = []
+  const ws = open(t, async (id, request) => {
+    sent.push([id, request])
+    return response({ affected: 1 })
+  })
+  const key = 'x "key"\n数据'
+  const change = { op: 'update', type: 'string', key, previous: 'hello', value: '' }
+  await assert.rejects(ws.writeRedisKey('3', change), /Redis/)
+  ws.session.profile.engine = 'redis'
+  ws.session.connection.catalog = '0'
+  const draft = ws.tab.value
+  draft.sql = 'GET "draft"'
+  draft.results.push({ id: 10, pages: [], page: 0 })
+  await ws.writeRedisKey('3', change)
+  const [id, request] = sent[0]
+  assert.equal(id, 'a')
+  assert.deepEqual([request.action, request.objectType, request.catalog], ['query', 'REDIS KEY', '3'])
+  assert.deepEqual(JSON.parse(request.sql), change)
+  assert.equal(ws.tab.value, draft)
+  assert.equal(ws.tabs.value.length, 1)
+  assert.equal(draft.sql, 'GET "draft"')
+  assert.equal(draft.results.length, 1)
+  assert.equal(ws.history.value.length, 0)
+  for (const source of [ws.session.connection, ws.session.profile]) {
+    source.readOnly = true
+    await assert.rejects(ws.writeRedisKey('3', change), /只读/)
+    source.readOnly = false
+  }
+  ws.session.expired = true
+  await assert.rejects(ws.writeRedisKey('3', change), /重新连接/)
+  assert.equal(sent.length, 1)
+})
 
 test('native creation checks the selected database and retains the current query and result tabs', async t => {
   const sent = []
@@ -1004,7 +1105,7 @@ test('PostgreSQL keyless tables and views show the Agent preview warning without
     assert.deepEqual(sent.map(r => r.action), ['describe', 'browse'])
     assert.equal(sent[1].objectType, type)
     assert.equal(sent[1].sql, 'SELECT * FROM "public"."books"')
-    const html = await renderToString(h(ResultPane, {
+    const html = await renderWorkspace(h(ResultPane, {
       session: ws.session, tab: ws.tab.value, busy: false, gridBusy: false, fullscreen: false, collapsed: false,
     }))
     assert.ok(html.includes(message))
@@ -1084,7 +1185,7 @@ test('mixed batches group statuses and errors, keeping empty queries and RETURNI
   assert.equal(empty.refresh.operation.sql, 'SELECT * FROM books WHERE 1 = 0')
   assert.equal(returning.cursor, 'returning')
   assert.equal(returning.refresh, undefined)
-  const render = () => renderToString(h(ResultPane, {
+  const render = () => renderWorkspace(h(ResultPane, {
     session: ws.session, tab: item, busy: false, gridBusy: false, fullscreen: false, collapsed: false,
   }))
   const html = await render()
@@ -1455,7 +1556,7 @@ test('an incomplete definition stays read-only and can be retried without discar
     return response({ rows: [], columns: [{ name: 'id', type: 'INTEGER' }] })
   })
   await ws.openObject(table, 'data')
-  const render = () => renderToString(h(ResultPane, {
+  const render = () => renderWorkspace(h(ResultPane, {
     session: ws.session, tab: ws.tab.value, busy: false, gridBusy: false, fullscreen: false, collapsed: false,
   }))
   const blocked = await render()
@@ -1761,7 +1862,7 @@ test('sidebar distinguishes closing, discarding a session record and hiding a sa
   const ws = open(t, () => assert.fail('listing scripts must not execute SQL'))
   const draft = ws.newTab('query', 'SELECT 1', undefined, '未保存草稿')
   ws.closeTab(draft)
-  const html = await renderToString(h(ScriptSidebar, {
+  const html = await renderWorkspace(h(ScriptSidebar, {
     opened: ws.scripts.value, closed: ws.closedScripts.value, current: ws.current.value,
     disabled: false, loading: false, closeDisabled: true, saved: [{ id: 'sample', name: '统计', scope: 'shop' }],
   }))
@@ -2034,7 +2135,7 @@ test('reactive openGauss sessions route browsing, completion, row edits and expo
     assert.equal(ws.session.profile.engine, engine)
     assert.equal(sent.at(-1).sql, 'SELECT * FROM `biz`.`books`\nORDER BY id')
     const page = ws.page.value.response
-    const render = () => renderToString(h(ResultPane, {
+    const render = () => renderWorkspace(h(ResultPane, {
       session: ws.session, tab: ws.tab.value, busy: false, gridBusy: false, fullscreen: false, collapsed: false,
     }))
     assert.match(await render(), /aria-label="编辑行"/)
@@ -2342,7 +2443,7 @@ test('column navigation opens the correct structure page, preserves script retur
   await ws.openObject(table, 'columns', undefined, 'field_175')
   assert.equal(ws.backTarget.value.tab, script)
   const detail = ws.tab.value
-  const html = await renderToString(h(Detail, { engine: 'mysql', tab: detail, busy: false, readOnly: true }))
+  const html = await renderWorkspace(h(Detail, { engine: 'mysql', tab: detail, busy: false, readOnly: true }))
   assert.match(html, /aria-current="true"[^>]*><td[^>]*><input[^>]*aria-label="选择 field_175"/)
   assert.doesNotMatch(html, /aria-label="选择 field_0"/)
   await ws.activateTab(script)
@@ -2361,7 +2462,7 @@ test('the structure page displays exact decimal scale only when known, without d
     { name: 'integer', type: 'INT', size: 10, scale: 0 },
     { name: 'legacy', type: 'NUMBER', size: 0, scale: null },
   ]
-  const html = await renderToString(h(Detail, {
+  const html = await renderWorkspace(h(Detail, {
     engine: 'dm', tab: { table, detail: 'columns', description: response({ columns }) }, busy: false, readOnly: false,
   }))
   assert.match(html, /title="DECIMAL\(18,2\)"[^>]*>18,2</)

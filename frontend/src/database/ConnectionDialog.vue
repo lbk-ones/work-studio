@@ -370,14 +370,14 @@ async function pickFile() {
             <div v-if="!loading && versions.incompatible" class="java-mismatch" role="status">
               <CircleAlert :size="14" />
               <div>{{ location }}使用 JDK {{ versions.java }}，当前驱动需要 JDK {{ requiredJava(driver) }} 或更高版本。可先下载驱动并保存配置。
-                <button v-if="versions.alternative" type="button" class="terms" :disabled="!!busy"
-                  @click="selectDriver(versions.alternative.id)">改用 {{ versions.alternative.name }} {{ versions.alternative.version }}（JDK {{ requiredJava(versions.alternative) }}+）</button>
+                <el-button v-if="versions.alternative" type="primary" link class="terms" :disabled="!!busy"
+                  @click="selectDriver(versions.alternative.id)">改用 {{ versions.alternative.name }} {{ versions.alternative.version }}（JDK {{ requiredJava(versions.alternative) }}+）</el-button>
                 <template v-else>请升级{{ location }}使用的 JDK。</template>
               </div>
             </div>
             <p>{{ driver.detail }} · {{ formatBytes(driver.size) }}</p>
             <p v-if="template.id === 'iris'">下载或使用驱动即表示接受
-              <button type="button" class="terms" @click="irisTerms">InterSystems 使用条款</button>。
+              <el-button type="primary" link class="terms" @click="irisTerms">InterSystems 使用条款</el-button>。
             </p>
             <p v-if="template.id === 'hive'">通过 HiveServer2 二进制协议连接。暂不支持 HTTP、ZooKeeper 和 Kerberos。</p>
             <code :title="driver.class">{{ driver.class }}</code>
@@ -398,7 +398,7 @@ async function pickFile() {
               @blur="!invalidAddress && resetAddress()" />
           </el-form-item>
           <p v-if="invalidAddress" class="jdbc-error" role="alert">{{ invalidAddress }}
-            <button type="button" class="terms" :disabled="!!busy" @click="resetAddress">恢复表单地址</button>
+            <el-button type="primary" link class="terms" :disabled="!!busy" @click="resetAddress">恢复表单地址</el-button>
           </p>
           <p v-else>粘贴地址可自动填写下方连接信息。账号和密码请单独填写。</p>
         </div>
@@ -509,7 +509,7 @@ async function pickFile() {
             <el-checkbox :model-value="!pool.disableReconnect" @update:model-value="value => pool.disableReconnect = !value">自动重连</el-checkbox>
           </div>
           <p>取消超时后会强制断开对应连接。重连不会重放 SQL，也无法恢复原事务或游标。</p>
-          <button v-if="optionsPool" class="terms" type="button" :disabled="!!busy" @click="Object.assign(pool, poolValues())">恢复连接池默认值</button>
+          <el-button v-if="optionsPool" type="primary" link class="terms" :disabled="!!busy" @click="Object.assign(pool, poolValues())">恢复连接池默认值</el-button>
         </details>
         <div class="colors" aria-label="连接标记颜色">
           连接标记
@@ -575,7 +575,7 @@ aside { min-height: 0; display: flex; flex-direction: column; gap: 10px; border-
 .pool-grid { display: grid; grid-template-columns: repeat(auto-fit,minmax(210px,1fr)); margin-top: 8px; gap: 6px 18px; }
 .pool-grid label:not(.ep-checkbox) { display: grid; align-items: center; grid-template-columns: 1fr 76px 26px; gap: 6px; color: var(--muted); }
 .pool-grid .ep-input-number { width: 100%; }
-.terms { padding: 0; border: 0; background: none; color: var(--accent); text-decoration: underline; font: inherit; }
+.terms { white-space: normal; text-align: left; text-decoration: underline; font: inherit; }
 p, .cert-line, .colors { font-size: 12px; line-height: 1.5; color: var(--muted); }
 .installed, .warning, .plain, .cert-line, .options, .actions, .colors { display: flex; gap: 7px; align-items: center; }
 svg { flex-shrink: 0; }

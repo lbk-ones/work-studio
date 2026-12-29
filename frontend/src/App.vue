@@ -1,14 +1,15 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, onMounted, onUnmounted, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { Events, Window } from '@wailsio/runtime'
+import { Events } from '@wailsio/runtime'
 import zhCn from 'element-plus/es/locale/lang/zh-cn'
-import { Activity, CheckCircle2, ChevronRight, CircleAlert, Copy, Minus, Settings, Square, X } from 'lucide-vue-next'
-import { activeNavigation, groups, loadNavigation, navKey } from './navigation'
+import { Activity, CheckCircle2, ChevronRight, CircleAlert } from 'lucide-vue-next'
+import { activeNavigation } from './navigation'
+import AppSidebar from './components/AppSidebar.vue'
 import { api, errorText, useStudio, type AgentSetupTask } from './studio'
 import { useUpdate } from './update'
-import { maximised, toggleMaximise, windowState } from './windowControls'
-import WindowPin from './components/WindowPin.vue'
+import { titleDoubleClick, windowState, workspaceEscape, workspaceExpanded as expanded, workspaceShortcut } from './windowControls'
+import WindowControls from './components/WindowControls.vue'
 import ImportDialog from './components/ImportDialog.vue'
 import RunDialog from './components/RunDialog.vue'
 import Modal from './components/Modal.vue'
@@ -43,37 +44,18 @@ const explicitQuit = computed(() => store.closeRequest === 'quit')
 const emptyValues = [undefined, null]
 const mac = computed(() => store.info ? store.info.platform === 'darwin' : /Mac/.test(navigator.userAgent))
 const closeToTray = computed(() => store.info?.tray && !store.info.quitOnClose)
-const closeLabel = computed(() => closeToTray.value ? '隐藏到托盘' : '关闭窗口')
 const active = computed(() => activeNavigation(route.path))
-
-const savedNavigation = loadNavigation()
-const compact = ref(savedNavigation.compact)
-const folded = ref(savedNavigation.folded)
-const toggleLabel = computed(() => compact.value ? '展开侧栏' : '折叠侧栏')
-const navigation = ref<HTMLElement>()
-function revealMenuItem() {
-  const nav = navigation.value
-  if (nav && nav.scrollHeight > nav.clientHeight)
-    nav.querySelector('.nav-item.selected')?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
-}
-watch([active, compact, () => terminals.expanded], () => nextTick(revealMenuItem))
-
-watch([compact, folded], ([compact, folded]) => {
-  try {
-    localStorage.setItem(navKey, JSON.stringify({ compact, folded }))
-  } catch { /* The navigation remains usable without persistent storage. */ }
-})
-
-function toggleGroup(id: string) {
-  folded.value = folded.value.includes(id) ? folded.value.filter(key => key !== id) : [...folded.value, id]
-}
+const embeddedTitlebar = computed(() => route.meta.embeddedTitlebar === true)
+watch(expanded, windowState)
 
 let refreshTimer: ReturnType<typeof setTimeout>
 const off: (() => void)[] = []
 onMounted(() => {
-  revealMenuItem()
   windowState()
   window.addEventListener('resize', windowState)
+  window.addEventListener('focus', windowState)
+  window.addEventListener('keydown', workspaceShortcut, true)
+  window.addEventListener('keydown', workspaceEscape)
   off.push(Events.On('studio:changed', () => {
     clearTimeout(refreshTimer)
     refreshTimer = setTimeout(() => { void store.refresh() }, 150)
@@ -99,6 +81,9 @@ onMounted(() => {
 onUnmounted(() => {
   for (const unsubscribe of off) unsubscribe()
   window.removeEventListener('resize', windowState)
+  window.removeEventListener('focus', windowState)
+  window.removeEventListener('keydown', workspaceShortcut, true)
+  window.removeEventListener('keydown', workspaceEscape)
   clearTimeout(refreshTimer)
 })
 
@@ -114,61 +99,23 @@ async function quit(action: 'tray' | 'exit' | 'quit') {
 
 <template>
   <el-config-provider namespace="ep" :locale="zhCn" :empty-values="emptyValues">
-    <div class="desktop" :class="{ 'platform-mac': mac, 'compact-nav': compact, 'terminal-expanded': terminals.expanded }">
-      <header class="titlebar">
-        <div v-if="!mac && terminals.expanded" class="title-brand">
+    <div class="desktop" :class="{ 'platform-mac': mac, 'terminal-expanded': terminals.expanded, 'workspace-expanded': expanded }">
+      <header v-if="!expanded || !embeddedTitlebar" class="titlebar" @dblclick="!mac && titleDoubleClick($event)">
+        <div v-if="!mac && terminals.expanded && !expanded" class="title-brand">
           <img src="/mark.svg" alt=""><span>Work Studio</span>
         </div>
-        <div class="title-drag" @dblclick="!mac && toggleMaximise()">
+        <div class="title-drag">
           <span v-if="mac" class="mac-title">Work Studio</span>
           <div v-else class="breadcrumb">
             <template v-if="active?.section"><span>{{ active.section }}</span><ChevronRight :size="12" /></template>
             <strong>{{ route.meta.title }}</strong>
           </div>
         </div>
-        <WindowPin />
-        <div v-if="!mac" class="window-controls">
-          <el-button text title="最小化" aria-label="最小化" @click="Window.Minimise()"><Minus :size="15" /></el-button>
-          <el-button text :title="maximised ? '还原' : '最大化'" :aria-label="maximised ? '还原' : '最大化'" @click="toggleMaximise">
-            <Copy v-if="maximised" :size="13" /><Square v-else :size="12" />
-          </el-button>
-          <el-button text class="window-close" :title="closeLabel" :aria-label="closeLabel" @click="Window.Close()"><X :size="16" /></el-button>
-        </div>
+        <WindowControls :mac="mac" :hide-expand="embeddedTitlebar" />
       </header>
 
       <div class="workspace">
-        <aside class="sidebar">
-          <div class="sidebar-brand">
-            <img src="/mark.svg" :alt="compact ? 'Work Studio' : ''">
-            <strong v-if="!compact">Work Studio</strong>
-          </div>
-          <button type="button" class="nav-toggle" :title="toggleLabel" :aria-label="toggleLabel"
-                  aria-controls="navigation" :aria-expanded="!compact" @click="compact = !compact">
-            <ChevronRight :size="16" :stroke-width="2.25" aria-hidden="true" />
-          </button>
-          <nav id="navigation" ref="navigation" class="navigation" aria-label="主导航">
-            <section v-for="group in groups" :key="group.id" class="nav-section" :class="{ standalone: !group.collapsible }" :aria-label="group.name">
-              <button v-if="!compact && group.collapsible" type="button" class="nav-heading" :aria-expanded="!folded.includes(group.id)"
-                      :aria-controls="'nav-' + group.id" @click="toggleGroup(group.id)">
-                {{ group.name }}<ChevronRight :size="14" />
-              </button>
-              <div v-show="compact || !folded.includes(group.id)" :id="'nav-' + group.id" class="nav-links">
-                <RouterLink v-for="item in group.items" :key="item.path" :to="item.path" class="nav-item"
-                            :class="{ selected: item === active?.item }" :aria-label="item.name" :title="compact ? item.name : undefined">
-                  <component :is="item.icon" :size="16" :stroke-width="1.8" />
-                  <span v-if="compact" class="nav-label"><span v-for="(line, i) in item.lines" :key="i">{{ line }}</span></span>
-                  <span v-else>{{ item.name }}</span>
-                  <span v-if="item.path === '/executions' && store.overview?.running" class="nav-count">{{ store.overview.running }}</span>
-                </RouterLink>
-              </div>
-            </section>
-          </nav>
-          <div class="sidebar-bottom">
-            <RouterLink to="/settings" class="nav-item" :class="{ selected: route.path === '/settings' }" aria-label="设置">
-              <Settings :size="16" /><span>设置</span>
-            </RouterLink>
-          </div>
-        </aside>
+        <AppSidebar :path="route.path" :running="store.overview?.running" :concealed="terminals.expanded || expanded" />
         <main class="main-area" @keydown.capture="terminalShortcut">
           <TerminalSessionBar v-if="terminals.expanded" />
           <div v-if="store.error" class="inline-error app-error" role="alert"><CircleAlert :size="17" />{{ store.error }}<el-button type="primary" text @click="store.refresh()">重试</el-button></div>

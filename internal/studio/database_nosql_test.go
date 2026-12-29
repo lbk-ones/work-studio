@@ -238,6 +238,22 @@ func TestNativeDatabase(t *testing.T) {
 			if r, err := s.DatabaseRun(t.Context(), ro.SessionID, p.DBRequest{Action: "query", SQL: query}); err != nil || len(r.Rows) == 0 {
 				t.Fatalf("read-only query failed: %v %s", err, r.Error)
 			}
+			if cfg.Engine == "redis" {
+				edit := p.DBRequest{Action: "query", Catalog: info.Catalog, ObjectType: "REDIS KEY",
+					SQL: fmt.Sprintf(`{"op":"update","type":"hash","key":%q,"field":"a","previous":"1","value":"changed"}`, name)}
+				if r, err := s.DatabaseRun(t.Context(), ro.SessionID, edit); err == nil && r.Error == "" {
+					t.Fatal("read-only Redis key edit allowed")
+				}
+				if call(edit).Affected != 1 {
+					t.Fatal("Redis key edit did not affect a row")
+				}
+				detail := call(p.DBRequest{Action: "nativeRead", Catalog: info.Catalog, ObjectType: "REDIS KEY",
+					SQL: fmt.Sprintf(`{"op":"read","key":%q}`, name)})
+				if len(detail.Rows) != 2 || cellAt(detail, 0, 0) != "hash" ||
+					(cellAt(detail, 0, 5) != "changed" && cellAt(detail, 1, 5) != "changed") {
+					t.Fatal("missing updated Redis hash field")
+				}
+			}
 		})
 	}
 }

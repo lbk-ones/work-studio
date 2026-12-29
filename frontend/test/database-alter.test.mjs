@@ -4,7 +4,7 @@ import test from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { createServer } from 'vite'
 import vue from '@vitejs/plugin-vue'
-import { createSSRApp } from 'vue'
+import { createSSRApp, h } from 'vue'
 import { renderToString } from 'vue/server-renderer'
 import { qualified, quote } from '../src/database/dialect.ts'
 import {
@@ -396,7 +396,7 @@ test('OLAP alter dialog exposes table, field and dedicated index operations', as
   const server = await createServer({
     root: fileURLToPath(new URL('../', import.meta.url)), configFile: false, logLevel: 'silent',
     server: { middlewareMode: true, hmr: false, watch: null }, optimizeDeps: { noDiscovery: true },
-    plugins: [vue({ template: { compilerOptions: { isCustomElement: tag => tag === 'el-button' } } })],
+    plugins: [vue()],
   })
   t.after(() => server.close())
   const { default: AlterTable } = await server.ssrLoadModule('/src/database/AlterTable.vue')
@@ -404,6 +404,9 @@ test('OLAP alter dialog exposes table, field and dedicated index operations', as
     const { target } = olapTarget(engine)
     const render = selected => {
       const app = createSSRApp(AlterTable, { target, selected })
+      for (const name of ['Button', 'Input', 'Checkbox', 'Select', 'Option']) {
+        app.component('El' + name, (props, { slots }) => h('el-' + name.toLowerCase(), props, slots.default?.()))
+      }
       app.component('el-dialog', { inheritAttrs: false, setup: (_, { slots }) => () => slots.default() })
       return renderToString(app)
     }

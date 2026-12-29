@@ -129,7 +129,7 @@ async function removeArtifacts() {
     <div class="list-toolbar artifact-toolbar">
       <div class="row-actions artifact-filters">
         <el-input v-model="search" clearable class="search-box" aria-label="搜索制品"
-          placeholder="文件名、相对路径、SHA-256 或 #编号" @keydown.esc="search = ''">
+          placeholder="文件名、相对路径、SHA-256 或 #编号" @keydown.esc="if (search) { $event.stopPropagation(); search = '' }">
           <template #prefix><Search :size="16" /></template>
         </el-input>
         <el-checkbox v-if="!executionId" v-model="groupArtifacts">按项目分组</el-checkbox>

@@ -179,9 +179,9 @@ const meters = computed(() => {
       <template v-if="live">
         <div class="list-toolbar">
           <h2><ChartNoAxesCombined :size="18" />实时趋势 <small>每 15 秒采样 · 本次连接</small></h2>
-          <div class="ranges" role="group" aria-label="趋势时间范围">
-            <button v-for="m in [5, 15, 30]" :key="m" :aria-pressed="minutes === m" @click="minutes = m">{{ m }} 分钟</button>
-          </div>
+          <el-radio-group v-model="minutes" size="small" aria-label="趋势时间范围">
+            <el-radio-button v-for="m in [5, 15, 30]" :key="m" :value="m">{{ m }} 分钟</el-radio-button>
+          </el-radio-group>
         </div>
         <p v-if="chartError" class="inline-error" role="alert">读取趋势失败。{{ chartError }}</p>
         <section v-else class="trends">
@@ -252,9 +252,6 @@ small { font-size: 12px; font-weight: 400; }
 .meter small { grid-column: 1 / -1; font-size: 11px; }
 .list-toolbar { margin-top: 4px; }
 .list-toolbar h2 small { margin-left: 5px; }
-.ranges { display: flex; gap: 3px; background: white; border-radius: 8px; padding: 3px; border: 1px solid var(--line); }
-.ranges button { font-size: 12px; color: var(--muted); padding: 5px 11px; border-radius: 5px; background: transparent; border: 0; }
-.ranges button[aria-pressed=true] { background: #efedff; color: var(--accent-dark); font-weight: 600; }
 .trends { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .devices { grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); align-items: start; }
 .devices section { padding: 16px 18px; }

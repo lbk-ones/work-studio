@@ -6,6 +6,7 @@ import { beginQuery, recordQuery, type QuerySample } from './queryTiming'
 import { completeColumns, createDescriptionCache } from './descriptionCache'
 import { dialect, objectKey, quote, scopeNames, sqlEngine, tableSQL } from './dialect'
 import { nativeEngine } from './engineTemplate'
+import { keyRequest, type RedisWrite } from './redisKey'
 import { nativeCreateCommand, type NativeCreate } from './nativeCreate'
 import { capabilities, relationKind, type Scope } from './metadata'
 import { defaultEditorScope, editorScope, scopeRequest } from './editorScope'
@@ -333,6 +334,20 @@ export function useWorkspace(session: Session, visible = () => true) {
     metadataBusy.value++
     try { return await request(metaLane.value ? { ...req, lane: 'meta' } : req) }
     finally { metadataBusy.value-- }
+  }
+  const writeRedisKey: RedisWrite = async (catalog, change) => {
+    if (engine.value !== 'redis' || session.closing || session.expired) throw new Error('请重新连接 Redis')
+    if (readOnly.value) throw new Error('当前连接为只读模式')
+    if (session.busy || busy.value) throw new Error('连接正在使用，请稍后重试')
+    const operation = keyRequest(catalog, change)
+    let removed = false
+    await task('保存 Redis 键', async job => {
+      job.write = true
+      const response = await request(operation, job)
+      if (response.affected !== 1) throw new Error('未确认键已更新，请刷新后核对')
+      removed = change.op === 'remove' && response.message === '键已删除'
+    }, true)
+    return removed
   }
   function transactionChanged(value: boolean, lane = '') {
     if (!lane) session.transaction = value
@@ -1132,7 +1147,7 @@ export function useWorkspace(session: Session, visible = () => true) {
     scopeSpec, scopeBlocked, switchingScope, switchScope,
     scripts, closedScripts, sessionScripts, forgetScript, sourceScript,
     savedScripts, hiddenScripts, availableScripts, recentScripts, scriptTab,
-    activateTab, backTarget, goBack, navigationBlocked, waiting, refreshing, runTableOperation, createNative,
+    activateTab, backTarget, goBack, navigationBlocked, waiting, refreshing, runTableOperation, createNative, writeRedisKey,
     issue, objectsRevision, cancelled, newTab, closeTab, closeResult, execute, inspect, openObject, browse, reloadColumns,
     metadata, describe, loadDescription, descriptionFor, flip, transaction, transactionChanged, setGridBusy, stop, resetMetadata, refreshResult, resizeResult, invalidateFolder }
 }

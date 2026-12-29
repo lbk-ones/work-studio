@@ -182,7 +182,7 @@ onBeforeUnmount(() => {
       <strong class="truncate" :title="native ? host : host + ' · ' + fingerprint">{{ standalone ? host : '远程文件' }}</strong>
       <small :title="native ? '通过 Agent 加密连接管理文件' : undefined">{{ native ? 'WSS' : 'SFTP' }}</small>
       <button title="新建目录" aria-label="新建目录" :disabled="busy || !directory || drives" @click="startEdit('mkdir')"><FolderPlus :size="16" /></button>
-      <button class="upload" :disabled="busy || !directory || drives" @click="send()"><Upload :size="15" />上传</button>
+      <el-button type="primary" plain size="small" :disabled="busy || !directory || drives" @click="send()"><Upload :size="15" />上传</el-button>
       <button v-if="!standalone" title="收起文件面板" aria-label="收起文件面板" @click="emit('close')"><X :size="16" /></button>
     </header>
     <form class="navigation-row" @submit.prevent="navigate">
@@ -190,14 +190,14 @@ onBeforeUnmount(() => {
       <button v-if="hostFiles" type="button" :title="rootLabel" :aria-label="rootLabel" :disabled="busy || directory === '/'" @click="load('/')"><HardDrive :size="15" /></button>
       <button type="button" title="上级目录" aria-label="上级目录" :disabled="busy || !directory || directory === '/'" @click="load(parent)"><ArrowUp :size="16" /></button>
       <el-input v-model="address" size="small" aria-label="远程目录" :disabled="busy" placeholder="输入目录后回车"
-        :title="currentPath" @blur="address = currentPath" @keydown.esc="address = currentPath" />
+        :title="currentPath" @blur="address = currentPath" @keydown.esc="if (address !== currentPath) { $event.stopPropagation(); address = currentPath }" />
       <button type="button" title="复制当前目录" aria-label="复制当前目录" :disabled="!directory || drives" @click="copyPath(directory)"><Copy :size="14" /></button>
       <button type="button" title="刷新" aria-label="刷新" :disabled="busy" @click="load(directory)"><RefreshCw :size="14" /></button>
     </form>
     <div v-if="native && directory && !hostFiles" class="legacy">当前会话仅支持工作目录。请确认 Agent 已升级并重新连接。</div>
     <div class="filter-row">
       <el-input v-model="filter" size="small" :prefix-icon="Search" clearable placeholder="筛选当前目录" />
-      <button :aria-pressed="hidden" @click="hidden = !hidden"><component :is="hidden ? Eye : EyeOff" :size="14" />隐藏文件</button>
+      <el-button size="small" :type="hidden ? 'primary' : 'default'" plain :aria-pressed="hidden" @click="hidden = !hidden"><component :is="hidden ? Eye : EyeOff" :size="14" />隐藏文件</el-button>
     </div>
     <div v-if="error" class="issue" role="alert">
       <span>{{ error }}</span>
@@ -207,7 +207,7 @@ onBeforeUnmount(() => {
       <div role="status">
         <span class="truncate">{{ transfer.action }} {{ transfer.name }}</span>
         <small>{{ formatBytes(transfer.transferred) }}{{ transfer.total ? ' / ' + formatBytes(transfer.total) : '' }}</small>
-        <button :disabled="transfer.cancelling" @click="cancelTransfer">{{ transfer.cancelling ? '取消中' : '取消' }}</button>
+        <el-button size="small" type="primary" link :disabled="transfer.cancelling" @click="cancelTransfer">{{ transfer.cancelling ? '取消中' : '取消' }}</el-button>
       </div>
       <progress :value="transfer.total ? transfer.transferred : undefined" :max="transfer.total || 1"></progress>
     </div>
@@ -271,10 +271,10 @@ header, footer, .navigation-row, .filter-row, .name, .file-actions, .transfer > 
 header { padding: 8px 10px 8px 14px; border-bottom: 1px solid var(--line); }
 header strong { font-size: 13px; }
 header small { background: #e4f6ee; color: #177454; padding: 3px 6px; border-radius: 5px; margin: 0 auto 0 4px; font-weight: 650; }
-.sftp button {
+.sftp :where(button:not(.ep-button)) {
   display: inline-flex; align-items: center; justify-content: center; gap: 5px; padding: 6px;
   background: transparent; border: 0; color: var(--muted); border-radius: 5px; flex: none;
-  &:is(:hover, [aria-pressed=true], .upload) { background: #efebff; color: var(--accent-dark); }
+  &:hover { background: #efebff; color: var(--accent-dark); }
   &:disabled { cursor: default; opacity: .45; }
   &.remove:hover { background: #fcecef; color: #a8223b; }
 }
@@ -285,7 +285,7 @@ header small { background: #e4f6ee; color: #177454; padding: 3px 6px; border-rad
 .issue { justify-content: space-between; padding: 6px 12px; background: #fcecef; color: #a8223b; }
 .issue span { overflow-wrap: anywhere; max-height: 4em; overflow: auto; }
 .transfer { padding: 0 12px 6px; }
-.transfer span { margin-right: auto; }
+.transfer > div > span { margin-right: auto; }
 .transfer small { white-space: nowrap; }
 progress { accent-color: var(--accent); width: 100%; height: 6px; }
 .listing { flex: 1; overflow: auto; min-height: 0; scrollbar-width: thin; }

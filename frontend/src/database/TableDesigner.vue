@@ -110,7 +110,7 @@ function openEditor() {
     <section class="designer" @keydown.ctrl.enter.prevent.stop @keydown.meta.enter.prevent.stop>
       <div class="target">
         <label class="table-name">表名
-          <input v-model="design.name" aria-label="表名" placeholder="输入新表名称" autofocus
+          <el-input v-model="design.name" aria-label="表名" placeholder="输入新表名称" autofocus
             autocomplete="off" spellcheck="false" @keydown.enter.prevent="focusName(design.fields[0].id)" />
         </label>
         <div class="location" :title="namespace"><Database :size="14" /><strong>{{ isDolphin(engine) ? 'B 兼容模式' : engine }}</strong><span>{{ namespace }}</span></div>
@@ -120,7 +120,7 @@ function openEditor() {
         <b>字段</b><span>{{ rows.length }} 列</span>
         <span v-if="keys.length" class="key-count"><KeyRound :size="13" />{{ keyLabel }} {{ keys.length }} 列</span>
         <span class="spacer" />
-        <button class="minor add" type="button" @click="add()"><Plus :size="14" />添加字段</button>
+        <el-button size="small" type="primary" plain @click="add()"><Plus :size="14" />添加字段</el-button>
       </div>
       <div ref="grid" class="columns">
         <table>
@@ -189,19 +189,19 @@ function openEditor() {
 
       <template v-if="olap">
         <div class="storage">
-          <label>表模型<select v-model="design.model" aria-label="表模型">
-            <option value="primary">{{ engine === 'doris' ? '唯一键 UNIQUE' : '主键 PRIMARY' }}</option>
-            <option value="duplicate">明细 DUPLICATE</option>
-          </select></label>
-          <label>哈希分桶<select v-model="design.bucketKey" aria-label="分桶键">
-            <option :value="0">首个键列</option>
-            <option v-for="field in keys" :key="field.id" :value="field.id">{{ field.name }}</option>
-          </select></label>
-          <label>分桶数<input v-model="design.buckets" inputmode="numeric" maxlength="4" aria-label="分桶数" /></label>
-          <label>副本数<select v-model="design.replicas" aria-label="副本数">
-            <option value="">集群默认</option>
-            <option v-for="n in [1, 2, 3, 4, 5]" :key="n" :value="String(n)">{{ n }}</option>
-          </select></label>
+          <label>表模型<el-select v-model="design.model" size="small" aria-label="表模型">
+            <el-option value="primary" :label="engine === 'doris' ? '唯一键 UNIQUE' : '主键 PRIMARY'" />
+            <el-option value="duplicate" label="明细 DUPLICATE" />
+          </el-select></label>
+          <label>哈希分桶<el-select v-model="design.bucketKey" size="small" aria-label="分桶键">
+            <el-option :value="0" label="首个键列" />
+            <el-option v-for="field in keys" :key="field.id" :value="field.id" :label="field.name" />
+          </el-select></label>
+          <label>分桶数<el-input v-model="design.buckets" size="small" inputmode="numeric" maxlength="4" aria-label="分桶数" /></label>
+          <label>副本数<el-select v-model="design.replicas" size="small" aria-label="副本数">
+            <el-option value="" label="集群默认" />
+            <el-option v-for="n in [1, 2, 3, 4, 5]" :key="n" :value="String(n)" />
+          </el-select></label>
         </div>
         <p class="help"><Info :size="14" />键列需排在最前面，分桶键须属于键列。
           {{ design.model === 'duplicate' ? '明细模型保留重复行。' : '同键写入会更新已有行。' }}
@@ -210,23 +210,23 @@ function openEditor() {
       </template>
       <template v-else-if="hive">
         <div class="storage">
-          <label>存储格式<select v-model="design.storage" aria-label="Hive 存储格式">
-            <option>ORC</option><option>PARQUET</option><option>TEXTFILE</option>
-          </select></label>
-          <label>分区列<select v-model="design.partition" aria-label="Hive 分区列">
-            <option :value="0">不分区</option>
-            <option v-for="field in partitions" :key="field.id" :value="field.id">{{ field.name }}</option>
-          </select></label>
+          <label>存储格式<el-select v-model="design.storage" size="small" aria-label="Hive 存储格式">
+            <el-option v-for="type in ['ORC', 'PARQUET', 'TEXTFILE']" :key="type" :value="type" />
+          </el-select></label>
+          <label>分区列<el-select v-model="design.partition" size="small" aria-label="Hive 分区列">
+            <el-option :value="0" label="不分区" />
+            <el-option v-for="field in partitions" :key="field.id" :value="field.id" :label="field.name" />
+          </el-select></label>
         </div>
         <p class="help"><Info :size="14" />{{ note }}{{ design.partition ? '分区列单独声明在 PARTITIONED BY 中。' : '' }}</p>
       </template>
       <template v-else-if="clickhouse">
         <div class="storage click-options">
           <b>MergeTree</b>
-          <label>按月分区<select v-model="design.monthKey" aria-label="按月分区字段">
-            <option :value="0">不分区</option>
-            <option v-for="field in months" :key="field.id" :value="field.id">{{ field.name }}</option>
-          </select></label>
+          <label>按月分区<el-select v-model="design.monthKey" size="small" aria-label="按月分区字段">
+            <el-option :value="0" label="不分区" />
+            <el-option v-for="field in months" :key="field.id" :value="field.id" :label="field.name" />
+          </el-select></label>
           <span>可选非空 Date 或 DateTime 字段</span>
         </div>
         <p class="help"><Info :size="14" />排序键不保证行唯一。{{ keys.length ? '多列按字段顺序排序。' : '未勾选排序键，将使用 ORDER BY tuple()。' }}</p>
@@ -237,9 +237,9 @@ function openEditor() {
         <FileCode2 :size="15" /><b>DDL 预览</b>
         <span>{{ sample ? '示例 · 请填写表名' : note ? '模板' : '' }}</span>
         <span class="spacer" />
-        <button type="button" class="minor" :disabled="!ready" @click="copy">
+        <el-button size="small" type="primary" text :disabled="!ready" @click="copy">
           <Check v-if="copied" :size="14" /><Copy v-else :size="14" />{{ copied ? '已复制' : '复制 SQL' }}
-        </button>
+        </el-button>
       </div>
       <pre v-if="result.sql" class="preview" tabindex="0" aria-label="DDL 预览"><code>{{ result.sql }}</code></pre>
       <div v-if="result.issue || copyIssue" role="alert" class="issue">
@@ -265,34 +265,32 @@ function openEditor() {
 }
 .designer > * { flex: none; min-width: 0; }
 .target, .location, .fields-title, .key-count, .preview-heading, .footer, .storage, .actions,
-.size, .default, .help, .issue, .minor, .designer label { display: flex; align-items: center; gap: 7px; }
+.size, .default, .help, .issue, .designer label { display: flex; align-items: center; gap: 7px; }
 .spacer { flex: 1; }
 .table-name { white-space: nowrap; font-weight: 600; font-size: 13px; flex: 1; min-width: 160px; max-width: 470px; }
 .location, .fields-title, .preview-heading, .storage, .ordinal, .footer span, .help { color: var(--muted); }
 .location { min-width: 0; margin-left: auto; }
 .location strong { text-transform: uppercase; font-size: 11px; letter-spacing: .03em; }
 .location span { white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
-.designer input:not([type=checkbox]), .designer select {
+.columns input:not([type=checkbox]), .columns select {
   border: 1px solid #dce0ec; border-radius: 5px; min-width: 0; height: 29px; padding: 0 7px;
   width: 100%; background: #fff; color: var(--text); outline: none; font-weight: 400;
 }
-.designer .table-name input:not([type=checkbox]) { height: 33px; padding-inline: 10px; }
-.designer input::placeholder { color: #9199ac; }
-.designer select { padding-right: 3px; text-overflow: ellipsis; }
-.designer input:not([type=checkbox]):focus, .designer select:focus { border-color: #8676df; box-shadow: 0 0 0 2px #7160e315; }
-.designer input[type=checkbox] { accent-color: var(--accent); width: 14px; height: 14px; margin: 0; vertical-align: middle; cursor: pointer; }
-.designer :disabled { cursor: default !important; opacity: .46; }
+.table-name .ep-input { min-width: 0; }
+.columns input::placeholder { color: #9199ac; }
+.columns select { padding-right: 3px; text-overflow: ellipsis; }
+.columns input:not([type=checkbox]):focus, .columns select:focus { border-color: #8676df; box-shadow: 0 0 0 2px #7160e315; }
+.columns input[type=checkbox] { accent-color: var(--accent); width: 14px; height: 14px; margin: 0; vertical-align: middle; cursor: pointer; }
+.columns :disabled { cursor: default !important; opacity: .46; }
 .fields-title, .preview-heading { gap: 8px; margin-bottom: -4px; }
 .fields-title b, .preview-heading b, .storage b { font-size: 13px; color: var(--text); }
 .key-count { gap: 4px; color: var(--accent-dark); }
-.designer button {
+.columns button {
   display: inline-flex; justify-content: center; align-items: center; color: #5f6881; height: 25px;
   background: transparent; border: 0; border-radius: 5px; padding: 0 4px;
 }
-.designer button.minor { color: var(--accent-dark); font-weight: 600; padding: 0 7px; gap: 5px; }
-.designer button.add { background: #f0edff; height: 27px; padding: 0 10px; }
-.designer button:hover:not(:disabled) { color: var(--accent-dark); background: #ebe7ff; }
-.designer button.remove:hover:not(:disabled) { color: #b12742; background: #ffebed; }
+.columns button:hover:not(:disabled) { color: var(--accent-dark); background: #ebe7ff; }
+.columns button.remove:hover:not(:disabled) { color: #b12742; background: #ffebed; }
 .columns { border: 1px solid #dde1ee; border-radius: 7px; max-height: clamp(146px, 30dvh, 365px); overflow: auto; scrollbar-width: thin; }
 table { table-layout: fixed; border-collapse: separate; border-spacing: 0; min-width: 840px; width: 100%; text-align: left; }
 th { position: sticky; top: 0; z-index: 1; padding: 7px 6px; background: #f5f6fa; color: #58637b; font-weight: 550; white-space: nowrap; }
@@ -308,8 +306,8 @@ tr.invalid td { background: #fff1f0; }
 .actions { justify-content: center; gap: 2px; }
 .storage { font-size: 12px; flex-wrap: wrap; gap: 8px 16px; margin-top: 3px; }
 .storage label { white-space: nowrap; }
-.designer .storage select { width: auto; max-width: 156px; }
-.designer .storage input:not([type=checkbox]) { width: 55px; text-align: center; }
+.storage .ep-select { width: 156px; }
+.storage .ep-input { width: 62px; }
 .help { line-height: 1.55; font-size: 12px; }
 .help svg, .location svg, .issue svg { flex-shrink: 0; }
 .preview { background: #f6f7fc; border: 1px solid var(--line); border-radius: 7px; color: #363d61; margin: 0;

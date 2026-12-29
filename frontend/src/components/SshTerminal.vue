@@ -205,7 +205,7 @@ onBeforeUnmount(() => {
     </header>
     <div v-if="searching" class="find">
       <input ref="finder" v-model="query" placeholder="查找终端文本" aria-label="查找终端文本"
-        @input="find(false, true)" @keydown.enter.prevent="find($event.shiftKey)" @keydown.esc="toggleSearch">
+        @input="find(false, true)" @keydown.enter.prevent="find($event.shiftKey)" @keydown.esc.stop="toggleSearch">
       <small v-if="noMatches">无匹配</small>
       <button title="上一个" aria-label="上一个" @click="find(true)"><ChevronUp :size="16" /></button>
       <button title="下一个" aria-label="下一个" @click="find()"><ChevronDown :size="16" /></button>

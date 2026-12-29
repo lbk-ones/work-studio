@@ -23,11 +23,46 @@ const mongoFields = 'filter projection sort limit skip hint query key pipeline c
 const elasticFields = 'query match_all match match_phrase multi_match term terms range exists bool must must_not should filter minimum_should_match from size sort order _source aggs field fields highlight track_total_hits gte gt lte lt'.split(' ')
 const methods = ['GET', 'POST', 'PUT', 'DELETE']
 
-// CodeMirror automatically selects the current argument while filling in a
-// template. It is not a standalone command (e.g. just a collection name).
+// Requests can include blank lines, JSON bodies or Flux pipelines. Only a
+// standalone delimiter starts another command in the same editor.
+const separator = '###'
+function commandBlock(state: EditorState, pos: number, limit = Infinity) {
+  const doc = state.doc
+  let line = doc.lineAt(pos)
+  if (line.text.trim() === separator) return
+  let { from, to } = line
+  while (from > 0 && pos - from < limit) {
+    line = doc.lineAt(from - 1)
+    if (line.text.trim() === separator) break
+    from = line.from
+  }
+  while (to < doc.length && to - pos < limit) {
+    line = doc.lineAt(to + 1)
+    if (line.text.trim() === separator) break
+    to = line.to
+  }
+  return { from, to }
+}
+
+// The automatically selected snippet argument is part of its command.
+function manualSelection(state: EditorState) {
+  return !state.selection.main.empty && !hasNextSnippetField(state)
+}
+
+export function nativeCommandInsertion(state: EditorState, text: string) {
+  const { from, to, head } = state.selection.main
+  if (manualSelection(state)) return { from, to, insert: text }
+  const block = commandBlock(state, head)
+  if (block && !state.sliceDoc(block.from, block.to).trim()) return { from, to, insert: text }
+  // On a delimiter, insert before it so the following request stays intact.
+  const end = block?.to ?? state.doc.lineAt(head).from - 1
+  if (end < 0) return { from: 0, to: 0, insert: text + '\n' }
+  return { from: end, to: end, prefix: '\n' + separator + '\n', insert: text }
+}
+
 export function nativeCommandText(state: EditorState) {
-  const selection = state.selection.main
-  return selection.empty || hasNextSnippetField(state) ? state.doc.toString() : state.sliceDoc(selection.from, selection.to)
+  const range = manualSelection(state) ? state.selection.main : commandBlock(state, state.selection.main.head)
+  return range ? state.sliceDoc(range.from, range.to) : ''
 }
 
 export function nativeLanguage(engine: string) {
@@ -37,6 +72,7 @@ export function nativeLanguage(engine: string) {
   return StreamLanguage.define({
     token(stream) {
       if (stream.eatSpace()) return null
+      if (stream.match(/^###\s*$/)) return 'comment'
       if (stream.match(/^"(?:[^"\\]|\\.)*"?/)) return stream.match(/^\s*:/, false) ? 'propertyName' : 'string'
       if (engine === 'elasticsearch' && stream.match(/^\/\S*/)) return 'string'
       if (stream.match(/^'(?:[^'\\]|\\.)*'?/)) return 'string'
@@ -104,11 +140,11 @@ function creationKeys(text: string, mongo: boolean, version = '') {
   return []
 }
 
-function jsonCompletion(ctx: CompletionContext, text: string, data: NativeContext, mongo: boolean) {
+function jsonCompletion(ctx: CompletionContext, text: string, data: NativeContext, mongo: boolean, block: { from: number, to: number }) {
   if (mongo) {
     const collection = /"(?:find|count|aggregate|distinct|collStats|listIndexes|insert|update|delete|findAndModify|createIndexes|dropIndexes|drop)"\s*:\s*("?[^\s",{}]*)$/.exec(text)
     if (collection) {
-      const db = /"\$db"\s*:\s*"([^"]+)"/.exec(ctx.state.sliceDoc(0, 4096))?.[1]
+      const db = /"\$db"\s*:\s*"([^"]+)"/.exec(ctx.state.sliceDoc(block.from, Math.min(block.to, block.from + 4096)))?.[1]
       return quoted(ctx, collection[1], names(data, ['COLLECTION', 'MONGO VIEW'], db))
     }
   }
@@ -152,12 +188,14 @@ export function nativeCompletion(engine: string, current: () => NativeContext): 
   return ctx => {
     const data = current()
     const { version = '', catalog = '' } = data
-    const text = ctx.state.sliceDoc(Math.max(0, ctx.pos - 4096), ctx.pos)
+    const block = commandBlock(ctx.state, ctx.pos, 4096)
+    if (!block) return null
+    const text = ctx.state.sliceDoc(Math.max(block.from, ctx.pos - 4096), ctx.pos)
     const word = ctx.matchBefore(/[\w$]*$/)?.text ?? ''
     const from = ctx.pos - word.length
     const start = engine === 'redis' ? /^\s*(?:@\d+\s+)?\w*$/ : /^\s*\w*$/
-    if (ctx.pos <= 4096 && start.test(text)) {
-      const templates = ctx.pos === ctx.state.doc.length ? nativeTemplates(engine, version, catalog) : []
+    if (ctx.pos - block.from <= 4096 && start.test(text)) {
+      const templates = ctx.pos === block.to ? nativeTemplates(engine, version, catalog) : []
       const verbs = engine === 'redis' ? redisCommands : engine === 'elasticsearch' ? methods :
         engine === 'influxdb' && !version.startsWith('2.') ? ['SELECT', 'SHOW', 'EXPLAIN'] : []
       return { from, options: [
@@ -165,11 +203,11 @@ export function nativeCompletion(engine: string, current: () => NativeContext): 
         ...words(verbs.filter(verb => !templates.some(t => t.label.toUpperCase() === verb))),
       ] }
     }
-    if (engine === 'mongodb') return jsonCompletion(ctx, text, data, true)
+    if (engine === 'mongodb') return jsonCompletion(ctx, text, data, true, block)
     if (engine === 'elasticsearch') {
       const req = /^\s*(GET|POST|PUT|DELETE)[ \t]+(\S*)$/i.exec(text)
       if (req) return { from: ctx.pos - req[2].length, options: elasticPaths(req[1].toUpperCase(), req[2], data) }
-      return jsonCompletion(ctx, text, data, false)
+      return jsonCompletion(ctx, text, data, false, block)
     }
     if (engine === 'redis') {
       const command = /^\s*(?:@(\d+)\s+)?(\w+)\s+(.*)$/i.exec(text)

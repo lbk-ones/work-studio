@@ -1,13 +1,39 @@
+import { clearSnippet, closeCompletion, snippet } from '@codemirror/autocomplete'
+import { isolateHistory } from '@codemirror/commands'
 import type { EditorState } from '@codemirror/state'
+import type { EditorView } from '@codemirror/view'
 import type { EditorLanguage } from './dialect'
+import { nativeCommandInsertion } from './nativeEditor.ts'
 import { splitSQL } from './sqlScript.ts'
+import type { SQLTemplate } from './sqlTemplates'
+
+type QueryEdit = { from: number; to: number; insert: string; prefix?: string }
+
+export function applyQueryInsertion(view: EditorView, input: string | SQLTemplate, language?: EditorLanguage) {
+  closeCompletion(view)
+  const text = typeof input === 'string' ? input : input.text
+  const { from, to, insert, prefix = '' }: QueryEdit =
+    language ? queryInsertion(view.state, text, language) : nativeCommandInsertion(view.state, text)
+  clearSnippet(view)
+  // Generated identifiers can themselves contain snippet-like syntax.
+  if (typeof input !== 'string' && /[#$]\{/.test(text)) {
+    // Start on a fresh line so the snippet doesn't inherit the indentation
+    // of the last line of a Flux pipeline. Undo both edits together.
+    if (prefix) view.dispatch({ changes: { from, insert: prefix }, annotations: isolateHistory.of('before') })
+    snippet(insert)(view, null, from + prefix.length, to + prefix.length)
+  } else view.dispatch({
+    changes: { from, to, insert: prefix + insert },
+    selection: { anchor: from + prefix.length + insert.trimEnd().length }, scrollIntoView: true,
+    annotations: isolateHistory.of('full'),
+  })
+}
 
 // Complete statements need separators at script boundaries. Inside a query
 // (e.g. a subquery) and for an explicit selection, respect the exact range.
-export function queryInsertion(state: EditorState, text: string, language?: EditorLanguage) {
+export function queryInsertion(state: EditorState, text: string, language: EditorLanguage) {
   const { from, to, empty } = state.selection.main
   const edit = { from, to, insert: text }
-  if (!empty || !state.doc.length || !language) return edit
+  if (!empty || !state.doc.length) return edit
 
   const doc = state.doc.toString()
   const previous = splitSQL(doc, language).findLast(stmt => stmt.from < from)

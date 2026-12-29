@@ -1,140 +1,202 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
-import { Activity, ArrowDown, ArrowUp, Pause, Play, RefreshCw } from 'lucide-vue-next'
-import Modal from '../components/Modal.vue'
+import { Clock3, HardDrive, KeyRound, Pause, Play, RefreshCw, Users } from 'lucide-vue-next'
 import { errorText, formatBytes } from '../studio'
 import type { Request, Response } from './api'
-import { metric, snapshot, sparkline, summary, type Snapshot } from './redisMonitor'
+import DbEngineIcon from './DbEngineIcon.vue'
+import RedisTrend from './RedisTrend.vue'
+import { metric, sampleInterval, snapshot, summary, uptime, type Snapshot } from './redisMonitor'
 
 const props = defineProps<{
   name: string
   mode?: string
   request: (q: Request) => Promise<Response>
   busy: boolean
+  active: boolean
 }>()
-defineEmits<{ close: [] }>()
 const cluster = computed(() => props.mode === 'cluster')
-const mode = computed(() => cluster.value ? 'Cluster' : props.mode === 'sentinel' ? 'Sentinel' : '单机')
 const loading = ref(false)
 const paused = ref(false)
 const error = ref('')
 const address = ref('')
+const tab = ref('activity')
 const history = shallowRef<Snapshot[]>([])
 const latest = computed(() => history.value.at(-1))
+const nodes = computed(() => latest.value?.nodes.filter(node => !address.value || node.node === address.value) ?? [])
+const version = computed(() => [...new Set(nodes.value.map(node => node.redis_version).filter(Boolean))].join(' / '))
+const role = computed(() => nodes.value[0]?.role)
 const series = computed(() => history.value.map(frame => summary(frame, address.value)))
 const stats = computed(() => series.value.at(-1))
-const bytes = (n: number) => Number.isFinite(n) ? formatBytes(n) : '—'
-const cards = computed(() => [
-  { key: 'ops', label: '每秒命令数', color: '#6252c6', format: (v: number) => metric(v, ' /s') },
-  { key: 'memory', label: '已用内存', color: '#1474aa', format: bytes },
-  { key: 'clients', label: '连接数', color: '#09836e', format: metric },
-  { key: 'hitRate', label: '累计命中率', color: '#b36922', format: (v: number) => metric(v, '%') },
-] as const)
+const bytes = (n: number) => Number.isFinite(n) ? formatBytes(Math.round(n)) : '—'
+const limit = (n: number) => n === 0 ? '无限制' : bytes(n)
+const rate = (n: number) => metric(n, ' /s')
+const bandwidth = (n: number) => metric(n, ' KB/s')
+const status = computed(() => paused.value ? '已暂停' : props.busy ? '等待连接空闲' :
+  loading.value ? '正在刷新' : error.value ? '刷新失败' : '每 5 秒刷新')
+const details = computed(() => {
+  const s = stats.value!
+  return [
+    ['累计命中率', metric(s.hitRate, '%')], ['命中次数', metric(s.hits)], ['未命中次数', metric(s.misses)],
+    ['阻塞客户端', metric(s.blocked)], ['带过期时间的键', metric(s.expires)], ['累计淘汰', metric(s.evicted)],
+    ['每秒命令数', rate(s.ops)], ['网络输入', bandwidth(s.input)], ['网络输出', bandwidth(s.output)],
+  ]
+})
+
 let disposed = false
 let timer: ReturnType<typeof setTimeout>
-function schedule() {
-  clearTimeout(timer)
-  if (!disposed && !paused.value) timer = setTimeout(refresh, 5000)
-}
+const polling = computed(() => props.active && !props.busy && !paused.value)
 async function refresh() {
-  if (disposed || loading.value) return
-  if (props.busy) return schedule()
+  if (disposed || !props.active || props.busy || loading.value) return
   clearTimeout(timer)
   loading.value = true
   try {
     const response = await props.request({ action: 'nativeRead', sql: 'INFO', objectType: 'REDIS MONITOR', limit: 1000, timeout: 8 })
-    if (disposed) return
+    if (disposed || !props.active) return
     const frame = snapshot(response)
     if (!frame.nodes.some(node => node.node === address.value)) address.value = ''
     history.value = [...history.value.slice(-59), frame]
     error.value = ''
   } catch (reason) {
-    if (!disposed) error.value = errorText(reason)
+    if (!disposed && props.active) error.value = errorText(reason)
   } finally {
     loading.value = false
-    schedule()
+    if (!disposed && polling.value) timer = setTimeout(refresh, sampleInterval)
   }
 }
-watch(paused, value => { if (value) clearTimeout(timer); else void refresh() }, { immediate: true })
+watch(polling, value => { clearTimeout(timer); if (value) void refresh() }, { immediate: true })
 onBeforeUnmount(() => { disposed = true; clearTimeout(timer) })
 </script>
 
 <template>
-  <Modal title="Redis 监控面板" width="min(900px, calc(100vw - 36px))" @close="$emit('close')">
-    <div class="monitor" :aria-busy="loading">
+  <section class="redis-monitor" aria-label="Redis 状态" :aria-busy="loading">
+    <div class="overview">
       <header>
-        <Activity :size="17" /><b class="truncate">{{ name }}</b><span>{{ mode }}</span>
-        <select v-if="cluster && latest" v-model="address" aria-label="监控节点">
-          <option value="">全部主节点（{{ latest.nodes.length }}）</option>
-          <option v-for="node in latest.nodes" :key="node.node!" :value="node.node">{{ node.node }}</option>
-        </select>
+        <div class="identity">
+          <DbEngineIcon engine="redis" :size="22" />
+          <h2 class="truncate" :title="name">{{ name }}</h2>
+          <span v-if="version" class="truncate" :title="version">v{{ version }}</span>
+          <el-tag size="small" type="info" effect="plain">{{ cluster ? 'cluster' : mode === 'sentinel' ? 'sentinel' : 'standalone' }}</el-tag>
+          <el-tag v-if="role" size="small" type="success" effect="light">{{ role }}</el-tag>
+        </div>
         <div class="controls">
-          <button @click="paused = !paused"><Play v-if="paused" :size="13" /><Pause v-else :size="13" />{{ paused ? '继续' : '暂停' }}</button>
-          <button :disabled="loading || busy" @click="refresh"><RefreshCw :size="13" :class="{ 'db-spin': loading }" />刷新</button>
+          <el-select v-if="cluster && latest" v-model="address" size="small" aria-label="监控节点">
+            <el-option value="" :label="'全部主节点（' + latest.nodes.length + '）'" />
+            <el-option v-for="node in latest.nodes" :key="node.node!" :value="node.node!" :label="node.node!" />
+          </el-select>
+          <span class="status" :class="{ idle: paused || busy, failed: error }">{{ status }}</span>
+          <el-button size="small" @click="paused = !paused">
+            <Play v-if="paused" :size="13" /><Pause v-else :size="13" />{{ paused ? '继续' : '暂停' }}
+          </el-button>
+          <el-button size="small" :disabled="loading || busy || !active" @click="refresh">
+            <RefreshCw :size="13" :class="{ 'db-spin': loading }" />刷新
+          </el-button>
         </div>
       </header>
       <p v-if="error" role="alert">{{ error }}{{ latest ? ' · 保留上次数据' : '' }}</p>
-      <div v-if="stats && latest" class="metrics">
-        <section v-for="card in cards" :key="card.key" :style="{ '--tone': card.color }">
-          <span>{{ card.label }}</span><strong>{{ card.format(stats[card.key]) }}</strong>
-          <svg viewBox="0 0 200 40" preserveAspectRatio="none" aria-hidden="true">
-            <path d="M0 20 H200" stroke="#e1e5ef" stroke-dasharray="3 4" />
-            <polyline v-if="series.length > 1" :points="sparkline(series.map(row => row[card.key]))" fill="none" stroke="currentColor" stroke-width="2" vector-effect="non-scaling-stroke" />
-            <circle v-else-if="Number.isFinite(stats[card.key])" cx="100" cy="20" r="3" fill="currentColor" />
-          </svg>
-        </section>
-      </div>
-      <div v-if="stats" class="details">
-        <span>键总数 <b>{{ metric(stats.keys) }}</b></span>
-        <span>带过期时间 <b>{{ metric(stats.expires) }}</b></span>
-        <span>累计淘汰 <b>{{ metric(stats.evicted) }}</b></span>
-        <span>阻塞客户端 <b>{{ metric(stats.blocked) }}</b></span>
-        <span><ArrowDown :size="13" />接收 <b>{{ metric(stats.input, ' KB/s') }}</b></span>
-        <span><ArrowUp :size="13" />发送 <b>{{ metric(stats.output, ' KB/s') }}</b></span>
-      </div>
-      <div v-if="latest" class="nodes">
-        <table aria-label="Redis 节点状态">
-          <thead><tr><th>节点</th><th>版本</th><th>运行时间</th><th>副本</th><th>连接</th><th>键</th><th>内存 / 上限</th><th>OPS</th></tr></thead>
-          <tbody><tr v-for="node in latest.nodes" :key="node.node!" :class="{ selected: address === node.node }">
-            <td>{{ mode === 'Sentinel' ? '当前主节点' : node.node }} · {{ node.role }}</td>
-            <td>{{ node.redis_version }}</td>
-            <td>{{ Math.floor(Number(node.uptime_in_seconds) / 86400) }} 天 {{ Math.floor(Number(node.uptime_in_seconds) / 3600) % 24 }} 时</td>
-            <td>{{ node.connected_slaves }}</td><td>{{ node.connected_clients }}</td><td>{{ node.keys }}</td>
-            <td>{{ bytes(Number(node.used_memory)) }} / {{ node.maxmemory === '0' ? '无限制' : bytes(Number(node.maxmemory)) }}</td>
-            <td>{{ node.instantaneous_ops_per_sec }}</td>
-          </tr></tbody>
-        </table>
-      </div>
-      <footer>
-        <span>{{ paused ? '已暂停' : busy ? '等待连接空闲' : '每 5 秒采样' }} · {{ cluster ? '主节点' : '实例所有逻辑库' }} · 最近 {{ history.length }} 次</span>
-        <span v-if="latest">更新于 {{ new Date(latest.time).toLocaleTimeString() }}</span>
-        <span v-else-if="loading">正在读取 INFO…</span>
-      </footer>
+      <dl v-if="stats" class="metrics">
+        <div>
+          <dt><Clock3 :size="15" />{{ nodes.length > 1 ? '最短运行时长' : '运行时长' }}</dt>
+          <dd :title="metric(stats.uptime, ' 秒')">{{ uptime(stats.uptime) }}</dd>
+        </div>
+        <div><dt><Users :size="15" />已连接客户端</dt><dd>{{ metric(stats.clients) }}</dd></div>
+        <div><dt><KeyRound :size="15" />键总数</dt><dd>{{ metric(stats.keys) }}</dd></div>
+        <div><dt><HardDrive :size="15" />内存使用</dt><dd>{{ bytes(stats.memory) }}</dd></div>
+      </dl>
+      <p v-else-if="!error" class="pending" role="status">{{ loading ? '正在读取 Redis 状态…' : status }}</p>
     </div>
-  </Modal>
+
+    <el-tabs v-if="stats && latest" v-model="tab" class="views">
+      <el-tab-pane label="活动状态" name="activity">
+        <div class="trends">
+          <RedisTrend title="命令执行数 / 秒" :samples="series" :format="rate"
+            :lines="[{ key: 'ops', label: '命令', color: '#d95380' }]" />
+          <RedisTrend title="已连接客户端" :samples="series" :format="metric"
+            :lines="[{ key: 'clients', label: '客户端', color: '#df8b2b' }]" />
+          <RedisTrend title="内存使用" :samples="series" :format="bytes"
+            :lines="[{ key: 'memory', label: '已使用', color: '#8260d7' }]" />
+          <RedisTrend title="网络输入输出" :samples="series" :format="bandwidth"
+            :lines="[{ key: 'input', label: '输入', color: '#0ba9a1' }, { key: 'output', label: '输出', color: '#4283d5' }]" />
+        </div>
+      </el-tab-pane>
+      <el-tab-pane label="状态信息" name="info">
+        <dl class="details">
+          <div v-for="[label, value] in details" :key="label"><dt>{{ label }}</dt><dd>{{ value }}</dd></div>
+        </dl>
+        <div class="nodes">
+          <table aria-label="Redis 节点状态">
+            <thead><tr><th>节点</th><th>版本</th><th>运行时长</th><th>副本</th><th>连接</th><th>键</th><th>内存 / 上限</th><th>OPS</th></tr></thead>
+            <tbody><tr v-for="node in latest.nodes" :key="node.node!" :class="{ selected: address === node.node }">
+              <td>{{ mode === 'sentinel' ? '当前主节点' : node.node }} {{ node.role }}</td>
+              <td>{{ node.redis_version || '—' }}</td>
+              <td :title="metric(Number(node.uptime_in_seconds ?? NaN), ' 秒')">{{ uptime(Number(node.uptime_in_seconds ?? NaN)) }}</td>
+              <td>{{ node.connected_slaves ?? '—' }}</td><td>{{ node.connected_clients ?? '—' }}</td><td>{{ node.keys ?? '—' }}</td>
+              <td>{{ bytes(Number(node.used_memory ?? NaN)) }} / {{ limit(Number(node.maxmemory ?? NaN)) }}</td>
+              <td>{{ node.instantaneous_ops_per_sec ?? '—' }}</td>
+            </tr></tbody>
+          </table>
+        </div>
+      </el-tab-pane>
+    </el-tabs>
+    <footer v-if="latest">
+      <span>{{ cluster ? address || '全部主节点' : '实例所有逻辑库' }} · 最近 {{ history.length }} 次采样</span>
+      <span>更新于 {{ new Date(latest.time).toLocaleTimeString() }}</span>
+    </footer>
+  </section>
 </template>
 
 <style scoped>
-.monitor { display: grid; gap: 15px; max-height: 70vh; overflow: auto; color: #414966; font-size: 12px; font-variant-numeric: tabular-nums; }
-header, .controls, button, footer, .details span { display: flex; align-items: center; gap: 7px; }
-header, footer { flex-wrap: wrap; }
-header > svg { color: #087965; }
-header b { max-width: 44%; font-size: 14px; }
-.controls { margin-left: auto; }
-button, select { font: inherit; color: inherit; border: 1px solid #dce0eb; border-radius: 6px; background: white; padding: 6px 10px; }
-button:hover:enabled { background: #f1f0ff; }
-.metrics, .details { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
-.metrics section { padding: 12px; border: 1px solid #e0e4ef; border-radius: 9px; }
-.metrics strong { display: block; font-size: 19px; margin: 7px 0; overflow-wrap: anywhere; color: var(--tone); }
-.metrics svg { width: 100%; height: 42px; color: var(--tone); }
-.details { grid-template-columns: repeat(3, 1fr); padding: 12px; background: #f6f8fc; border-radius: 8px; }
-.nodes { min-width: 0; max-height: 26vh; overflow: auto; }
+.redis-monitor { height: 100%; min-height: 0; min-width: 0; overflow: auto; container-type: size; background: var(--canvas); font-size: 12px; font-variant-numeric: tabular-nums; }
+.overview { padding: 13px 18px 15px; background: var(--surface); border-bottom: 1px solid var(--line); }
+header, .identity, .controls, footer, dt, .status { display: flex; align-items: center; gap: 7px; }
+header, footer, .controls { flex-wrap: wrap; }
+header, footer { justify-content: space-between; }
+.identity { min-width: 0; max-width: 100%; color: var(--muted); }
+h2 { font-size: 15px; font-weight: 630; color: var(--text); }
+.controls :deep(.ep-button) { margin: 0; }
+.controls :deep(.ep-select) { width: 166px; }
+.status, footer, .pending, dt { color: var(--muted); }
+.status { margin-inline: 4px; }
+.status::before { content: ''; width: 6px; height: 6px; background: #1ba37c; border-radius: 50%; }
+.idle::before { background: #aab1c1; }
+.failed::before { background: #cc475c; }
+.pending { text-align: center; padding-block: 36px; }
+[role=alert] { color: #a12e42; background: #fff0f3; padding: 8px 10px; margin-top: 12px; border-radius: 5px; overflow-wrap: anywhere; }
+dl, dd { margin: 0; }
+.metrics { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); margin-top: 18px; row-gap: 14px; }
+.metrics > div { padding-inline: clamp(10px, 2.6cqw, 45px) 8px; border-left: 1px solid var(--line); }
+.metrics > div:first-child { padding-left: 2px; border: none; }
+.metrics dd { margin-top: 6px; font-size: clamp(18px, 2.35cqw, 25px); font-weight: 620; line-height: 1.25; overflow-wrap: anywhere; }
+.views { margin: 0 14px; }
+.views :deep(.ep-tabs__header) { margin-bottom: 12px; }
+.views :deep(.ep-tabs__nav-wrap::after) { height: 1px; background: var(--line); }
+.views :deep(.ep-tabs__item) { font-size: 13px; height: 39px; padding-inline: 14px; }
+.trends, .details { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.details, .nodes { background: var(--surface); border: 1px solid var(--line); border-radius: 9px; }
+.details { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px 22px; padding: 16px; margin: 0 0 12px; }
+.details > div { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 5px; }
+.details dd { font-weight: 600; }
+.nodes { overflow: auto; }
 table { width: 100%; border-collapse: collapse; white-space: nowrap; text-align: right; }
-th, td { padding: 9px 7px; border-bottom: 1px solid #eceef5; }
-th { position: sticky; top: 0; background: white; }
+th, td { padding: 10px; border-bottom: 1px solid var(--line); }
+th { color: var(--muted); background: #fbfcfe; font-weight: 560; }
 th:first-child, td:first-child { text-align: left; }
+tr:last-child td { border-bottom: 0; }
 .selected { background: #f1f0ff; }
-footer { justify-content: space-between; color: var(--muted); }
-[role=alert] { color: #a12e42; margin: 0; overflow-wrap: anywhere; }
-@media (max-width: 720px) { .metrics, .details { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+footer { margin: 10px 15px 12px; font-size: 11px; overflow-wrap: anywhere; }
+@container (min-width: 661px) and (max-height: 610px) {
+  .overview { padding-block: 10px; }
+  .metrics { margin-top: 12px; }
+  .views :deep(.ep-tabs__header) { margin-bottom: 8px; }
+  footer { margin-block: 6px; }
+}
+@container (max-width: 660px) {
+  .overview { padding: 12px; }
+  .metrics, .details { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .metrics > div:nth-child(3) { border: none; padding-left: 2px; }
+  .trends { grid-template-columns: 1fr; }
+}
+@container (max-width: 420px) {
+  .views { margin: 0 8px; }
+  .details { grid-template-columns: 1fr; }
+}
 </style>

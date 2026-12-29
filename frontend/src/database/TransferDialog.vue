@@ -197,10 +197,10 @@ async function start() {
     <div class="file-panel">
       <div class="file-controls">
         <b>文件格式</b>
-        <div class="format-toggle">
-          <button v-for="format in ['csv','json']" :key="format" type="button" :disabled="busy" :aria-pressed="options.format === format"
-            @click="options.format = format">{{ format.toUpperCase() }}</button>
-        </div>
+        <el-radio-group v-model="options.format" :disabled="busy" size="small" aria-label="文件格式">
+          <el-radio-button value="csv">CSV</el-radio-button>
+          <el-radio-button value="json">JSON</el-radio-button>
+        </el-radio-group>
         <template v-if="options.format === 'csv'">
           <el-select v-model="options.delimiter" size="small" aria-label="CSV 分隔符" :disabled="busy" style="width: 116px">
             <el-option label="逗号 ," value="," /><el-option label="分号" value=";" /><el-option label="制表符 Tab" :value="'\t'" />
@@ -210,9 +210,9 @@ async function start() {
         </template>
         <span class="file-space" />
         <label v-if="importing" class="batch-count">每批行数
-          <select v-model.number="batchSize" :disabled="busy" aria-label="每批导入行数">
-            <option v-for="n in [1,50,100,200,500]" :key="n" :value="n">{{ n }}</option>
-          </select>
+          <el-select v-model="batchSize" size="small" :disabled="busy" aria-label="每批导入行数">
+            <el-option v-for="n in [1,50,100,200,500]" :key="n" :value="n" :label="String(n)" />
+          </el-select>
         </label>
       </div>
       <div class="format-help">
@@ -246,11 +246,11 @@ async function start() {
 
       <template v-else>
         <b>导出范围</b>
-        <div class="file-ranges">
-          <button v-for="opt in ranges" :key="opt.id" :disabled="busy || opt.disabled" :aria-pressed="opt.id === range" type="button" @click="range = opt.id">
-            <b>{{ opt.name }}</b><Check v-if="opt.id === range" :size="14" /><small>{{ opt.info }}</small>
-          </button>
-        </div>
+        <el-radio-group v-model="range" class="db-export-methods file-ranges" aria-label="导出范围" :disabled="busy">
+          <el-radio v-for="opt in ranges" :key="opt.id" :value="opt.id" :disabled="opt.disabled" border>
+            <b>{{ opt.name }}</b><small>{{ opt.info }}</small>
+          </el-radio>
+        </el-radio-group>
         <template v-if="retrySQL">
           <pre>{{ retrySQL }}</pre>
           <p class="file-note caution"><AlertTriangle :size="14" />将使用当前连接重新执行上方 SQL，按页导出全部返回行。数据变化可能导致结果与当前页不同。</p>
@@ -282,10 +282,7 @@ async function start() {
 .file-controls { flex-wrap: wrap; }
 .file-space { flex: 1; }
 .file-actions { justify-content: flex-end; }
-.format-toggle { display: flex; align-items: center; gap: 2px; border-radius: 6px; padding: 3px; background: #eef0f7; }
-.format-toggle button { border: none; padding: 4px 11px; border-radius: 4px; background: transparent; color: var(--muted); font-weight: 600; }
-.format-toggle button[aria-pressed=true] { background: white; color: var(--accent); box-shadow: 0 1px 4px #1d204415; }
-.batch-count select { width: 75px; padding: 3px 5px; border-radius: 5px; background: white; border: 1px solid #dadeeb; }
+.batch-count .ep-select { width: 80px; }
 .format-help { color: var(--muted); line-height: 1.6; }
 .file-source { padding: 9px 13px; border: 1px dashed #c7cbe0; background: #fafbff; border-radius: 8px; }
 .file-source.empty { flex-direction: column; text-align: center; padding: 30px; }
@@ -295,11 +292,8 @@ async function start() {
 .file-note svg { flex-shrink: 0; }
 .file-note.caution { background: #fff7e8; color: #966016; }
 .file-error { background: #fff0f2; color: #a2223e; }
-.file-ranges { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px; }
-.file-ranges button { background: white; text-align: left; display: grid; grid-template-columns: 1fr 20px; gap: 5px; padding: 12px; border: 1px solid #dce0ed; border-radius: 8px; color: var(--text); }
-.file-ranges button:hover:not(:disabled), .file-ranges button[aria-pressed=true] { color: var(--accent-dark); background: #f4f2ff; border-color: #988de7; }
-.file-ranges button:disabled { opacity: .52; cursor: default; }
-.file-ranges small { grid-column: 1 / -1; font-size: 11px; }
+.file-ranges { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.file-ranges small { display: block; margin-top: 4px; font-size: 11px; }
 .file-panel pre { overflow: auto; background: #f6f7fc; padding: 10px; border-radius: 6px; font-size: 12px; max-height: 120px; white-space: pre-wrap; overflow-wrap: anywhere; margin: 0; }
 .file-status { color: var(--accent-dark); }
 .file-status svg { animation: spin .95s linear infinite; }

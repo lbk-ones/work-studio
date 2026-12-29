@@ -121,10 +121,10 @@ function close() {
         <strong>{{ target }}</strong></div>
       <template v-if="!preview">
         <div class="options">
-          <label>总行数 <input v-model.number="rows" type="number" min="1" max="10000000" aria-label="总行数" :disabled="busy" /></label>
-          <button v-for="n in [10000,1000000,2000000]" :key="n" type="button" :disabled="busy" @click="rows = n">{{ n / 10000 }} 万</button>
-          <label>每批最多 <input v-model.number="batch" type="number" min="1" max="500" aria-label="每批行数" :disabled="busy" /> 行</label>
-          <label v-if="policy === 'atomic'"><input v-model="byBatch" type="checkbox" :disabled="busy" />逐批提交</label>
+          <label>总行数 <el-input-number v-model="rows" size="small" :controls="false" :min="1" :max="10000000" :precision="0" aria-label="总行数" :disabled="busy" /></label>
+          <el-button v-for="n in [10000,1000000,2000000]" :key="n" size="small" type="primary" plain :disabled="busy" @click="rows = n">{{ n / 10000 }} 万</el-button>
+          <label>每批最多 <el-input-number v-model="batch" size="small" class="batch" :controls="false" :min="1" :max="500" :precision="0" aria-label="每批行数" :disabled="busy" /> 行</label>
+          <el-checkbox v-if="policy === 'atomic'" v-model="byBatch" size="small" :disabled="busy">逐批提交</el-checkbox>
         </div>
         <div class="scroll">
           <table>
@@ -170,7 +170,7 @@ function close() {
             </table>
           </div>
           <p class="muted">仅预览前 {{ preview.sample.rows?.length }} 行。请核对主键起始值、唯一约束和外键，避免与已有数据冲突。</p>
-          <label class="confirm"><input v-model="confirmed" type="checkbox" />我已核对目标表、行数和提交方式，确认向 {{ target }} 写入模拟数据</label>
+          <el-checkbox v-model="confirmed" class="confirm">我已核对目标表、行数和提交方式，确认向 {{ target }} 写入模拟数据</el-checkbox>
         </template>
       </template>
       <p v-if="!writable || problem || (!preview && issue)" class="problem" role="alert">{{ !writable ? '连接已改变或为只读，请重新打开' : problem || issue }}</p>
@@ -192,17 +192,14 @@ function close() {
 
 <style scoped>
 .db-mock-dialog { display: flex; flex-direction: column; gap: 13px; max-height: 64vh; overflow: auto; font-size: 13px; overflow-wrap: anywhere; }
-.destination, .options, label { display: flex; align-items: center; gap: 7px; }
+.destination, .options, .options label:not(.ep-checkbox) { display: flex; align-items: center; gap: 7px; }
 .destination, .options { flex-wrap: wrap; }
 .destination { padding: 10px 12px; border-radius: 7px; background: #f3f6fb; color: #54617b; }
 .destination strong { color: #2c3954; }
-.options label + button { margin-left: 2px; }
-.options button { background: #f4f5ff; color: var(--accent-dark); padding: 5px 7px; border: 0; border-radius: 5px; font-size: 12px; }
 .options button + label, .options label + label { margin-left: 10px; }
-input:not([type=checkbox]), select { padding: 6px 8px; border: 1px solid var(--line); border-radius: 5px; width: 100%; font: inherit; background: white; color: inherit; }
-input[type=checkbox] { accent-color: var(--accent); margin: 0; }
-.options input[type=number] { width: 102px; }
-.options input[max="500"] { width: 66px; }
+td input, td select { padding: 6px 8px; border: 1px solid var(--line); border-radius: 5px; width: 100%; font: inherit; background: white; color: inherit; }
+.options .ep-input-number { width: 102px; }
+.options .batch { width: 66px; }
 .scroll { border: 1px solid var(--line); border-radius: 7px; overflow: auto; min-height: 80px; max-height: 39vh; }
 table { width: 100%; border-spacing: 0; font-size: 12px; text-align: left; }
 th, td { padding: 7px 11px; }
@@ -214,6 +211,7 @@ table:not(.sample) th:nth-child(2) { width: 30%; min-width: 168px; }
 small { display: block; margin-top: 2px; }
 small, i, .muted { color: var(--muted); }
 p { margin: 0; line-height: 1.55; }
-.confirm { color: #965315; }
+.confirm { height: auto; color: #965315; white-space: normal; }
+.confirm :deep(.ep-checkbox__label) { line-height: 1.5; overflow-wrap: anywhere; }
 .problem { color: #b23753; }
 </style>

@@ -55,13 +55,18 @@ async function mount(t, request, props = {}, visible = shallowRef(true)) {
   const client = mountClient(t, () => h(Browser, {
     session, request, revision: 0, disabled: false, busy: false, visible: visible.value,
     loadDescription: () => assert.fail('unexpected describe'), descriptionFor: () => undefined, ...props,
-  }))
+  }), registerControls)
   const buttons = () => client.all().filter(el => el.type === 'button')
   const content = el => client.all(el).map(node => node.text).join('').trim()
   const button = name => buttons().find(el => el.props['aria-label'] === name || content(el) === name)
   const folders = () => buttons().filter(el => el.props.class === 'folder')
   await settle()
   return { ...client, button, content, folders, session }
+}
+
+function registerControls(app) {
+  app.component('ElButton', (props, { slots }) => h('button', props, slots.default?.()))
+  app.component('ElInput', props => h('input', props))
 }
 
 test('export all belongs only to the clicked table folder and ignores its visible page on read-only connections', async t => {
@@ -249,14 +254,17 @@ test('folder and namespace context menus offer a new query without changing the 
   assert.equal(session.connection.schema, 'public')
 })
 
-test('SELECT and COUNT shortcuts emit insertions separately from explicit new queries', async t => {
-  const generated = [], created = []
-  const { button, role } = await mount(t, async () => ({ objects: [{ ...table, name: 'Order.Log' }] }), {
-    onGenerate: sql => generated.push(sql), onQuery: sql => created.push(sql),
+test('object name, SELECT and COUNT shortcuts emit insertions separately from explicit new queries', async t => {
+  const generated = [], created = [], inserted = []
+  const item = { ...table, name: 'Order.Log' }
+  const { button, role } = await mount(t, async () => ({ objects: [item] }), {
+    onGenerate: sql => generated.push(sql), onQuery: sql => created.push(sql), onInsert: (...args) => inserted.push(args),
   })
   await click(role('treeitem')[0])
+  await click(button('插入对象名'))
   await click(button('生成查询'))
   await click(button('统计行数'))
+  assert.deepEqual(inserted, [[item.name, item]])
   assert.deepEqual(generated, ['SELECT * FROM public."Order.Log"', 'SELECT COUNT(*) FROM public."Order.Log"'])
   assert.deepEqual(created, [])
   await click(button('新建查询'))
@@ -374,7 +382,7 @@ test('connection properties display session and profile without exposing secrets
       ssl: true, trustedCertificate: 'cert-contents', options: { token: 'option-secret' }, host: 'db.local', port: 9030 },
     connection: { product: 'StarRocks', version: '3.4', schema: 'lake', catalog: 'sales', readOnly: true },
   })
-  const { all } = mountClient(t, () => h(Properties, { session, agent: 'demo' }))
+  const { all } = mountClient(t, () => h(Properties, { session, agent: 'demo' }), registerControls)
   const text = all().map(el => el.text).join(' ')
   for (const value of ['数据集市', 'Agent · demo', 'reader', 'db.local', '9030', '只读模式', 'lake / sales', 'StarRocks 3.4'])
     assert.ok(text.includes(value), value)
@@ -632,7 +640,7 @@ test('Redis prefixes merge SCAN pages, navigate visible rows and isolate the sam
       kinds: ['KEY'], namespaces: [{ kind: 'DATABASE', field: 'catalog', selectable: true }],
     } },
   })
-  const calls = [], commands = [], inserts = [], references = []
+  const calls = [], commands = [], keys = [], generated = [], inserts = [], references = []
   let hints
   const { all, role, folders, button, focused, content } = await mount(t, async req => {
     calls.push([req.catalog, req.offset])
@@ -640,6 +648,8 @@ test('Redis prefixes merge SCAN pages, navigate visible rows and isolate the sam
     return { objects: names.map(name => ({ type: 'KEY', name, comment: 'string', catalog: req.catalog, schema: '' })), more: !req.offset }
   }, {
     session, onCommand: text => commands.push(text), onUpdate: values => { hints = values }, onInsert: name => inserts.push(name),
+    onRedisKey: target => keys.push(target),
+    onGenerate: text => generated.push(text),
     onConnectionMenu: (_, reference) => references.push(reference),
   })
   const picker = all().find(el => el.type === 'scope-picker')
@@ -647,6 +657,9 @@ test('Redis prefixes merge SCAN pages, navigate visible rows and isolate the sam
   await settle()
   for (const el of all().filter(el => el.type === 'button' && el.props['aria-label'] === 'Database Objects')) await click(el)
   assert.deepEqual(calls, [])
+  assert.equal(button('Redis 监控面板'), undefined)
+  await click(button('新建键'))
+  assert.deepEqual(keys, [{ catalog: '0' }])
   await click(folders()[0])
   await click(folders()[1])
   const rows = name => role('treeitem').filter(el => el.props['aria-label'] === name)
@@ -668,13 +681,17 @@ test('Redis prefixes merge SCAN pages, navigate visible rows and isolate the sam
   const item = rows('user::name · string')[0]
   assert.equal(focused(), item)
   assert.equal(item.props['aria-level'], 3)
-  assert.match(content(item), /^name/)
+  assert.match(content(item), /name/)
   item.props.onContextmenu({ preventDefault() {} })
   assert.deepEqual(references, ['user::name'])
+  await click(button('user::name 生成查询'))
+  assert.deepEqual(generated, ['@0 GET "user::name"'])
+  assert.deepEqual(commands, [])
   await key(item, 'Enter')
   await click(button('插入对象名'))
   assert.deepEqual(inserts, ['user::name'])
-  assert.deepEqual(commands, ['@0 GET "user::name"'])
+  assert.deepEqual(keys.at(-1), { catalog: '0', key: 'user::name' })
+  assert.deepEqual(commands, [])
   await key(item, 'ArrowLeft')
   assert.equal(focused(), nested)
   await click(button('加载更多键'))
@@ -686,7 +703,8 @@ test('Redis prefixes merge SCAN pages, navigate visible rows and isolate the sam
   assert.ok(hints.every(h => h.type === 'KEY'))
   await click(second)
   rows('user:1 · string')[1].props.onDblclick({})
-  assert.equal(commands.at(-1), '@3 GET "user:1"')
+  assert.deepEqual(keys.at(-1), { catalog: '3', key: 'user:1' })
+  assert.deepEqual(commands, [])
   await click(button('刷新「键」'))
   assert.equal(rows('user:2 · string').length, 0)
   assert.equal(hints.length, 6)

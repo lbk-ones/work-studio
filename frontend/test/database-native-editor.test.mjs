@@ -9,6 +9,7 @@ import { databaseComponent, mountClient } from '../test-support/database-client.
 import { objectKey } from '../src/database/dialect.ts'
 import { nativeStatement, previewCommand } from '../src/database/nativeCommands.ts'
 import { nativeCommandText, nativeCompletion, nativeLanguage } from '../src/database/nativeEditor.ts'
+import { applyQueryInsertion } from '../src/database/sqlInsertion.ts'
 import { expandStar, metadataSource, parserFor } from '../src/database/sqlCompletion.ts'
 import { clearScript, mirrorEdits, primaryHistory } from '../src/database/sqlSplit.ts'
 import { templatesFor } from '../src/database/sqlTemplates.ts'
@@ -27,7 +28,9 @@ test('native template menu and completion insert the same single executable comm
     assert.equal(new Set(list.map(t => t.label)).size, list.length)
     const suggest = nativeCompletion(engine, () => ({ version, catalog }))
     const completions = suggest(new CompletionContext(editor().state, 0, true)).options
-    for (const { label, text } of list) {
+    const script = editor('', [nativeLanguage(engine)])
+    for (const item of list) {
+      const { label, text } = item
       const view = editor('', [nativeLanguage(engine)])
       snippet(text)(view, null, 0, 0)
       const command = view.state.doc.toString()
@@ -38,6 +41,11 @@ test('native template menu and completion insert the same single executable comm
       const option = completions.find(o => o.label === label)
       option.apply(typed, option, 0, label.length)
       assert.equal(typed.state.doc.toString(), command)
+      // Pick another menu entry without leaving the previous snippet field.
+      const before = script.state.doc.toString()
+      applyQueryInsertion(script, item)
+      assert.equal(script.state.doc.toString(), (before ? before + '\n###\n' : '') + command)
+      assert.equal(nativeCommandText(script.state), command)
       const stmt = nativeStatement(engine, command)
       assert.equal(stmt.sql, command)
       assert.equal(stmt.write, ['SET', 'insert', 'create', 'createIndex', 'write'].includes(label), command)
@@ -49,6 +57,36 @@ test('native template menu and completion insert the same single executable comm
       }
     }
   }
+})
+
+test('native commands preserve multi-line bodies, manual selections, history and adjacent requests', () => {
+  const original = '{\n  "find": "books",\n\n  "limit": 5\n}'
+  const view = editor(original + '\n###\n{"count":"books"}', [primaryHistory])
+  const add = text => applyQueryInsertion(view, text)
+  view.dispatch({ selection: { anchor: 2 } })
+  assert.equal(nativeCommandText(view.state), original)
+  add('{"dbStats":1}')
+  assert.equal(nativeCommandText(view.state), '{"dbStats":1}')
+  assert.equal(view.state.doc.toString(), original + '\n###\n{"dbStats":1}\n###\n{"count":"books"}')
+  assert.ok(undo(view))
+  assert.equal(nativeCommandText(view.state), original)
+  view.dispatch({ selection: { anchor: original.length + 2 } })
+  assert.equal(nativeCommandText(view.state), '')
+  add('{"ping":1}')
+  assert.equal(nativeCommandText(view.state), '{"ping":1}')
+  view.dispatch({ selection: { anchor: 0, head: original.length } })
+  add('{"hello":1}')
+  assert.equal(view.state.doc.toString(), '{"hello":1}\n###\n{"ping":1}\n###\n{"count":"books"}')
+})
+
+test('one undo removes the native template together with its delimiter', () => {
+  const view = editor('PING', [primaryHistory])
+  applyQueryInsertion(view, templatesFor('redis')[0])
+  assert.match(nativeCommandText(view.state), /^SCAN /)
+  assert.ok(undo(view))
+  assert.equal(view.state.doc.toString(), 'PING')
+  assert.ok(redo(view))
+  assert.match(view.state.doc.toString(), /^PING\n###\nSCAN /)
 })
 
 function complete(engine, text, data = {}) {
@@ -111,6 +149,9 @@ test('native hints follow database, object kind, syntax, and typed quotes', () =
   assert.equal(key.insert(name), '@2 GET ' + JSON.stringify(name))
   assert.ok(complete('redis', 'SCAN 0 ¦').labels.includes('MATCH'))
   assert.ok(complete('redis', '@2 GE¦').labels.includes('GET'))
+  assert.ok(complete('redis', 'PING\n###\nGE¦\n###\nINFO').labels.includes('GET'))
+  assert.deepEqual(complete('redis', 'PING\n###\n@2 GET "us¦"', { objects, catalog: '0' }).labels, [name])
+  assert.deepEqual(complete('mongodb', '{"$db":"other"}\n###\n{"find":"¦","$db":"app"}', { objects }).labels, ['users'])
   assert.ok(!complete('redis', '¦').labels.includes('FLUSHDB'))
   const collection = complete('mongodb', '{"find": "us¦"}', { objects, catalog: 'app' })
   assert.deepEqual(collection.labels, ['users'])

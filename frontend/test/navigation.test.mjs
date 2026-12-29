@@ -29,7 +29,10 @@ test('侧栏每个入口只出现一次，本地和 Agent 数据库共享分组�
     for (const line of item.lines) assert.match(line, /^\p{Script=Han}{2}$/u)
   }
   assert.equal(new Set(entries.map(item => item.lines.join(''))).size, entries.length)
-  assert.deepEqual(activeNavigation('/projects').item.lines, ['项目', '管理'])
+  assert.deepEqual(activeNavigation('/projects').item.lines, ['项目'])
+  assert.equal(activeNavigation('/projects').item.name, '项目管理')
+  assert.deepEqual(activeNavigation('/agent-shell').item.lines, ['节点', '终端'])
+  assert.deepEqual(activeNavigation('/ssh-shell').item.lines, ['直连', '终端'])
   assert.deepEqual(activeNavigation('/').item.lines, ['总览'])
 
   for (const path of ['/database', '/agent-database']) assert.equal(activeNavigation(path).section, '数据库')

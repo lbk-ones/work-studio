@@ -25,6 +25,8 @@ import { type ConnectionMode, closeTargets, completeColumns, type CloseMode, has
 import { splitSQL, type RunMode, type Statement } from './sqlScript'
 import { resolveTable } from './sqlCompletion'
 import { templatesFor, type SQLTemplate } from './sqlTemplates'
+import SessionViews from './SessionViews.vue'
+import type { RedisTarget, RedisView } from './redisKey'
 import SqlTemplateMenu from './SqlTemplateMenu.vue'
 import { alt, shortcutTitle } from './sqlShortcuts'
 import ObjectBrowser from './ObjectBrowser.vue'
@@ -47,8 +49,8 @@ const TableTools = defineAsyncComponent(() => import('./TableTools.vue'))
 const TableExportDialog = defineAsyncComponent(() => import('./TableExportDialog.vue'))
 const MockDialog = defineAsyncComponent(() => import('./MockDialog.vue'))
 const ConnectionProperties = defineAsyncComponent(() => import('./ConnectionProperties.vue'))
-const RedisMonitor = defineAsyncComponent(() => import('./RedisMonitor.vue'))
-const monitoring = ref(false)
+const redisView = ref<RedisView>('command')
+const redisTarget = shallowRef<RedisTarget>()
 const Notebook = defineAsyncComponent(() => import('./Notebook.vue'))
 const props = defineProps<{ session: Session, active: boolean, agent: string }>()
 const databaseActive = computed(() => props.active && !props.session.expired && !props.session.closing)
@@ -61,12 +63,19 @@ const {
   scopeSpec, scopeBlocked, switchingScope, switchScope,
   scripts, closedScripts, forgetScript, backTarget, goBack,
   savedScripts, hiddenScripts, availableScripts, scriptTab,
-  issue, objectsRevision, cancelled, newTab, closeTab, closeResult, execute, inspect, openObject, browse, reloadColumns, runTableOperation, createNative,
+  issue, objectsRevision, cancelled, newTab, closeTab, closeResult, execute, inspect, openObject, browse, reloadColumns, runTableOperation, createNative, writeRedisKey,
   metadata, describe, loadDescription, descriptionFor, flip, transaction, transactionChanged, setGridBusy, stop, resetMetadata,
   refreshing, refreshResult, resizeResult, invalidateFolder,
 } = useWorkspace(props.session, () => databaseActive.value)
 const profile = computed(() => props.session.profile)
 const native = computed(() => nativeEngine(engine.value))
+const isRedis = computed(() => engine.value === 'redis')
+const commandActive = computed(() => !isRedis.value || redisView.value === 'command')
+function openRedisKey(target: RedisTarget) {
+  if (!isRedis.value || !databaseActive.value || gridBusy.value) return
+  redisTarget.value = target
+  redisView.value = 'key'
+}
 function previewNative(command: string, name: string) {
   if (busy.value || gridBusy.value || !command) return
   const statement = nativeStatement(engine.value, command)
@@ -192,7 +201,8 @@ const mainRows = computed(() => {
   // Compact results need 28px for the header, 76px for the grid and 30px for paging.
   return `clamp(88px, calc((100% - 4px) * ${split.value / 100}), calc(100% - 138px)) 4px minmax(0,1fr)`
 })
-function focus() { void nextTick(() => { if (props.active) sqlEditor.value?.focus() }) }
+function focus() { void nextTick(() => { if (databaseActive.value && commandActive.value) sqlEditor.value?.focus() }) }
+watch(commandActive, active => { if (active && query.value) focus() })
 async function openPreview(table?: DBObject) {
   contextMenu.value = undefined
   if (native.value || gridBusy.value || !databaseActive.value) return
@@ -215,6 +225,7 @@ function toggleList() {
 }
 function createQuery(sql = '', title = '', origin = '') {
   if (gridBusy.value) return
+  redisView.value = 'command'
   notebook.value = undefined
   fullscreen.value = false
   newTab('query', sql, undefined, title, origin)
@@ -227,18 +238,33 @@ function askClear() {
     ...prompt, title: '清空编辑器', body: '确定清空「' + tab.value?.title + '」的全部内容？可撤销，已保存的脚本和查询结果会保留。',
   }
 }
-async function insertQuery(input: string | SQLTemplate) {
+async function fillEditor(source: 'template' | 'object', fill: (view: InstanceType<typeof SqlEditor>) => void) {
   if (gridBusy.value || !databaseActive.value) return
-  // The editor ref also survives behind table and structure tabs. Only the
-  // active query may receive the insertion, never a hidden background draft.
-  const current = tab.value
-  // Native editors execute one command or JSON document at a time.
-  if (current?.kind !== 'query' || (native.value && (current.sql.trim() || current.results.length)))
-    createQuery('', typeof input === 'string' ? '' : input.detail)
+  const hasEditor = first.value && commandActive.value
+  redisView.value = 'command'
+  if (!hasEditor) {
+    // The editor component stays mounted behind data/structure tabs. Only
+    // the template menu explicitly targets the last open script there.
+    if (source === 'template') {
+      if (!editor.value) return
+      void activateTab(editor.value)
+    } else {
+      newTab('query')
+    }
+  }
   fullscreen.value = false
   const target = tab.value
   await nextTick()
-  if (databaseActive.value && target === tab.value) sqlEditor.value?.insertQuery(input)
+  if (commandActive.value && databaseActive.value && !gridBusy.value && target === tab.value && target?.kind === 'query' && sqlEditor.value)
+    fill(sqlEditor.value)
+}
+function insertQuery(input: string | SQLTemplate) {
+  if (!input) return
+  return fillEditor(typeof input === 'string' ? 'object' : 'template', view => view.insertQuery(input))
+}
+function insert(name: string, relation?: DBObject) {
+  const text = native.value ? name : relation ? qualified(engine.value, relation) : quote(engine.value, name)
+  return fillEditor('object', view => view.insert(text))
 }
 function changeSQL(value: string) {
   if (!editor.value) return
@@ -307,14 +333,6 @@ async function persist(item: Tab, name: string, previous?: Script) {
     if (renameTarget.value) selectScriptName()
   }
 }
-function insert(name: string, relation?: DBObject) {
-  if (gridBusy.value) return
-  const text = native.value ? name : relation ? qualified(engine.value, relation) : quote(engine.value, name)
-  if (!editor.value) return createQuery(text)
-  current.value = editor.value.id
-  fullscreen.value = false
-  void nextTick(() => { sqlEditor.value?.insert(text) })
-}
 function run(mode: RunMode, statements: Statement[], started = performance.now()) {
   const target = tab.value
   if (busy.value || transactionLost.value || target?.kind !== 'query') return
@@ -354,7 +372,7 @@ function tableAction(kind: TableAction, table = tableTarget.value, selected: str
   tableTool.value = { kind, table: { ...table }, selected }
 }
 watch(() => props.session.connection, () => {
-  monitoring.value = false
+  redisTarget.value = undefined
   contextMenu.value = undefined
   tableTool.value = undefined
 })
@@ -615,7 +633,7 @@ function returnFromView() {
 }
 // A structure or result tab can have focus outside the session panel.
 watchEffect(cleanup => {
-  if (!props.active || (!backTarget.value && !(first.value && fullscreen.value))) return
+  if (!props.active || !commandActive.value || (!backTarget.value && !(first.value && fullscreen.value))) return
   const back = (event: KeyboardEvent) => {
     if (!event.altKey || event.key !== 'ArrowLeft' || event.isComposing || event.defaultPrevented || event.repeat ||
         event.ctrlKey || event.metaKey || event.shiftKey || contextMenu.value ||
@@ -628,7 +646,7 @@ watchEffect(cleanup => {
   cleanup(() => window.removeEventListener('keydown', back))
 })
 function key(event: KeyboardEvent) {
-  if (event.isComposing || event.defaultPrevented || !(event.ctrlKey || event.metaKey) || gridBusy.value) return
+  if (!commandActive.value || event.isComposing || event.defaultPrevented || !(event.ctrlKey || event.metaKey) || gridBusy.value) return
   if (!event.shiftKey && !event.altKey && event.key.toLowerCase() === 'p' && tab.value) {
     strip.value?.show()
   } else if (event.key === 'PageUp' || event.key === 'PageDown') {
@@ -679,7 +697,7 @@ watch(databaseActive, active => {
     <div v-if="issue" class="session-banner" role="alert">
       <CircleAlert :size="15" /><span>{{ issue }}</span><button class="db-btn" aria-label="关闭提示" @click="issue = ''"><X :size="14" /></button>
     </div>
-    <div v-if="tab && differentScope" class="session-banner" role="status">
+    <div v-if="commandActive && tab && differentScope" class="session-banner" role="status">
       <CircleAlert :size="15" /><span>这段 SQL 来自 {{ tab.origin }}，当前默认范围为 {{ scope || '数据库默认值' }}。执行前请核对未限定的表名。</span>
       <button class="db-btn" @click="tab.origin = scope">使用当前范围</button>
     </div>
@@ -690,15 +708,18 @@ watch(databaseActive, active => {
         :can-locate="!!tab?.table || !!result?.references?.length" @locate="locateResult()" @preview="openPreview"
         @refresh="resetMetadata" @update="items => objects = items" @open="openObject" @query="createQuery" @generate="insertQuery"
         @command="previewNative" @insert="insert" @error="issue = $event"
-        @monitor="monitoring = true" @inspect-server="inspectServer"
+        @redis-key="openRedisKey" @inspect-server="inspectServer"
         @table-menu="showMenu" @connection-menu="(event, reference) => showMenu(event, null, reference)" @mock="startMock" @refresh-folder="invalidateFolder" />
       <ResizeHandle v-if="searchSide" v-model="sidebar" :min="210" :max="490" :reset="245" />
       <section class="workbench">
+        <SessionViews v-model="redisView" v-model:browser="searchSide" :redis="isRedis" :session="session" :target="redisTarget"
+          :active="databaseActive" :busy="metadataBlocked" :request="metadata" :write="writeRedisKey"
+          @changed="(catalog, key) => browser?.redisChanged(catalog, key)" @restore="browser?.restoreRedisKey($event)">
         <header class="tabs-head">
-          <button class="db-btn" :title="searchSide ? '收起对象浏览器' : '展开对象浏览器'" aria-label="切换对象浏览器" :aria-expanded="searchSide" @click="searchSide = !searchSide">
+          <button v-if="!isRedis" class="db-btn" :title="searchSide ? '收起对象浏览器' : '展开对象浏览器'" aria-label="切换对象浏览器" :aria-expanded="searchSide" @click="searchSide = !searchSide">
             <PanelLeftClose v-if="searchSide" :size="15" /><PanelLeftOpen v-else :size="15" />
           </button>
-          <TabStrip ref="strip" workspace :items="tabs" :current="tab" :active="active" :disabled="gridBusy"
+          <TabStrip ref="strip" workspace :items="tabs" :current="tab" :active="active && commandActive" :disabled="gridBusy"
             :id-of="item => item.id" :title-of="tabLabel" :matches-text="matchesTab" @select="select">
             <template #default="{ choose, tabKey }">
               <div v-for="(item, index) in tabs" :key="item.id" role="tab" class="work-tab" :tabindex="item === tab ? 0 : -1"
@@ -726,7 +747,8 @@ watch(databaseActive, active => {
             </template>
           </TabStrip>
           <button class="db-btn" :title="shortcutTitle('新建查询', alt, 'T')" aria-label="新建查询" :disabled="gridBusy" @click="createQuery()"><Plus :size="16" /></button>
-          <SqlTemplateMenu v-if="!first && databaseActive" :items="templates" :native="native" :disabled="gridBusy" @choose="insertQuery" />
+          <SqlTemplateMenu v-if="!first && databaseActive" :items="templates" :native="native" :target="editor?.title ?? ''"
+            :disabled="gridBusy || !editor" @choose="insertQuery" />
           <span v-if="pooled || !first || scopeSpec" class="db-divider" />
           <ScopePicker v-if="tab && first && scopeSpec" :key="tab.id" :label="scopeSpec.label"
             :model-value="executionContext[scopeSpec.field] ? [executionContext[scopeSpec.field]] : []"
@@ -832,7 +854,7 @@ watch(databaseActive, active => {
           <ResultPane v-else-if="tab.kind !== 'object'" ref="resultPane" :tab="tab" :session="session" :busy="busy || metadataLocked" :grid-busy="gridBusy"
             :editor-title="first && fullscreen ? tab.title : backTarget?.tab.title" @back="returnFromView"
             :running-label="currentJob?.label" :main-busy="mainBusy || transactionLost"
-            :active="databaseActive" :cancelled="cancelled" :refreshing="refreshing" :refresh-result="refreshResult" @reload-columns="tab && reloadColumns(tab)" @mock="startMock(tab?.table)"
+            :active="databaseActive && commandActive" :cancelled="cancelled" :refreshing="refreshing" :refresh-result="refreshResult" @reload-columns="tab && reloadColumns(tab)" @mock="startMock(tab?.table)"
             @page-size="result && resizeResult(result, $event)" @all-fields="refresh(true)" @locate="locateResult"
             @table-menu="tab?.table && showMenu($event, tab.table)" @drop-view="tableAction('dropView', tab?.table)"
             :waiting="waiting === tab" :fullscreen="fullscreen" :collapsed="collapse" @fullscreen="fullscreen = !fullscreen; tab.resultsCollapsed = false"
@@ -845,6 +867,7 @@ watch(databaseActive, active => {
             :read-only="readOnly" @alter="tableAction('alter', tab?.table, $event)" @inspect="(detail, force) => tab && inspect(tab, detail, force)"
             @browse="openObject(tab.table!, 'data')" @query="createQuery" @reference="table => openObject(table, 'columns')" @error="issue = $event" />
         </div>
+        </SessionViews>
       </section>
     </div>
     <footer class="db-status">
@@ -860,7 +883,7 @@ watch(databaseActive, active => {
         :disabled="cancelled && !currentJob.operationId" @click="cancelled ? forceStop() : stop()">
         <Square :size="11" />{{ cancelled ? '强制终止' : '停止' }}
       </button>
-      <span v-if="query" class="cursor-status">行 {{ position.line }}，列 {{ position.column }}{{ position.selection ? ' · 选中 ' + position.selection : '' }}</span>
+      <span v-if="query && commandActive" class="cursor-status">行 {{ position.line }}，列 {{ position.column }}{{ position.selection ? ' · 选中 ' + position.selection : '' }}</span>
       <span v-if="readOnly" class="read-only"><LockKeyhole :size="12" />只读</span>
       <span v-if="analytical.has(engine)" title="此引擎无法保证事务回滚，批量写入可能部分生效">不支持事务</span>
       <span v-else :class="{ manual: inTransaction }"><BadgeCheck :size="12" />{{ transactionLost ? '连接已失效' : inTransaction ? (independent ? '独立事务中' : '共享事务中') : '自动提交' }}</span>
@@ -916,8 +939,7 @@ watch(databaseActive, active => {
     <ConnectionProperties v-if="properties && active" :session="session" :agent="agent" @saved="emit('renamed', $event)" @close="properties = false" />
     <TableExportDialog v-if="exporting" :target="exporting" :session="session" :engine="engine" :busy="exportBlocked"
       @running="setGridBusy" @close="exporting = undefined" />
-    <RedisMonitor v-if="monitoring && databaseActive && engine === 'redis'" :key="session.connection.sessionId"
-      :name="profile.name" :mode="profile.options?.redisMode" :request="metadata" :busy="metadataBlocked" @close="monitoring = false" />
+
     <SortChoice v-if="sortChoice && active" :names="sortChoice.fields" @cancel="sortChoice = undefined" @apply="applySort" />
     <ResultTablePicker v-if="locating && active" :paths="locating" @select="locateResult" @close="locating = undefined" />
     <TableTools v-if="tableTool && databaseActive" v-bind="tableTool" :engine="engine" :session="session"

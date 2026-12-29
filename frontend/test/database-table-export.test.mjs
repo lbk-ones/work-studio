@@ -7,6 +7,8 @@ const modal = 'export default (_, { slots }) => [slots.default(), slots.footer?.
 function controls(app) {
   app.component('ElButton', (props, { slots }) => h('button', props, slots.default?.()))
   app.component('ElInput', props => h('field', props))
+  app.component('ElRadioGroup', (props, { slots }) => h('radiogroup', props, slots.default?.()))
+  app.component('ElRadio', (props, { slots }) => h('radio', props, slots.default?.()))
 }
 
 test('connection properties save labels only and leave the live connection untouched until success', async t => {
@@ -20,11 +22,15 @@ test('connection properties save labels only and leave the live connection untou
     connection: { sessionId: 'session', readOnly: true },
   })
   const actions = []
-  const { all } = mountClient(t, () => h(Properties, { session, agent: '', onSaved: data => actions.push(data),
+  const { all, focused } = mountClient(t, () => h(Properties, { session, agent: '', onSaved: data => actions.push(data),
     onClose: () => actions.push('closed') }), controls)
-  await all().find(el => el.props.class === 'db-btn').props.onClick()
+  const edit = all().find(el => el.type === 'button' && all(el).some(child => child.text === '编辑名称和分组'))
+  assert.equal(edit.props.type, 'primary')
+  await edit.props.onClick()
   await nextTick()
   const fields = all().filter(el => el.type === 'field')
+  assert.equal(fields[0].props['aria-label'], '连接名称')
+  assert.equal(focused(), fields[0])
   assert.deepEqual(fields.map(el => el.props.modelValue), ['Old', '销售'])
   fields[0].props['onUpdate:modelValue']('  ')
   const submit = () => all().find(el => el.type === 'form').props.onSubmit({ preventDefault() {} })
@@ -79,7 +85,7 @@ test('table export uses the original table and one INSERT formatter per page, in
     },
     async DatabaseWriteInsertPage(...args) { written.push(args) },
   })
-  assert.equal(all().find(el => el.type === 'input' && el.props.value === 'tool').props.disabled, true)
+  assert.equal(all().find(el => el.type === 'radio' && el.props.value === 'tool').props.disabled, true)
   await button('primary').props.onClick()
   assert.deepEqual(written, [
     ['first', `INSERT INTO public."test.table" (msg) VALUES ('a''b');\n`, false, ''],
@@ -135,9 +141,9 @@ test('official folder export reports only its own progress, supports stop and re
       pending.reject(Error('cancelled'))
     },
   }, 'local')
-  const tool = all().find(el => el.type === 'input' && el.props.value === 'tool')
+  const tool = all().find(el => el.type === 'radio' && el.props.value === 'tool')
   assert.equal(tool.props.disabled, false)
-  tool.props['onUpdate:modelValue']('tool')
+  all().find(el => el.type === 'radiogroup').props['onUpdate:modelValue']('tool')
   await nextTick()
   const run = button('primary').props.onClick()
   const progress = listeners.get('database:file')

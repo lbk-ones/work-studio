@@ -99,8 +99,8 @@ const note = computed(() => {
   return engineNote + '新字段默认追加在表尾。请在执行前核对已有数据的默认值和锁表影响。'
 })
 
-function setType(event: Event) {
-  setFieldType(engine.value, change.kind === 'type' ? change.modify : field, (event.target as HTMLSelectElement).value)
+function setType(type: string) {
+  setFieldType(engine.value, change.kind === 'type' ? change.modify : field, type)
 }
 function reconcile() {
   if (!modes.value.includes(field.mode)) field.mode = 'none'
@@ -139,48 +139,46 @@ function send() {
           :aria-pressed="change.kind === item.id" :class="{ danger: item.id === 'drop' }" @click="change.kind = item.id">{{ item.label }}</button>
       </div>
       <div v-if="change.kind === 'tableName'" class="row">
-        <label>原表名<input :value="target.table.name" readonly /></label>
-        <label>新表名<input v-model="change.tableName" aria-label="新表名" spellcheck="false" /></label>
+        <label>原表名<el-input :model-value="target.table.name" readonly /></label>
+        <label>新表名<el-input v-model="change.tableName" aria-label="新表名" spellcheck="false" /></label>
       </div>
       <div v-else-if="change.kind === 'tableComment'" class="row">
-        <label>表注释<textarea v-model="change.tableComment" rows="3" aria-label="表注释" placeholder="输入表注释" /></label>
+        <label>表注释<el-input v-model="change.tableComment" type="textarea" :rows="3" aria-label="表注释" placeholder="输入表注释" /></label>
       </div>
       <template v-else-if="change.kind === 'add'">
         <div class="row">
-          <label>新字段名<input v-model="field.name" aria-label="新字段名" placeholder="输入字段名" autofocus spellcheck="false" /></label>
-          <label>数据类型<select :value="field.type" aria-label="数据类型" @change="setType">
-            <option v-for="type in types" :key="type">{{ type }}</option>
-          </select></label>
+          <label>新字段名<el-input v-model="field.name" aria-label="新字段名" placeholder="输入字段名" autofocus spellcheck="false" /></label>
+          <label>数据类型<el-select :model-value="field.type" aria-label="数据类型" @update:model-value="setType">
+            <el-option v-for="type in types" :key="type" :value="type" />
+          </el-select></label>
           <label v-if="dims.max" class="size">{{ dims.scaleMax ? '精度' : '长度' }}
-            <input v-model="field.size" :aria-label="dims.scaleMax ? '精度' : '长度'" inputmode="numeric" maxlength="8" />
+            <el-input v-model="field.size" :aria-label="dims.scaleMax ? '精度' : '长度'" inputmode="numeric" maxlength="8" />
           </label>
-          <label v-if="dims.scaleMax" class="size">小数位<input v-model="field.scale" aria-label="小数位" inputmode="numeric" maxlength="3" /></label>
+          <label v-if="dims.scaleMax" class="size">小数位<el-input v-model="field.scale" aria-label="小数位" inputmode="numeric" maxlength="3" /></label>
         </div>
         <div class="row">
-          <label class="option">默认值<select v-model="field.mode" :disabled="modes.length === 1" aria-label="默认值">
-            <option v-for="mode in modes" :key="mode" :value="mode">{{ labels[mode] }}</option>
-          </select></label>
-          <label v-if="field.mode === 'literal'">固定值<input v-model="field.value" aria-label="固定值" placeholder="无需 SQL 引号" /></label>
-          <label class="check"><input v-model="field.nullable" :disabled="engine === 'hive'" type="checkbox" @change="reconcile" />允许空值</label>
+          <label class="option">默认值<el-select v-model="field.mode" :disabled="modes.length === 1" aria-label="默认值">
+            <el-option v-for="mode in modes" :key="mode" :value="mode" :label="labels[mode]" />
+          </el-select></label>
+          <label v-if="field.mode === 'literal'">固定值<el-input v-model="field.value" aria-label="固定值" placeholder="无需 SQL 引号" /></label>
+          <el-checkbox v-model="field.nullable" :disabled="engine === 'hive'" @change="reconcile">允许空值</el-checkbox>
         </div>
       </template>
       <template v-else-if="change.kind === 'index'">
         <div class="row">
-          <label>索引名<input v-model="index.name" aria-label="索引名" placeholder="输入索引名" spellcheck="false" /></label>
+          <label>索引名<el-input v-model="index.name" aria-label="索引名" placeholder="输入索引名" spellcheck="false" /></label>
           <template v-if="olap">
-            <label>索引类型<input :value="indexType" aria-label="索引类型" readonly /></label>
-            <label>索引字段<select v-model="indexedColumn" aria-label="索引字段">
-              <option value="" disabled>选择单个字段</option>
-              <option v-for="c in candidates" :key="c.name" :value="c.name" :disabled="!!c.issue">
-                {{ c.name }} · {{ c.type }}{{ c.issue ? ' · ' + c.issue : '' }}
-              </option>
-            </select></label>
+            <label>索引类型<el-input :model-value="indexType" aria-label="索引类型" readonly /></label>
+            <label>索引字段<el-select v-model="indexedColumn" aria-label="索引字段" placeholder="选择单个字段" filterable>
+              <el-option v-for="c in candidates" :key="c.name" :value="c.name" :disabled="!!c.issue"
+                :label="c.name + ' · ' + c.type + (c.issue ? ' · ' + c.issue : '')" />
+            </el-select></label>
           </template>
-          <label v-else class="check"><input v-model="index.unique" type="checkbox" />唯一索引</label>
+          <el-checkbox v-else v-model="index.unique">唯一索引</el-checkbox>
         </div>
         <div v-if="!olap" class="picker">
           <div>
-            <div class="heading"><b>可选字段</b><input v-model="search" aria-label="搜索索引字段" placeholder="搜索字段名" type="search" /></div>
+            <div class="heading"><b>可选字段</b><el-input v-model="search" aria-label="搜索索引字段" placeholder="搜索字段名" size="small" clearable /></div>
             <div class="list">
               <label v-for="column in matches" :key="column.name" :title="column.issue || column.name">
                 <input type="checkbox" :disabled="!!column.issue && !chosen.has(column.name)" :checked="chosen.has(column.name)"
@@ -192,7 +190,7 @@ function send() {
           </div>
           <div>
             <div class="heading"><b>索引顺序 · {{ index.columns.length }}</b>
-              <button type="button" :disabled="!index.columns.length" @click="index.columns = []">清空</button>
+              <el-button size="small" type="primary" text :disabled="!index.columns.length" @click="index.columns = []">清空</el-button>
             </div>
             <div class="list">
               <div v-for="(column, pos) in index.columns" :key="column" @keydown.alt.up.prevent="move(pos, -1)" @keydown.alt.down.prevent="move(pos, 1)">
@@ -208,40 +206,37 @@ function send() {
       </template>
       <template v-else>
         <div class="row">
-          <label>原字段<select v-model="rename.from" aria-label="原字段">
-            <option disabled value="">选择字段</option>
-            <option v-for="c in columns" :key="c.name" :value="c.name">{{ c.name }} · {{ c.type }}</option>
-          </select></label>
-          <label v-if="change.kind === 'rename'">新字段名<input v-model="rename.to" aria-label="新字段名" placeholder="输入新字段名" spellcheck="false" /></label>
+          <label>原字段<el-select v-model="rename.from" aria-label="原字段" placeholder="选择字段" filterable>
+            <el-option v-for="c in columns" :key="c.name" :value="c.name" :label="c.name + ' · ' + c.type" />
+          </el-select></label>
+          <label v-if="change.kind === 'rename'">新字段名<el-input v-model="rename.to" aria-label="新字段名" placeholder="输入新字段名" spellcheck="false" /></label>
           <template v-if="column && change.kind === 'type'">
-            <label>新类型<select :value="change.modify.type" aria-label="新类型" :disabled="!!olap && editTypes.length < 2" @change="setType">
-              <option value="" disabled>选择字段类型</option>
-              <option v-for="type in editTypes" :key="type">{{ type }}</option>
-            </select></label>
+            <label>新类型<el-select :model-value="change.modify.type" aria-label="新类型" placeholder="选择字段类型" :disabled="!!olap && editTypes.length < 2" @update:model-value="setType">
+              <el-option v-for="type in editTypes" :key="type" :value="type" />
+            </el-select></label>
             <label v-if="editDims.max && (!olap || change.modify.type === 'VARCHAR')" class="size">{{ editDims.scaleMax ? '精度' : '长度' }}
-              <input v-model="change.modify.size" :aria-label="editDims.scaleMax ? '精度' : '长度'" inputmode="numeric" maxlength="8" />
+              <el-input v-model="change.modify.size" :aria-label="editDims.scaleMax ? '精度' : '长度'" inputmode="numeric" maxlength="8" />
             </label>
-            <label v-if="editDims.scaleMax && !olap" class="size">小数位<input v-model="change.modify.scale" aria-label="小数位" inputmode="numeric" maxlength="3" /></label>
+            <label v-if="editDims.scaleMax && !olap" class="size">小数位<el-input v-model="change.modify.scale" aria-label="小数位" inputmode="numeric" maxlength="3" /></label>
           </template>
-          <label v-if="column && change.kind === 'nullable'" class="check">
-            <input v-model="change.modify.nullable" type="checkbox" :disabled="!!olap && column.nullable" />允许空值
-          </label>
+          <el-checkbox v-if="column && change.kind === 'nullable'" v-model="change.modify.nullable"
+            :disabled="!!olap && column.nullable">允许空值</el-checkbox>
           <template v-if="column && change.kind === 'default'">
-            <label>新默认值<select v-model="change.modify.mode" aria-label="新默认值">
-              <option v-for="mode in editModes" :key="mode" :value="mode">{{ mode === 'none' ? '移除默认值' : labels[mode] }}</option>
-            </select></label>
-            <label v-if="change.modify.mode === 'literal'">固定值<input v-model="change.modify.value" aria-label="固定值" placeholder="无需 SQL 引号" /></label>
+            <label>新默认值<el-select v-model="change.modify.mode" aria-label="新默认值">
+              <el-option v-for="mode in editModes" :key="mode" :value="mode" :label="mode === 'none' ? '移除默认值' : labels[mode]" />
+            </el-select></label>
+            <label v-if="change.modify.mode === 'literal'">固定值<el-input v-model="change.modify.value" aria-label="固定值" placeholder="无需 SQL 引号" /></label>
           </template>
         </div>
         <p v-if="column" class="original">当前定义　{{ column.type }}{{ original?.size && !column.type.includes('(') ? '(' + original.size + (original.scale ? ', ' + original.scale : '') + ')' : '' }}
           · {{ column.nullable ? '允许空值' : '非空' }} · 默认值 {{ column.default || '无' }}{{ column.primaryKey ? ' · 主键' : '' }}</p>
         <div v-if="column && change.kind === 'comment'" class="row">
-          <label>字段注释<textarea v-model="change.comment" rows="3" aria-label="字段注释" placeholder="输入字段注释" /></label>
+          <label>字段注释<el-input v-model="change.comment" type="textarea" :rows="3" aria-label="字段注释" placeholder="输入字段注释" /></label>
         </div>
       </template>
       <p class="note" :class="{ danger: change.kind === 'drop' }"><Info :size="14" />{{ note }}</p>
       <div class="heading"><FileCode2 :size="15" /><b>DDL 预览</b>
-        <button type="button" :disabled="!ready" @click="ready && emit('copy', result.sql)"><Copy :size="14" />复制 SQL</button>
+        <el-button type="primary" size="small" text :disabled="!ready" @click="ready && emit('copy', result.sql)"><Copy :size="14" />复制 SQL</el-button>
       </div>
       <pre v-if="ready" tabindex="0" class="preview" aria-label="DDL 预览"><code>{{ result.sql }}</code></pre>
       <div v-else class="issue" role="status"><AlertCircle :size="15" />{{ result.issue }}</div>
@@ -262,15 +257,15 @@ function send() {
   max-height: calc(100dvh - 170px); overflow: auto; color: var(--text); scrollbar-width: thin;
 }
 .alter > * { min-width: 0; flex: none; }
-.context, .switch, .heading, .alter button, .row, .list > *, .note, .issue, .footer { display: flex; gap: 7px; align-items: center; }
+.context, .switch, .heading, .alter :where(button:not(.ep-button)), .row, .list > *, .note, .issue, .footer { display: flex; gap: 7px; align-items: center; }
 .context { color: var(--muted); }
 .context b { margin-left: auto; font-size: 11px; text-transform: uppercase; }
 .context strong, .list span, .preview { font: 13px "Cascadia Mono", Consolas, monospace; }
 .context strong, .list span, .list small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; color: var(--text); }
 .context > :not(strong), .note svg { flex-shrink: 0; }
-.alter button { height: 26px; border: none; background: none; border-radius: 5px; color: var(--accent-dark); padding: 0 7px; justify-content: center; }
-.alter button:hover:not(:disabled) { background: #ece8ff; }
-.alter button:disabled { opacity: .46; cursor: not-allowed; }
+.alter :where(button:not(.ep-button)) { height: 26px; border: none; background: none; border-radius: 5px; color: var(--accent-dark); padding: 0 7px; justify-content: center; }
+.alter :where(button:not(.ep-button)):hover:not(:disabled) { background: #ece8ff; }
+.alter :where(button:not(.ep-button)):disabled { opacity: .46; cursor: not-allowed; }
 .switch { background: #f3f4f9; padding: 4px; border-radius: 8px; }
 .switch button { flex: 1; height: 30px; color: #525e76; font-weight: 550; }
 .switch button[aria-pressed=true] { color: var(--accent-dark); background: white; box-shadow: 0 1px 5px #2835561c; }
@@ -281,23 +276,16 @@ function send() {
 .operations .danger[aria-pressed=true] { color: var(--ep-color-danger); background: #fff0f3; }
 .original { color: var(--muted); overflow-wrap: anywhere; max-height: 60px; overflow: auto; line-height: 1.65; margin: 0; }
 .row { gap: 10px; align-items: end; flex-wrap: wrap; }
-.row label { display: flex; flex-direction: column; gap: 5px; flex: 1 1 154px; min-width: 0; color: #525c74; }
+.row > :where(label:not(.ep-checkbox)) { display: flex; flex-direction: column; gap: 5px; flex: 1 1 154px; min-width: 0; color: #525c74; }
 .row .size { flex: 0 1 80px; }
 .row .option { flex: 0 1 174px; }
-.row .check { flex: none; flex-direction: row; align-items: center; padding: 0 6px; height: 31px; }
-.alter input:not([type=checkbox]), .alter select, .alter textarea {
-  width: 100%; min-width: 0; height: 31px; border: 1px solid #dce0ec; border-radius: 5px;
-  background: white; padding: 0 8px; color: var(--text); outline: none; text-overflow: ellipsis;
-}
-.alter textarea { padding-block: 7px; height: 76px; line-height: 1.55; resize: vertical; }
-.alter input:not([type=checkbox]):focus, .alter select:focus, .alter textarea:focus { border-color: #8676df; box-shadow: 0 0 0 2px #7160e315; }
-.alter input[type=checkbox] { margin: 0; width: 14px; height: 14px; flex-shrink: 0; accent-color: var(--accent); }
+.list input[type=checkbox] { margin: 0; width: 14px; height: 14px; flex-shrink: 0; accent-color: var(--accent); }
 .picker { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); border: 1px solid var(--line); border-radius: 7px; overflow: hidden; }
 .picker > div + div { border-left: 1px solid var(--line); }
 .heading b { white-space: nowrap; margin-right: auto; color: var(--text); font-size: 13px; }
 .picker .heading { height: 36px; padding: 5px 9px; background: #f6f7fc; }
 .picker .heading b { font-size: 12px; }
-.picker .heading input:not([type=checkbox]) { width: 52%; height: 25px; }
+.picker .heading .ep-input { width: 52%; }
 .list { height: clamp(100px, 19dvh, 188px); overflow: auto; scrollbar-width: thin; }
 .list > * { height: 30px; padding: 0 9px; gap: 5px; }
 .list > :hover { background: #f8f8ff; }

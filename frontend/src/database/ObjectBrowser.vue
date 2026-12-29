@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, reactive, ref, shallowRef, watch } from 'vue'
 import {
-  Activity, Check, ChevronLeft, ChevronRight, Copy, DatabaseZap, Download, FileCode2, Folder, FolderOpen, KeyRound, ListTree, LoaderCircle, Code2,
+  Activity, Check, ChevronLeft, ChevronRight, Copy, DatabaseZap, Download, FileCode2, Folder, FolderOpen, ListTree, LoaderCircle, Code2,
   FoldVertical, Info, LocateFixed, MousePointer2, Plus, RefreshCw, Search, Server, SquareSigma, Table2, TableProperties, View, X,
 } from 'lucide-vue-next'
 import { copyText, errorText } from '../studio'
@@ -20,6 +20,7 @@ import ScopePicker from './ScopePicker.vue'
 import DbEngineIcon from './DbEngineIcon.vue'
 import { browserLevels, scopeSelection } from './scopeSelection'
 import { createFolders, dorisInspections, listCatalogs, objectTree, scopePath, type Branch, type FolderState } from './objectTree'
+import { redisTypeIcon, type RedisTarget } from './redisKey'
 import { redisKeyRows, type ObjectRow } from './redisKeyTree'
 
 const TableDesigner = defineAsyncComponent(() => import('./TableDesigner.vue'))
@@ -45,7 +46,7 @@ const emit = defineEmits<{
   open: [table: DBObject, detail: Detail | 'data']
   query: [sql: string]
   generate: [sql: string]
-  monitor: []
+  redisKey: [target: RedisTarget]
   inspectServer: [sql: string, label: string]
   command: [text: string, name: string]
   insert: [text: string, relation?: DBObject]
@@ -120,7 +121,7 @@ function toggleRoot() {
 }
 const folders = reactive<FolderState[]>([])
 const tree = computed(() => objectTree(levels.value, scopes.value, catalogs.value, defaults(), folders,
-  engine === 'doris' || engine === 'redis'))
+  engine === 'doris'))
 const relations = computed(() => catalog.value.kinds.filter(kind => relationFolder({ type: kind })))
 const directory = (item: DBObject) => relationFolder(item, relations.value)
 const expanded = reactive(new Set<string>())
@@ -158,11 +159,13 @@ const canCollapse = computed(() => !!openGroups.size || folders.some(f => f.open
 const designing = ref(false)
 const creating = shallowRef<{ folder: FolderState, target: NativeCreateTarget }>()
 const createKind = computed(() => {
-  if (!props.createNative || props.session.connection.readOnly || props.session.profile.readOnly) return
+  if (props.session.connection.readOnly || props.session.profile.readOnly) return
+  if (engine === 'redis') return 'KEY'
+  if (!props.createNative) return
   if (engine === 'mongodb') return 'COLLECTION'
   if (engine === 'elasticsearch') return 'ES INDEX'
 })
-const createLabel = engine === 'mongodb' ? '创建集合' : '创建索引'
+const createLabel = engine === 'redis' ? '新建键' : engine === 'mongodb' ? '创建集合' : '创建索引'
 const createFolder = computed(() => folders.find(f => f.kind === createKind.value && f.owner === scope.value))
 
 function exportFolder(folder: FolderState) {
@@ -173,9 +176,10 @@ function exportFolder(folder: FolderState) {
 }
 
 function startCreate(folder: FolderState) {
-  if (props.disabled || props.busy || folder.loading || folder.kind !== createKind.value ||
-      (engine !== 'mongodb' && engine !== 'elasticsearch')) return
+  if (props.disabled || props.busy || folder.loading || folder.kind !== createKind.value) return
   const { sessionId, catalog } = props.session.connection
+  if (engine === 'redis') return emit('redisKey', { catalog: folder.owner?.catalog || catalog || '0' })
+  if (engine !== 'mongodb' && engine !== 'elasticsearch') return
   creating.value = { folder, target: { engine, sessionId, catalog: folder.owner?.catalog || catalog || '' } }
 }
 
@@ -185,7 +189,19 @@ async function created(name: string) {
   // Let the command job release the connection before refreshing this folder.
   await nextTick()
   if (!location || location.target.sessionId !== props.session.connection.sessionId) return
-  const { folder } = location
+  await revealCreated(location.folder, name)
+}
+async function redisChanged(catalog: string, key?: string) {
+  await nextTick()
+  const folder = folders.find(f => isKeyFolder(f) && f.owner?.catalog === catalog)
+  if (!folder) return
+  if (key === undefined) {
+    folder.exact = ''
+    await reloadFolder(folder)
+  } else await revealCreated(folder, key)
+}
+async function revealCreated(folder: FolderState, name: string) {
+  const selection = selectionSerial
   if (!folders.includes(folder)) return
   revealPath(folder.owner)
   for (const node of tree.value.nodes.values()) {
@@ -193,6 +209,7 @@ async function created(name: string) {
   }
   folder.exact = ''
   await reloadFolder(folder)
+  if (selection !== selectionSerial) return
   const match = () => folder.entries.find(entry => entry.object.name === name)
   // Locate a new object beyond page one without clearing another branch's search.
   if (!folder.problem && !match() && folders.includes(folder) && (folder.more || search.value.trim())) {
@@ -200,7 +217,14 @@ async function created(name: string) {
     await load(folder)
   }
   const item = match()
-  if (!item || !folders.includes(folder)) return
+  if (!item || !folders.includes(folder) || selection !== selectionSerial) return
+  if (isKeyFolder(folder)) {
+    for (const row of redisKeyRows(folder.entries, new Set(), true)) {
+      if (!row.prefix || !name.startsWith(row.prefix)) continue
+      if (search.value.trim()) expanded.delete(row.id)
+      else expanded.add(row.id)
+    }
+  }
   select(item.object)
   await nextTick()
   list.value?.querySelector('.object-row[aria-selected="true"]')?.scrollIntoView({ block: 'nearest' })
@@ -258,7 +282,13 @@ async function lookup(path: string[], exact = false, source = scope.value) {
   completions.set(key, pending)
   return pending
 }
-defineExpose({ lookup, locate })
+function restoreRedisKey(target?: RedisTarget) {
+  const folder = folders.find(f => isKeyFolder(f) && f.owner?.catalog === target?.catalog)
+  const item = folder?.entries.find(entry => entry.object.name === target?.key)
+  if (folder?.owner) scope.value = folder.owner
+  selected.value = item?.object
+}
+defineExpose({ lookup, locate, redisChanged, restoreRedisKey })
 
 async function load(folder: FolderState, start = 0, mode: 'page' | 'folder' | 'revision' = 'page') {
   if (props.busy || folder.loading) return
@@ -557,12 +587,17 @@ function activate(table: DBObject, target: keyof typeof titles) {
 }
 function openEntry(item: DBObject, relation: boolean) {
   if (props.disabled) return
+  if (engine === 'redis' && item.type === 'KEY') {
+    select(item)
+    return emit('redisKey', { catalog: item.catalog, key: item.name })
+  }
   if (relation) return activate(item, 'data')
   if (hasDefinition(item)) return activate(item, 'ddl')
   if (native && commandFor(item)) return emit('command', commandFor(item), item.name)
   emit('insert', item.name)
 }
 function selectItem(event: MouseEvent, folder: FolderState, table: DBObject) {
+  if (isKeyFolder(folder) && !props.disabled && event.detail <= 1) return openEntry(table, false)
   select(table)
   if (event.altKey && event.detail <= 1 && folder.relation && !props.disabled && !props.busy)
     emit('preview', table)
@@ -663,25 +698,22 @@ onBeforeUnmount(() => {
     <div class="object-top">
       <div class="object-head">
         <ListTree :size="15" /><b class="truncate">对象浏览器</b>
-        <button v-if="engine === 'redis'" title="Redis 监控面板" aria-label="Redis 监控面板" :disabled="disabled"
-          @click="emit('monitor')"><Activity :size="15" /></button>
-        <button title="折叠所有文件夹" aria-label="折叠所有文件夹" class="db-btn"
-          :disabled="!canCollapse" @click="collapseAll"><FoldVertical :size="14" /></button>
-        <button v-if="!native" title="定位当前结果表" aria-label="定位当前结果表" class="db-btn"
-          :disabled="!canLocate || disabled || busy" @click="emit('locate')"><LocateFixed :size="14" /></button>
-        <button v-if="!native && !session.connection.readOnly && !session.profile.readOnly" title="新建表，生成 SQL 预览" aria-label="新建表" class="db-btn" :disabled="disabled || (!!parent && !nameOf(scope))" @click="designing = true">
+        <el-button title="折叠所有文件夹" aria-label="折叠所有文件夹" text
+          :disabled="!canCollapse" @click="collapseAll"><FoldVertical :size="14" /></el-button>
+        <el-button v-if="!native" title="定位当前结果表" aria-label="定位当前结果表" text
+          :disabled="!canLocate || disabled || busy" @click="emit('locate')"><LocateFixed :size="14" /></el-button>
+        <el-button v-if="!native && !session.connection.readOnly && !session.profile.readOnly" title="新建表，生成 SQL 预览" aria-label="新建表" text :disabled="disabled || (!!parent && !nameOf(scope))" @click="designing = true">
           <TableProperties :size="14" />
-        </button>
-        <button v-if="createFolder" class="db-btn" :title="createLabel" :aria-label="createLabel"
-          :disabled="disabled || busy || createFolder.loading" @click="startCreate(createFolder)"><Plus :size="15" /></button>
-        <button title="刷新对象和结构缓存" aria-label="刷新对象" class="db-btn" :disabled="busy || loading" @click="emit('refresh')">
+        </el-button>
+        <el-button v-if="createFolder" class="create-top" text :title="createLabel" :aria-label="createLabel"
+          :disabled="disabled || busy || createFolder.loading" @click="startCreate(createFolder)"><Plus :size="15" /></el-button>
+        <el-button title="刷新对象和结构缓存" aria-label="刷新对象" text :disabled="busy || loading" @click="emit('refresh')">
           <LoaderCircle v-if="loading" class="db-spin" :size="14" /><RefreshCw v-else :size="14" />
-        </button>
+        </el-button>
       </div>
-      <label class="db-search"><Search :size="13" />
-        <input v-model="search" aria-label="搜索对象" placeholder="搜索对象，展开分类查看" :disabled="disabled" @keydown.enter="loadOpen" />
-        <button v-if="search" class="db-btn" aria-label="清空搜索" @click="search = ''"><X :size="12" /></button>
-      </label>
+      <el-input v-model="search" aria-label="搜索对象" placeholder="搜索对象，展开分类查看" :disabled="disabled" clearable size="small" @keydown.enter="loadOpen">
+        <template #prefix><Search :size="13" /></template>
+      </el-input>
       <small v-if="differentScope && !native" class="scope-note" title="切换浏览范围不会改变未限定表名使用的默认库或模式">
         <Info :size="12" />{{ defaultName ? 'SQL 默认范围仍为 ' + defaultName : '仅切换浏览范围，SQL 仍使用连接默认值' }}
       </small>
@@ -712,8 +744,7 @@ onBeforeUnmount(() => {
           <template #default="{ node }">
             <div v-if="node.serverTools" class="server-tools">
               <strong><Activity :size="14" />监控管理</strong>
-              <button v-if="engine === 'redis'" class="db-btn" :disabled="disabled" @click="emit('monitor')">监控面板</button>
-              <template v-else-if="engine === 'doris'">
+              <template v-if="engine === 'doris'">
                 <button v-for="tool in dorisInspections" :key="tool.sql" class="db-btn" :title="tool.sql" :disabled="disabled || busy"
                   @click="emit('inspectServer', tool.sql, tool.label)">{{ tool.label }}<ChevronRight :size="13" /></button>
               </template>
@@ -789,14 +820,14 @@ onBeforeUnmount(() => {
                       <button v-if="folder.relation" class="db-btn member-toggle" :aria-expanded="expanded.has(id)"
                         :aria-label="(expanded.has(id) ? '收起' : '展开') + item.name + ' 的成员'" title="列、索引、外键和直接依赖"
                         @click.stop="toggleExpanded(id)" @dblclick.stop><ChevronRight :size="13" /></button>
-                      <KeyRound v-if="isKeyFolder(folder)" :size="14" class="key-icon" />
+                      <b v-if="isKeyFolder(folder)" class="key-icon" :data-type="item.comment" :title="item.comment">{{ redisTypeIcon(item.comment) }}</b>
                       <Code2 v-else-if="!folder.relation" :size="14" class="code-icon" />
                       <View v-else-if="viewKind(item)" :size="14" class="view-icon" />
                       <Table2 v-else :size="14" class="table-icon" />
                       <span class="truncate">{{ label ?? item.name }}<small v-if="!folder.owner?.schema && item.schema"> · {{ item.schema }}</small>
                         <small v-if="item.ownerTable && item.ownerTable !== item.comment"> · {{ item.ownerTable }}</small>
                         <small v-if="item.specificName && item.specificName !== item.name && item.specificName !== item.comment"> · {{ item.specificName }}</small>
-                        <small v-if="!folder.relation && item.comment && item.comment !== item.name"> · {{ item.comment }}</small>
+                        <small v-if="!folder.relation && !isKeyFolder(folder) && item.comment && item.comment !== item.name"> · {{ item.comment }}</small>
                       </span>
                       <template v-if="folder.relation">
                         <button class="db-btn quick" :disabled="disabled" title="查看结构" :aria-label="item.name + ' 表结构'" @dblclick.stop @click.stop="activate(item, 'columns')"><ListTree :size="13" /></button>
@@ -805,7 +836,7 @@ onBeforeUnmount(() => {
                       <button v-else-if="hasDefinition(item)" class="db-btn quick" :disabled="disabled" title="查看创建语句"
                         :aria-label="item.name + ' 创建语句'" @dblclick.stop @click.stop="activate(item, 'ddl')"><FileCode2 :size="14" /></button>
                       <button v-else-if="native" class="db-btn quick" :disabled="disabled" title="生成查询命令"
-                        :aria-label="item.name + ' 生成查询'" @dblclick.stop @click.stop="emit('query', commandFor(item))"><FileCode2 :size="14" /></button>
+                        :aria-label="item.name + ' 生成查询'" @dblclick.stop @click.stop="emit('generate', commandFor(item))"><FileCode2 :size="14" /></button>
                     </div>
                     <ObjectMembers v-if="folder.relation && expanded.has(id)" :entry="folder.entries[i]" :levels="levels" :revision="revision"
                       :engine="engine" :busy="busy || disabled" :load-description="loadDescription" :description-for="descriptionFor"
@@ -837,22 +868,22 @@ onBeforeUnmount(() => {
     <div v-if="selected" class="selected-object">
       <div class="object-identity">
         <b class="truncate" :title="sqlName">{{ selected.name }}</b>
-        <button v-if="baseTable(selected) && !session.connection.readOnly && !session.profile.readOnly" class="db-btn"
-          :disabled="busy" title="插入 Mock 数据" aria-label="为选中表生成模拟数据" @click="emit('mock', selected)"><DatabaseZap :size="14" /></button>
-        <button class="db-btn" :title="native ? '复制名称' : '复制限定名称'" :aria-label="native ? '复制名称' : '复制限定名称'" @click="copyName"><Check v-if="copied" :size="13" /><Copy v-else :size="13" /></button>
-        <button class="db-btn" title="插入到编辑器" aria-label="插入对象名" @click="emit('insert', selected.name, isRelation ? selected : undefined)"><MousePointer2 :size="13" /></button>
-        <button v-if="isRelation" class="db-btn" title="生成 SELECT" aria-label="生成查询" @click="emit('generate', tableSQL(engine, selected))"><FileCode2 :size="13" /></button>
-        <button v-if="isRelation" class="db-btn" title="生成 COUNT" aria-label="统计行数" @click="emit('generate', 'SELECT COUNT(*) FROM ' + sqlName)"><SquareSigma :size="13" /></button>
+        <el-button v-if="baseTable(selected) && !session.connection.readOnly && !session.profile.readOnly" text
+          :disabled="busy" title="插入 Mock 数据" aria-label="为选中表生成模拟数据" @click="emit('mock', selected)"><DatabaseZap :size="14" /></el-button>
+        <el-button text :title="native ? '复制名称' : '复制限定名称'" :aria-label="native ? '复制名称' : '复制限定名称'" @click="copyName"><Check v-if="copied" :size="13" /><Copy v-else :size="13" /></el-button>
+        <el-button text title="插入到编辑器" aria-label="插入对象名" @click="emit('insert', selected.name, isRelation ? selected : undefined)"><MousePointer2 :size="13" /></el-button>
+        <el-button v-if="isRelation" text title="生成 SELECT" aria-label="生成查询" @click="emit('generate', tableSQL(engine, selected))"><FileCode2 :size="13" /></el-button>
+        <el-button v-if="isRelation" text title="生成 COUNT" aria-label="统计行数" @click="emit('generate', 'SELECT COUNT(*) FROM ' + sqlName)"><SquareSigma :size="13" /></el-button>
       </div>
       <small class="truncate" :title="selected.comment">{{ [viewKind(selected) || selected.type, selected.comment].filter(Boolean).join(' · ') }}</small>
       <div v-if="!isRelation && hasDefinition(selected)" class="object-actions">
-        <button class="db-btn" :disabled="disabled" @click="activate(selected, 'ddl')"><FileCode2 :size="14" />查看创建语句</button>
+        <el-button size="small" :disabled="disabled" @click="activate(selected, 'ddl')"><FileCode2 :size="14" />查看创建语句</el-button>
       </div>
       <div v-if="isRelation" class="object-actions">
-        <button v-for="(label, key) in titles" :key="key" class="db-btn" :disabled="disabled" @click="activate(selected, key)">{{ label }}</button>
+        <el-button v-for="(label, key) in titles" :key="key" size="small" :disabled="disabled" @click="activate(selected, key)">{{ label }}</el-button>
       </div>
     </div>
-    <small v-else class="object-tip">{{ native ? '双击查询对象，点击代码图标生成命令' : '双击浏览数据或查看创建语句' }}</small>
+    <small v-else class="object-tip">{{ engine === 'redis' ? '单击键查看详情，点击代码图标生成命令' : native ? '双击查询对象，点击代码图标生成命令' : '双击浏览数据或查看创建语句' }}</small>
     <TableDesigner v-if="designing" :engine="engine" :catalog="scope.catalog" :schema="scope.schema" @close="designing = false"
       @sql="text => { designing = false; emit('query', text) }" />
     <NativeCreateDialog v-if="creating && createNative && visible" :target="creating.target" :connection="connectionName"
@@ -867,7 +898,9 @@ onBeforeUnmount(() => {
 .object-head, .object-row, .objects-count, .object-identity { display: flex; align-items: center; gap: 6px; }
 .object-head { height: 30px; gap: 2px; color: #454b68; }
 .object-head b { margin-left: 4px; }
-.object-head .db-btn { width: 24px; padding: 0; }
+.object-head .ep-button, .object-identity .ep-button { width: 24px; height: 24px; margin: 0; padding: 0; color: #495577; }
+.object-head .create-top, .object-head .ep-button:hover, .object-identity .ep-button:hover { color: var(--accent-dark); }
+.object-top :deep(.ep-input__wrapper) { min-height: 28px; }
 .object-head b, .object-identity b, .objects-count span { flex: 1; min-width: 0; }
 .connection-head { display: flex; align-items: center; gap: 5px; flex: none; padding: 4px 9px 2px 6px; border-top: 1px solid var(--line); }
 .connection-node { flex: 1; min-width: 0; display: flex; gap: 6px; align-items: center; height: 31px; padding: 0 5px;
@@ -898,7 +931,12 @@ onBeforeUnmount(() => {
 .folder small { font-weight: 500; margin-left: auto; }
 .db-objects .exact-filter { max-width: calc(100% - 18px); margin-left: 18px; color: var(--accent-dark); background: #f0effe; }
 .code-icon { color: #956039; }
-.key-icon { color: #b06c21; flex: none; }
+.key-icon { display: grid; place-items: center; background: #dbeafe; color: #245da7; flex: none; width: 17px; height: 17px; border-radius: 5px; font: 700 11px/1 Inter, sans-serif; }
+.key-icon[data-type=hash] { background: #d6f4ee; color: #107369; }
+.key-icon[data-type=list] { background: #eee8ff; color: #6544b7; }
+.key-icon[data-type=set] { background: #fff0d7; color: #a46012; }
+.key-icon[data-type=zset] { background: #ffe3e9; color: #af3651; }
+.key-icon[data-type=stream] { background: #d9f2fa; color: #156680; }
 .object-row { padding: 0 3px 0 27px; height: 28px; border-radius: 5px; cursor: pointer; outline-offset: -2px; gap: 3px; }
 .object-row[aria-level] { margin-left: min(calc(var(--key-depth) * 14px), 40%); }
 .object-row[aria-level] span { white-space: pre; }
@@ -925,8 +963,7 @@ onBeforeUnmount(() => {
 .object-identity { gap: 1px; }
 .selected-object small { display: block; margin-top: 2px; }
 .object-actions { display: flex; gap: 4px; margin-top: 7px; }
-.object-actions .db-btn { flex: 1; border: 1px solid #dce0ee; background: white; }
-.object-actions .db-btn:hover { background: #efedff; }
+.object-actions .ep-button { flex: 1; padding-inline: 4px; margin: 0; }
 .object-tip { padding: 10px; text-align: center; font-size: 11px; }
 .browser-empty, .browser-error { padding: 13px 8px; font-size: 12px; text-align: center; color: var(--muted); }
 .browser-error { color: #9c2942; max-height: 96px; overflow: auto; overflow-wrap: anywhere; }

@@ -109,14 +109,14 @@ async function start() {
       <strong><Table2 :size="16" />{{ table ? qualified(engine, table) : scope }}</strong>
       <p v-if="table">导出全部行到本机 SQL 文件，忽略当前分页、筛选和排序。</p>
       <p v-else>将此目录下所有表的全部数据保存到本机的一个 SQL 文件，不含视图。忽略当前搜索、筛选和分页。</p>
-      <label :class="{ selected: method === 'tool' }">
-        <input v-model="method" type="radio" value="tool" :disabled="disabled || !!unavailable" />
-        <span>官方导出工具<small>{{ unavailable || '使用本机 PATH 中的 ' + tool + ' 独立连接，仅读取已提交的数据。' }}</small></span>
-      </label>
-      <label :class="{ selected: method === 'insert' }">
-        <input v-model="method" type="radio" value="insert" :disabled="disabled" />
-        <span>生成 INSERT 语句<small>通过当前共享连接逐页读取。每行生成一条语句，跳过生成列和 SQL Server 自增列。</small></span>
-      </label>
+      <el-radio-group v-model="method" class="db-export-methods" aria-label="导出方式" :disabled="disabled">
+        <el-radio value="tool" border :disabled="!!unavailable">
+          官方导出工具<small>{{ unavailable || '使用本机 PATH 中的 ' + tool + ' 独立连接，仅读取已提交的数据。' }}</small>
+        </el-radio>
+        <el-radio value="insert" border>
+          生成 INSERT 语句<small>通过当前共享连接逐页读取。每行生成一条语句，跳过生成列和 SQL Server 自增列。</small>
+        </el-radio>
+      </el-radio-group>
       <p v-if="method === 'insert' && session.transaction" class="db-warning">共享连接正在事务中，导出内容可能包含未提交的修改。</p>
       <p v-if="running" role="status"><LoaderCircle class="db-spin" :size="14" />{{ status }}</p>
       <p v-if="issue" role="alert" class="db-warning">{{ issue }}</p>
@@ -131,13 +131,8 @@ async function start() {
 
 <style scoped>
 .export-panel { display: grid; gap: 10px; font-size: 13px; color: var(--text); overflow-wrap: anywhere; }
-strong, label, [role=status] { display: flex; gap: 8px; align-items: center; }
+strong, [role=status] { display: flex; gap: 8px; align-items: center; }
 strong svg { flex: none; color: var(--accent); }
 p { margin: 0; }
-label { border: 1px solid var(--line); border-radius: 7px; padding: 12px; cursor: pointer; }
-label.selected { background: var(--canvas); border-color: var(--accent); }
-label:has(input:disabled) { cursor: default; }
-label:has(input:disabled):not(.selected) { opacity: .65; }
-input { margin: 0 3px 0 0; accent-color: var(--accent); }
 small { display: block; margin-top: 4px; font-size: 12px; color: var(--muted); line-height: 1.6; }
 </style>

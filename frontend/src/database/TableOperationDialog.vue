@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, ref } from 'vue'
+import type { InputInstance } from 'element-plus'
 import { CopyPlus, Database, TriangleAlert } from 'lucide-vue-next'
 import Modal from '../components/Modal.vue'
 import { errorText, useStudio } from '../studio'
@@ -25,7 +26,7 @@ const includeRows = ref(true)
 const running = ref(false)
 const stopping = ref(false)
 const secondStep = ref(false)
-const input = ref<HTMLInputElement>()
+const input = ref<InputInstance>()
 const confirmation = ref('')
 const problem = ref('')
 const operation = computed(() => ({ ...props.operation, includeRows: includeRows.value }))
@@ -79,7 +80,7 @@ async function execute() {
         <template v-if="copying"><span><CopyPlus :size="14" />副本</span><strong>{{ destination }}</strong></template>
       </div>
       <template v-if="copying">
-        <label class="choice"><input v-model="includeRows" type="checkbox" :disabled="running" />同时复制数据</label>
+        <el-checkbox v-model="includeRows" :disabled="running">同时复制数据</el-checkbox>
         <p>{{ includeRows ? '将复制全部可见列和行，大表可能耗时较长并占用额外空间。' : '只创建空表。' }}同名表已存在时不会覆盖。主键、索引、默认值、注释及其他属性是否保留取决于数据库和复制语法。</p>
       </template>
       <p v-else class="risk"><TriangleAlert :size="16" />{{ warning }}此操作可能无法撤销。</p>
@@ -87,7 +88,7 @@ async function execute() {
       <pre v-if="preview.sql" aria-label="即将执行的 SQL">{{ preview.sql }};</pre>
       <label v-if="secondStep && !running" class="verify">
         <span>请手动输入 <b>{{ confirmationText }}</b> 以{{ dropping ? '删除此' + objectType : '清空所有行' }}</span>
-        <input ref="input" v-model="confirmation" autocomplete="off" spellcheck="false" aria-label="手动输入我确认"
+        <el-input ref="input" v-model="confirmation" autocomplete="off" spellcheck="false" aria-label="手动输入我确认"
           placeholder="我确认" @paste.prevent @drop.prevent @keydown.enter.stop />
       </label>
       <p v-if="preview.issue || problem" role="alert" class="risk">{{ preview.issue || problem }}</p>
@@ -110,7 +111,7 @@ async function execute() {
 <style scoped>
 .table-operation { display: grid; gap: 14px; color: #505874; font-size: 13px; overflow-wrap: anywhere; }
 .target { padding: 12px; background: #f5f6fc; border-radius: 8px; display: grid; gap: 7px; }
-.target span, .choice, .risk { display: flex; align-items: center; gap: 7px; }
+.target span, .risk { display: flex; align-items: center; gap: 7px; }
 .target span { font-size: 12px; color: var(--muted); }
 .target strong { font: 600 14px Consolas, monospace; color: var(--text); user-select: text; white-space: pre-wrap; }
 .target strong + span { margin-top: 6px; }
@@ -121,7 +122,5 @@ p { line-height: 1.65; margin: 0; }
 pre { font: 12px/1.6 Consolas, monospace; margin: 0; background: #f6f7fa; padding: 11px; max-height: 140px; overflow: auto; white-space: pre-wrap; user-select: text; border-radius: 6px; }
 .verify { display: grid; gap: 7px; }
 .verify b { color: #b3334c; }
-.verify input { height: 34px; padding: 0 10px; border: 1px solid var(--line); border-radius: 6px; outline: none; }
-.verify input:focus { border-color: #d8506a; box-shadow: 0 0 0 2px #d8506a18; }
-.choice input { margin: 0; accent-color: var(--accent); }
+.verify .ep-input { --ep-input-focus-border-color: var(--ep-color-danger); }
 </style>

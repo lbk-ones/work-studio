@@ -1,14 +1,13 @@
 <script setup lang="ts">
 import { computed, markRaw, onActivated, onBeforeUnmount, onDeactivated, onMounted, ref, shallowRef, watch } from 'vue'
 import { useRoute } from 'vue-router'
-import { Window } from '@wailsio/runtime'
 import {
-  ArrowRight, Cable, ChevronRight, CircleAlert, Copy, Database, FileCode2, FolderOpen, Laptop, LoaderCircle, Square,
-  LockKeyhole, Maximize2, Minimize2, Minus, Pencil, Plus, PlugZap, RefreshCw, Search, Server, ShieldCheck, Trash2, X,
+  ArrowRight, Cable, ChevronRight, CircleAlert, Database, FileCode2, FolderOpen, Laptop, LoaderCircle,
+  LockKeyhole, Pencil, Plus, PlugZap, RefreshCw, Search, Server, ShieldCheck, Trash2, X,
 } from 'lucide-vue-next'
 import { api, errorText, useStudio, type AgentNode } from '../studio'
-import { maximised, toggleMaximise, windowState } from '../windowControls'
-import WindowPin from '../components/WindowPin.vue'
+import { titleDoubleClick, workspaceExpanded } from '../windowControls'
+import WindowControls from '../components/WindowControls.vue'
 import { db, localDatabaseID, type Profile } from '../database/api'
 import ScriptLibrary from '../database/ScriptLibrary.vue'
 import { connectionMatches, connectionEngineName } from '../database/connection'
@@ -22,7 +21,6 @@ import ConnectionDialog from '../database/ConnectionDialog.vue'
 import SessionPanel from '../database/SessionPanel.vue'
 import SessionTabs from '../database/SessionTabs.vue'
 import RefreshTasks from '../database/RefreshTasks.vue'
-import { refreshTasks } from '../database/refreshTasks'
 import '../database/workbench.css'
 
 const props = defineProps<{ local?: boolean }>()
@@ -30,24 +28,7 @@ const library = shallowRef<Profile>()
 const store = useStudio()
 const route = useRoute()
 const active = ref(true)
-const expanded = ref(false)
-watch(expanded, visible => { if (visible) void windowState() })
-async function closeWindow() {
-  if (!store.info?.tray) { store.closeRequest = 'quit'; return }
-  refreshTasks.stopAll('窗口已隐藏')
-  try { await api.Quit('tray') }
-  catch (reason) { error.value = errorText(reason) }
-}
-function panelKey(event: KeyboardEvent) {
-  if (!active.value || event.defaultPrevented || event.isComposing) return
-  if (event.key === 'F11') {
-    event.preventDefault()
-    expanded.value = !expanded.value
-  } else if (expanded.value && event.key === 'Escape') {
-    const overlays = document.querySelectorAll('[role="dialog"], .ep-popper, .cm-tooltip-autocomplete, .work-menu')
-    if (!Array.from(overlays).some(el => el.getClientRects().length)) expanded.value = false
-  }
-}
+const expanded = computed(() => active.value && workspaceExpanded.value)
 const profiles = shallowRef<Profile[]>([])
 const agents = shallowRef<AgentNode[]>([])
 const sessions = ref<Session[]>([])
@@ -216,7 +197,6 @@ watch(requested, id => {
   search.value = ''
 }, { immediate: true })
 onMounted(() => {
-  window.addEventListener('keydown', panelKey)
   unsubscribe = db.onExpired(id => {
     const item = sessions.value.find(s => s.connection.sessionId === id)
     if (item) item.expired = true
@@ -224,9 +204,8 @@ onMounted(() => {
   void refresh()
 })
 onActivated(() => { if (!active.value) void refresh(); active.value = true })
-onDeactivated(() => { active.value = expanded.value = false; confirm.value = undefined; dialog.value = false })
+onDeactivated(() => { active.value = false; confirm.value = undefined; dialog.value = false })
 onBeforeUnmount(() => {
-  window.removeEventListener('keydown', panelKey)
   disposed = true
   serial++
   unsubscribe?.()
@@ -238,25 +217,14 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="database-studio" :class="{ 'database-expanded': expanded }">
-    <header class="db-header" @dblclick.self="expanded && toggleMaximise()">
+    <header class="db-header" @dblclick="expanded && store.info?.platform !== 'darwin' && titleDoubleClick($event)">
       <button class="db-home" :class="{ selected: !current }" @click="current = ''" title="连接管理">
         <Database :size="17" />{{ local ? '本地数据库' : 'Agent 数据库' }}<span v-if="sessions.length">{{ sessions.length }}</span>
       </button>
       <SessionTabs v-model="current" :active="active" :sessions="sessions" :agent-name="agentName" @disconnect="disconnect" />
       <RefreshTasks v-if="active" />
-      <button class="db-btn new-profile" @click="edit()"><Plus :size="15" />新建连接</button>
-      <button class="db-btn" :title="expanded ? '退出全屏 (Esc)' : '全屏 (F11)'" :aria-label="expanded ? '退出全屏' : '全屏'" @click="expanded = !expanded">
-        <Minimize2 v-if="expanded" :size="16" /><Maximize2 v-else :size="16" />
-      </button>
-      <div v-if="expanded" class="db-window-controls">
-        <WindowPin class="db-btn" />
-        <button class="db-btn" title="最小化" aria-label="最小化" @click="Window.Minimise()"><Minus :size="16" /></button>
-        <button class="db-btn" :title="maximised ? '还原' : '最大化'" :aria-label="maximised ? '还原' : '最大化'" @click="toggleMaximise">
-          <Copy v-if="maximised" :size="14" /><Square v-else :size="13" />
-        </button>
-        <button class="db-btn quit" :title="store.info?.tray ? '隐藏到托盘' : '退出程序'"
-          :aria-label="store.info?.tray ? '隐藏到托盘' : '退出程序'" @click="closeWindow"><X :size="16" /></button>
-      </div>
+      <el-button type="primary" class="new-profile" @click="edit()"><Plus :size="15" />新建连接</el-button>
+      <WindowControls embedded />
     </header>
     <div v-if="error" class="database-error" role="alert">
       <CircleAlert :size="16" /><span>{{ error }}</span><button class="db-btn" aria-label="关闭提示" @click="error = ''"><X :size="15" /></button>
@@ -265,14 +233,12 @@ onBeforeUnmount(() => {
       <div class="home-inner">
         <header class="home-title">
           <div><h1>{{ local ? '本地直连' : '数据库连接' }}</h1><p>{{ local ? '从这台电脑直接连接数据库服务器，或打开本机的 SQLite、H2 和 DuckDB 文件。' : '通过 Agent 访问远端数据库，支持同时打开多个独立会话。' }}</p></div>
-          <button class="db-btn" title="刷新连接列表" aria-label="刷新连接列表" :disabled="loading" @click="refresh"><RefreshCw :class="{ 'db-spin': loading }" :size="15" />刷新</button>
+          <el-button title="刷新连接列表" aria-label="刷新连接列表" :loading="loading" @click="refresh"><RefreshCw v-if="!loading" :size="15" />刷新</el-button>
         </header>
 
         <div v-if="profiles.length" class="profile-tools">
-          <label class="db-search">
-            <Search :size="15" /><input v-model="search" :placeholder="local ? '搜索连接、数据库或主机' : '搜索连接、数据库、主机或 Agent'" aria-label="搜索数据库连接" />
-            <button v-if="search" class="db-btn" title="清空搜索" aria-label="清空搜索" @click="search = ''"><X :size="13" /></button>
-          </label>
+          <el-input v-model="search" :prefix-icon="Search" clearable aria-label="搜索数据库连接"
+            :placeholder="local ? '搜索连接、数据库或主机' : '搜索连接、数据库、主机或 Agent'" />
           <el-select v-if="!local && active && !current" :model-value="selectedAgent || undefined" aria-label="筛选 Agent" filterable clearable placeholder="全部 Agent"
             @update:model-value="value => selectedAgent = value || ''">
             <el-option v-for="agent in agents" :key="agent.id" :label="agent.name || agent.id" :value="agent.id" />
@@ -294,14 +260,15 @@ onBeforeUnmount(() => {
                   <small class="truncate">{{ item.host ? (item.user ? item.user + '@' : '') + item.host + (item.port ? ':' + item.port : '') : item.user || item.driverId }}</small>
                 </div>
                 <div class="profile-actions" @dblclick.stop>
-                  <button class="db-btn" title="查看和编辑已保存的脚本，无需连接数据库" @click="library = item"><FileCode2 :size="14" />脚本库</button>
+                  <el-button text size="small" title="查看和编辑已保存的脚本，无需连接数据库" @click="library = item"><FileCode2 :size="14" />脚本库</el-button>
                   <button class="db-btn" :disabled="!!getSession(item) || opening.has(item.id)" :title="getSession(item) ? '断开后可编辑' : '编辑连接'" :aria-label="'编辑 ' + item.name" @click="edit(item)"><Pencil :size="14" /></button>
                   <button class="db-btn" :disabled="!!getSession(item) || opening.has(item.id)" :title="getSession(item) ? '断开后可删除' : '删除连接'" :aria-label="'删除 ' + item.name" @click="confirm = { profile: item }"><Trash2 :size="14" /></button>
-                  <button class="db-btn enter-profile" :disabled="opening.has(item.id)" @click="open(item)">
-                    <LoaderCircle v-if="opening.has(item.id)" :size="13" class="db-spin" />
-                    <ChevronRight v-else-if="getSession(item)" :size="14" /><PlugZap v-else :size="14" />
+                  <el-button class="enter-profile" type="primary" plain :loading="opening.has(item.id)" @click="open(item)">
+                    <template v-if="!opening.has(item.id)">
+                      <ChevronRight v-if="getSession(item)" :size="14" /><PlugZap v-else :size="14" />
+                    </template>
                     {{ opening.has(item.id) ? '连接中' : getSession(item) ? '进入会话' : '连接' }}
-                  </button>
+                  </el-button>
                 </div>
               </article>
             </div>
@@ -310,7 +277,7 @@ onBeforeUnmount(() => {
         <div v-else-if="loading" class="home-empty"><LoaderCircle class="db-spin" :size="24" />加载连接列表…</div>
         <div v-else-if="profiles.length" class="home-empty">
           <Search :size="24" /><h2>未找到匹配的连接</h2>
-          <button class="db-btn" @click="search = selectedAgent = ''">清除筛选</button>
+          <el-button @click="search = selectedAgent = ''">清除筛选</el-button>
         </div>
         <div v-else class="home-empty new">
           <div class="route-visual" aria-hidden="true">
@@ -320,7 +287,7 @@ onBeforeUnmount(() => {
           </div>
           <h2>从第一个数据库连接开始</h2>
           <p>{{ local ? '选择数据库类型，按需安装驱动并测试连接。' : '选定 Agent 和数据库类型，按需安装驱动并测试连接。' }}<br />连接成功后即可浏览对象、编辑命令、查看和导出数据。</p>
-          <button class="db-btn create-first" @click="edit()"><Plus :size="16" />新建数据库连接</button>
+          <el-button class="create-first" type="primary" @click="edit()"><Plus :size="16" />新建数据库连接</el-button>
           <RouterLink v-if="!local" class="text-link" to="/agents"><Cable :size="14" />管理 Agent<ChevronRight :size="13" /></RouterLink>
         </div>
         <p class="home-note"><ShieldCheck :size="14" />{{ local ? 'JDBC 驱动需要 JDK 17 或更高版本。内置客户端无需 Java，脚本库离线可用。' : '由 Agent 发起连接。主机地址和文件路径以 Agent 所在环境为准。' }}</p>

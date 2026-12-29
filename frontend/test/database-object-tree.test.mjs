@@ -1,6 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { h, reactive, shallowRef } from 'vue'
+import { CompletionContext } from '@codemirror/autocomplete'
+import { EditorState } from '@codemirror/state'
 import { setImmediate as settle } from 'node:timers/promises'
 import { databaseComponent, mountClient } from '../test-support/database-client.mjs'
 import { engineNames, metadataTemplate, nativeEngine } from '../src/database/engineTemplate.ts'
@@ -8,6 +10,8 @@ import { objectFolders } from '../src/database/objectFolders.ts'
 import { redisKeyRows } from '../src/database/redisKeyTree.ts'
 import { dorisInspections } from '../src/database/objectTree.ts'
 import { splitSQL } from '../src/database/sqlScript.ts'
+import { objectKey } from '../src/database/dialect.ts'
+import { metadataSource, parserFor } from '../src/database/sqlCompletion.ts'
 
 const table = { type: 'TABLE', name: 'books', schema: 'public', catalog: 'library', comment: '' }
 const connection = (sessionId, kinds) => ({
@@ -111,6 +115,78 @@ test('refresh keeps both relation pages through errors, verifies a transient emp
   assert.equal(round, 6)
   assert.deepEqual(names(), ['reading'])
   assert.equal(folders().length, 2)
+})
+
+test('toolbar refresh retains closed folder counts, table and column hints until a successful replacement', async t => {
+  const revision = shallowRef(0)
+  const session = reactive({ profile: { engine: 'postgresql' }, connection: connection('a', ['TABLE', 'VIEW']) })
+  const pending = Promise.withResolvers()
+  const updates = [], calls = []
+  const { button, folders, content, role } = await mount(t, async req => {
+    calls.push(req.objectType)
+    return revision.value === 1 ? pending.promise : { objects: [revision.value ? { ...table, name: 'stories' } : table] }
+  }, {
+    session, initiallyCollapsed: true, get revision() { return revision.value },
+    onRefresh: () => revision.value++, onUpdate: tables => updates.push(tables),
+  })
+  await click(folders()[0])
+  await click(button('折叠所有文件夹'))
+  const source = metadataSource('postgresql', {
+    tables: () => updates.at(-1), connection: () => session.connection,
+    describe: async refs => new Map(refs.map(item => [objectKey(item), [{ name: 'book_id', type: 'INT' }]])),
+  })
+  async function suggestions(sql) {
+    const state = EditorState.create({ doc: sql.replace('|', ''), extensions: [parserFor('postgresql').extension] })
+    const result = await source(new CompletionContext(state, sql.indexOf('|'), true))
+    return result?.options.map(option => option.label) ?? []
+  }
+  await click(button('刷新对象'))
+  assert.deepEqual(folders().map(content), ['表1', '视图'])
+  assert.ok((await suggestions('SELECT * FROM bo|')).includes('books'))
+  pending.reject(new Error('temporary'))
+  await settle()
+  assert.deepEqual(folders().map(content), ['表1', '视图'])
+  assert.deepEqual(await suggestions('SELECT b.| FROM books b'), ['book_id'])
+  await click(button('刷新对象'))
+  assert.deepEqual(calls, ['TABLE', 'TABLE', 'TABLE'])
+  assert.deepEqual(updates.map(items => items.map(item => item.name)), [[], ['books'], ['stories']])
+  assert.equal(role('treeitem').length, 0)
+  await click(folders()[0])
+  assert.equal(role('treeitem')[0].props['aria-label'], 'stories')
+  assert.equal(calls.length, 3)
+})
+
+test('toolbar refresh preserves the selected page and expanded columns while rejecting superseded responses', async t => {
+  const revision = shallowRef(0), first = Promise.withResolvers(), oldColumns = Promise.withResolvers()
+  const offsets = [], updates = []
+  const { button, role, find, content, folders } = await mount(t, async req => {
+    offsets.push(req.offset)
+    if (revision.value === 1) return first.promise
+    return { objects: [{ ...table, name: req.offset ? 'novels' : 'books' }], more: !req.offset }
+  }, {
+    get revision() { return revision.value }, onRefresh: () => revision.value++,
+    onUpdate: tables => updates.push(tables.map(item => item.name)),
+    loadDescription: async () => revision.value === 1 ? oldColumns.promise : {
+      columns: [{ name: revision.value ? 'title' : 'id', type: 'TEXT' }], indexes: [], foreignKeys: [],
+    },
+  })
+  await click(button('下一页对象'))
+  await click(role('treeitem')[0])
+  await click(button('展开novels 的成员'))
+  await click(find('member-group'))
+  await click(button('刷新对象'))
+  assert.equal(content(folders()[0]), '表2')
+  revision.value++
+  await settle()
+  first.resolve({ objects: [{ ...table, name: 'discard' }] })
+  oldColumns.reject(new Error('obsolete describe'))
+  await settle()
+  assert.equal(role('alert').length, 0)
+  assert.equal(role('treeitem')[0].props['aria-selected'], true)
+  assert.match(content(find('member-item')), /title/)
+  assert.deepEqual(updates.at(-1), ['books', 'novels'])
+  await click(button('上一页对象'))
+  assert.deepEqual(offsets, [0, 1, 1, 1, 0])
 })
 
 test('switching catalog in the same session discards stale table, completion and catalog responses', async t => {

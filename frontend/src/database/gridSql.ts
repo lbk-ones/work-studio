@@ -1,6 +1,7 @@
 import type { Cell, Column, DBObject } from './api'
 import { dialect, forceQuote, qualified, quote } from './dialect.ts'
 import { numericColumn, type GridSort, type SortDirection } from './grid.ts'
+import { generated } from './gridEdit.ts'
 
 // Only offer a SELECT list for unambiguous column names. Expressions remain
 // valid in the free-form ORDER BY box but are never copied into SELECT.
@@ -125,25 +126,40 @@ export function copyInClause(engine: string, columns: Column[], rows: Cell[][], 
 
 // Each row is a standalone statement, including on engines without multi-row
 // VALUES. The target is always an identifier path, never a raw SQL fragment.
-export function copyInserts(engine: string, target: Target, fields: Column[], rows: Cell[][], truncated = false) {
+export function* insertBatches(engine: string, target: Target, fields: Column[], rows: Cell[][], truncated = false) {
   const path = Array.isArray(target) ? target : [target.name]
   if (!path.length || path.some(s => !s || s.includes('\0'))) throw new Error('请填写目标表名')
   const name = Array.isArray(target) ? path.map(s => quote(engine, s)).join('.') : qualified(engine, target)
   const selected = fields.map((column, index) => ({ column, index }))
-    .filter(({ column }) => !column.generated && !(engine === 'sqlserver' && column.autoIncrement))
+    .filter(({ column }) => !generated(engine, column) && !(engine === 'sqlserver' && column.autoIncrement))
   if (!rows.length || !selected.length) throw new Error('请选择可插入的列和行，生成列无法直接插入')
   const names = selected.map(({ column }) => column.name)
   if (names.some(s => !s || s.includes('\0')) || new Set(names).size !== names.length)
     throw new Error('所选列有空列名或重名，请设置不同的别名后再复制')
   const prefix = 'INSERT INTO ' + name + ' (' + names.map(s => quote(engine, s)).join(', ') + ') VALUES ('
+  const omitted = fields.length - selected.length
   const lines: string[] = []
   let remaining = sqlCopyLimit
   for (const row of rows) {
     const values = selected.map(({ column, index }) => literal(engine, column, row[index], truncated))
     const line = prefix + values.join(', ') + ');'
-    remaining -= utf8.encode(line).length + 1
-    if (remaining < 0) throw new Error('INSERT 语句超过 8 MB，请分批选择较少的行或列')
+    const size = utf8.encode(line).length + 1
+    if (size > sqlCopyLimit) throw new Error('单条 INSERT 语句超过 8 MB')
+    if (size > remaining) {
+      yield { sql: lines.join('\n'), omitted, more: true }
+      lines.length = 0
+      remaining = sqlCopyLimit
+    }
+    remaining -= size
     lines.push(line)
   }
-  return { sql: lines.join('\n'), omitted: fields.length - selected.length }
+  yield { sql: lines.join('\n'), omitted, more: false }
+}
+
+export function copyInserts(engine: string, target: Target, fields: Column[], rows: Cell[][], truncated = false) {
+  for (const { sql, omitted, more } of insertBatches(engine, target, fields, rows, truncated)) {
+    if (more) throw new Error('INSERT 语句超过 8 MB，请分批选择较少的行或列')
+    return { sql, omitted }
+  }
+  throw new Error('请选择可插入的列和行')
 }

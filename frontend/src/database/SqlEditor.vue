@@ -16,7 +16,7 @@ import { sqlCharacterAt, useSqlHover } from './sqlHover'
 import { sqlFontSize, zoomSqlFont } from './sqlFont'
 import { clearScript, duplicateLine, lineBelow, mirrorEdits, primaryHistory, sharedHistory } from './sqlSplit'
 import { sqlStatementSelection } from './sqlSelection'
-import { showSQLSuccess, sqlExecutionMarks } from './sqlExecutionMarks'
+import { showSQLExecution, sqlExecutionMarks } from './sqlExecutionMarks'
 import { codeOnly, expandStar, identifierJump, irisCompletion, metadataSource, parserFor, type Hints } from './sqlCompletion'
 import { formatSQL } from './sqlFormat'
 import { cleanupSQL, type SQLCleanup } from './sqlCleanup'
@@ -27,7 +27,7 @@ import { nativeCommandText, nativeCompletion, nativeLanguage } from './nativeEdi
 import { nativeEngine } from './engineTemplate'
 import { selectSQL, type RunMode, type Statement } from './sqlScript'
 
-type Document = { sql: string, successOffsets?: number[] }
+type Document = { sql: string, successOffsets?: number[], failureOffset?: number }
 const props = defineProps<{
   doc: Document
   engine: string
@@ -305,16 +305,17 @@ function closePeer() {
   secondary = undefined
   view = primary
 }
-function syncSuccess() {
+function syncExecution() {
   if (!view || !canMark) return
-  const effects = showSQLSuccess.of(props.doc.successOffsets)
+  const { successOffsets, failureOffset } = props.doc
+  const effects = showSQLExecution.of({ successOffsets, failureOffset })
   primary.dispatch({ effects })
   secondary?.dispatch({ effects })
 }
 onMounted(() => {
   primary = view = new EditorView({ state: createState(props.doc.sql), parent: host.value, dispatchTransactions })
   if (props.split) openPeer()
-  syncSuccess()
+  syncExecution()
   position(view.state)
 })
 watch([() => props.doc, () => props.split], ([doc, split], [old]) => {
@@ -346,8 +347,8 @@ watch([() => props.doc, () => props.split], ([doc, split], [old]) => {
   position(view.state)
 })
 // Restored editor snapshots and newly split views may predate a completed run.
-watch([() => props.doc, () => props.split, () => props.doc.successOffsets, () => props.doc.successOffsets?.length],
-  syncSuccess, { flush: 'post' })
+watch([() => props.doc, () => props.split, () => props.doc.successOffsets, () => props.doc.successOffsets?.length,
+  () => props.doc.failureOffset], syncExecution, { flush: 'post' })
 function focus() {
   view?.requestMeasure()
   view?.focus()
@@ -417,10 +418,15 @@ defineExpose({ run, insert, insertQuery, selected, format, cleanup, clear, find,
 .sql-editor :deep(.cm-line) { padding-inline: 12px; }
 .sql-editor :deep(.cm-gutters) { background: #fafbfe; color: #8790a7; border-right: 1px solid #eceef5; }
 .sql-editor.can-mark :deep(.cm-lineNumbers .cm-gutterElement) { position: relative; padding-left: 1.66em; }
-.sql-editor :deep(.cm-sql-success::before) {
+.sql-editor :deep(.cm-sql-success::before), .sql-editor :deep(.cm-sql-failure::before) {
   content: ''; position: absolute; left: .32em; top: 50%; transform: translateY(-50%);
   width: .95em; height: .95em; pointer-events: none;
+}
+.sql-editor :deep(.cm-sql-success::before) {
   background: center / contain no-repeat url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Ccircle cx='8' cy='8' r='8' fill='%23169566'/%3E%3Cpath d='m4.4 8 2.4 2.5 4.9-5' fill='none' stroke='white' stroke-width='1.9' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+}
+.sql-editor :deep(.cm-sql-failure::before) {
+  background: center / contain no-repeat url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Ccircle cx='8' cy='8' r='8' fill='%23c73842'/%3E%3Cpath d='m5.4 5.4 5.2 5.2m0-5.2-5.2 5.2' fill='none' stroke='white' stroke-width='1.9' stroke-linecap='round'/%3E%3C/svg%3E");
 }
 .sql-editor :deep(.cm-foldGutter span) { display: grid; place-items: center; width: 1.05em; height: 100%; padding: 0; }
 .sql-editor :deep(.cm-foldGutter span::before) {

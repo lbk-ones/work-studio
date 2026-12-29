@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, shallowRef } from 'vue'
+import { computed, onMounted, ref, shallowRef, type Ref } from 'vue'
 import { Copy, FileCode2, FilePlus2, FolderOpen, Save, Trash2 } from 'lucide-vue-next'
 import Modal from '../components/Modal.vue'
 import { copyText, errorText, useStudio } from '../studio'
@@ -8,6 +8,7 @@ import { nativeEngine, sqlEngine } from './engineTemplate'
 import DbEngineIcon from './DbEngineIcon.vue'
 import SqlEditor from './SqlEditor.vue'
 import SqlCleanupButtons from './SqlCleanupButtons.vue'
+import { useEditorClear } from './sqlCleanup'
 
 const props = defineProps<{ profile: Profile, scope?: string, canOpen?: boolean, version?: string }>()
 const engine = computed(() => sqlEngine(props.profile))
@@ -20,7 +21,7 @@ const error = ref('')
 const draft = ref<Script>()
 const sqlEditor = ref<InstanceType<typeof SqlEditor>>()
 const saved = shallowRef<Script>()
-const confirm = shallowRef<{ message: string, action: string, run: () => void }>()
+const confirm = shallowRef<{ message: string, action: string, skipClear?: Ref<boolean>, run: () => void }>()
 const dirty = computed(() => !!draft.value &&
   (draft.value.sql !== (saved.value?.sql ?? '') || draft.value.name !== (saved.value?.name ?? '')))
 const filtered = computed(() => {
@@ -32,16 +33,10 @@ function change(run: () => void) {
   if (!dirty.value) return run()
   confirm.value = { message: '当前脚本尚未保存，确定放弃修改？', action: '放弃修改', run }
 }
+const editorClear = useEditorClear(() => busy.value ? undefined : draft.value, () => sqlEditor.value?.clear())
 function askClear() {
-  const target = draft.value
-  if (!target?.sql || busy.value) return
-  const before = target.sql
-  confirm.value = {
-    message: '确定清空编辑器？可撤销，已保存的脚本会保留。', action: '清空',
-    run: () => {
-      if (target === draft.value && target.sql === before) sqlEditor.value?.clear()
-    },
-  }
+  const prompt = editorClear.request()
+  if (prompt) confirm.value = { ...prompt, message: '确定清空编辑器？可撤销，已保存的脚本会保留。' }
 }
 function proceed() {
   const next = confirm.value
@@ -157,6 +152,7 @@ onMounted(reload)
     <template #footer>
       <div v-if="confirm" class="actions">
         <span role="alert">{{ confirm.message }}</span>
+        <el-checkbox v-if="confirm.skipClear" v-model="confirm.skipClear.value">当前草稿下次不再提示</el-checkbox>
         <el-button @click="confirm = undefined">取消</el-button>
         <el-button type="danger" @click="proceed">{{ confirm.action }}</el-button>
       </div>

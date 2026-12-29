@@ -16,6 +16,9 @@ func (s *Service) DatabaseProfiles() ([]studio.DatabaseProfile, error) {
 func (s *Service) DatabaseSave(ctx context.Context, settings studio.DatabaseSettings) (studio.DatabaseProfile, error) {
 	return s.core.DatabaseSave(ctx, settings)
 }
+func (s *Service) DatabaseRename(ctx context.Context, id, name, group string) (studio.DatabaseProfile, error) {
+	return s.core.DatabaseRename(ctx, id, name, group)
+}
 func (s *Service) DatabaseRemove(id string) error { return s.core.DatabaseRemove(id) }
 
 func (s *Service) DatabaseDrivers(ctx context.Context, agentID string) ([]dbdrivers.Driver, error) {

@@ -1,9 +1,9 @@
 <script setup lang="ts">
-import { computed } from 'vue'
-import { Eye } from 'lucide-vue-next'
+import { computed, ref } from 'vue'
+import { Pencil } from 'lucide-vue-next'
 import Modal from '../components/Modal.vue'
 import type { Session } from './workspace'
-import { localDatabaseID } from './api'
+import { db, localDatabaseID, type Profile } from './api'
 import { connectionEngineName } from './connection'
 import { poolFields, poolValues } from './connectionPool'
 import { connectionTemplate, profileEngine } from './engineTemplate'
@@ -11,7 +11,7 @@ import { scopeNames } from './dialect'
 import DbEngineIcon from './DbEngineIcon.vue'
 
 const props = defineProps<{ session: Session, agent: string }>()
-const emit = defineEmits<{ close: [] }>()
+const emit = defineEmits<{ close: [], saved: [profile: Profile] }>()
 const profile = computed(() => props.session.profile)
 const info = computed(() => props.session.connection)
 const engine = computed(() => profileEngine(profile.value))
@@ -21,23 +21,48 @@ const location = computed(() => profile.value.agentId === localDatabaseID ? '本
 const status = computed(() => props.session.expired ? '已断开' : props.session.closing ? '正在断开' : '已连接')
 const limit = computed(() => info.value.pooled && !file.value ? info.value.maxConnections || pool.value.maxConnections : 1)
 const scope = computed(() => scopeNames(engine.value, info.value).join(' / ') || '未指定')
-// Only show display fields. Never bind the saved profile, raw JDBC properties
-// or certificate contents to an editable form.
 const options = computed(() => Object.keys(profile.value.options ?? {}).join('、'))
+const editing = ref(false)
+const saving = ref(false)
+const name = ref('')
+const group = ref('')
+const problem = ref('')
+function edit() {
+  name.value = profile.value.name
+  group.value = profile.value.group || ''
+  editing.value = true
+}
+async function save() {
+  if (saving.value || !name.value.trim()) return
+  problem.value = ''
+  saving.value = true
+  try {
+    const saved = await db.rename(profile.value.id, name.value.trim(), group.value.trim())
+    emit('saved', saved)
+    emit('close')
+  } catch (error) {
+    problem.value = error instanceof Error ? error.message : String(error)
+  } finally { saving.value = false }
+}
 </script>
 
 <template>
-  <Modal title="连接属性" width="min(560px, calc(100vw - 40px))" @close="emit('close')">
+  <Modal title="连接属性" :busy="saving" width="min(560px, calc(100vw - 40px))" @close="emit('close')">
     <div class="properties">
       <header>
         <DbEngineIcon :engine="engine" :size="30" />
         <div><strong>{{ profile.name }}</strong><small>{{ connectionEngineName(profile) }} · {{ location }}</small></div>
-        <span><Eye :size="14" />只读查看</span>
+        <button v-if="!editing" class="db-btn" @click="edit"><Pencil :size="14" />编辑名称和分组</button>
       </header>
+      <form v-if="editing" @submit.prevent="save">
+        <label>连接名称<el-input v-model="name" aria-label="连接名称" :disabled="saving" maxlength="200" /></label>
+        <label>分组<el-input v-model="group" aria-label="分组" :disabled="saving" maxlength="200" clearable placeholder="未分组" /></label>
+        <p v-if="problem" role="alert" class="db-warning">{{ problem }}</p>
+      </form>
       <section>
         <h3>连接配置</h3>
         <dl>
-          <template v-if="profile.group"><dt>分组</dt><dd>{{ profile.group }}</dd></template>
+          <template v-if="!editing"><dt>分组</dt><dd>{{ profile.group || '未分组' }}</dd></template>
           <template v-if="!file">
             <dt>主机</dt><dd>{{ profile.host }}</dd>
             <dt>端口</dt><dd>{{ profile.port || '默认' }}</dd>
@@ -78,7 +103,10 @@ const options = computed(() => Object.keys(profile.value.options ?? {}).join('�
         </details>
       </section>
     </div>
-    <template #footer><el-button type="primary" @click="emit('close')">关闭</el-button></template>
+    <template #footer>
+      <el-button :disabled="saving" @click="emit('close')">{{ editing ? '取消' : '关闭' }}</el-button>
+      <el-button v-if="editing" type="primary" :loading="saving" :disabled="!name.trim()" @click="save">保存</el-button>
+    </template>
   </Modal>
 </template>
 
@@ -88,7 +116,9 @@ header { display: flex; align-items: center; gap: 12px; padding: 13px 15px; back
 header div { flex: 1; min-width: 0; }
 strong { font-size: 15px; }
 small { display: block; margin-top: 4px; color: var(--muted); font-size: 12px; }
-header span { display: flex; align-items: center; gap: 4px; color: var(--accent-dark); font-size: 12px; }
+header .db-btn { color: var(--accent-dark); }
+form { display: grid; gap: 10px; padding: 14px 4px 0; }
+form label { display: grid; grid-template-columns: 109px 1fr; align-items: center; }
 section { padding: 14px 4px 0; }
 section + section { border-top: 1px solid var(--line); margin-top: 14px; }
 h3 { margin: 0; font-size: 13px; font-weight: 600; }

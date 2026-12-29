@@ -14,18 +14,21 @@ func (s *Service) databaseProgress(progress studio.DatabaseFileProgress) {
 	s.app.Event.Emit("database:file", progress)
 }
 
-func (s *Service) DatabaseExport(ctx context.Context, req studio.DatabaseExport) (*studio.DatabaseFileProgress, error) {
-	name := req.Name
+func (s *Service) databaseExportPath(name, format string) (string, error) {
 	if !filepath.IsLocal(name) || name == "." || strings.ContainsAny(name, "\\/:*?\"<>|\r\n\x00") || len(name) > 150 {
 		name = "result"
 	}
+	ext := "." + format
+	return dialogSelection(s.app.Dialog.SaveFile().SetFilename(name+ext).
+		AddFilter(strings.ToUpper(format), "*"+ext).
+		AttachToWindow(s.window).PromptForSingleSelection())
+}
+
+func (s *Service) DatabaseExport(ctx context.Context, req studio.DatabaseExport) (*studio.DatabaseFileProgress, error) {
 	if req.Options.Format != "csv" && req.Options.Format != "json" {
 		return nil, errors.New("请选择 CSV 或 JSON 文件格式")
 	}
-	ext := "." + req.Options.Format
-	path, err := dialogSelection(s.app.Dialog.SaveFile().SetFilename(name+ext).
-		AddFilter(strings.ToUpper(req.Options.Format), "*"+ext).
-		AttachToWindow(s.window).PromptForSingleSelection())
+	path, err := s.databaseExportPath(req.Name, req.Options.Format)
 	if err != nil || path == "" {
 		return nil, err
 	}

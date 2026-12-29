@@ -172,7 +172,58 @@ func (s *Studio) DatabaseExport(ctx context.Context, path string, req DatabaseEx
 			return empty, errors.New("全量导出仅支持显式选择的 SELECT 查询")
 		}
 	}
-	ctx, t, err := s.beginDatabaseTransfer(ctx, req.SessionID, report)
+	return s.exportDatabaseFile(ctx, path, req.SessionID, report, func(ctx context.Context, t *databaseTransfer, file *os.File) error {
+		return t.exportRows(ctx, file, req, nil)
+	})
+}
+
+// DatabaseInsertRenderer formats one bounded result page with the same
+// dialect and value handling as the grid's Copy INSERT action.
+type DatabaseInsertRenderer func(context.Context, io.Writer, []p.DBColumn, [][]*string) error
+
+func (s *Studio) DatabaseExportTable(ctx context.Context, path, id string, table p.DBObject, render DatabaseInsertRenderer, report func(DatabaseFileProgress)) (DatabaseFileProgress, error) {
+	if (!strings.EqualFold(table.Type, "TABLE") && !strings.EqualFold(table.Type, "BASE TABLE")) ||
+		table.Name == "" || strings.ContainsRune(table.Name+table.Schema+table.Catalog, 0) {
+		return DatabaseFileProgress{}, errors.New("请选择要导出的表")
+	}
+	return s.exportDatabaseFile(ctx, path, id, report, func(ctx context.Context, t *databaseTransfer, file *os.File) error {
+		if render == nil {
+			return s.dumpDatabaseTable(ctx, t, table, file)
+		}
+		info, err := s.DatabaseRun(ctx, id, p.DBRequest{
+			Action: "describe", Catalog: table.Catalog, Schema: table.Schema, Table: table.Name, ObjectType: table.Type,
+		})
+		if err != nil {
+			return err
+		}
+		if info.Truncated || info.More || len(info.Columns) == 0 {
+			return errors.New("列结构不完整，无法生成 INSERT 语句")
+		}
+		target, _ := databaseTargetName(t.session.engine, info.Compatibility, table)
+		fields := make(map[string]p.DBColumn, len(info.Columns))
+		for _, c := range info.Columns {
+			fields[c.Name] = c
+		}
+		// SELECT * determines the row layout. Generated and identity flags
+		// are only reliable on the table description, not result metadata.
+		req := DatabaseExport{SessionID: id, SQL: "SELECT * FROM " + target}
+		return t.exportRows(ctx, file, req, func(ctx context.Context, out io.Writer, columns []p.DBColumn, rows [][]*string) error {
+			for i, c := range columns {
+				field, ok := fields[c.Name]
+				if !ok {
+					return fmt.Errorf("列 %q 与表结构不匹配，请刷新后重试", c.Name)
+				}
+				columns[i].Generated = field.Generated
+				columns[i].AutoIncrement = field.AutoIncrement
+			}
+			return render(ctx, out, columns, rows)
+		})
+	})
+}
+
+func (s *Studio) exportDatabaseFile(ctx context.Context, path, id string, report func(DatabaseFileProgress), write func(context.Context, *databaseTransfer, *os.File) error) (DatabaseFileProgress, error) {
+	var empty DatabaseFileProgress
+	ctx, t, err := s.beginDatabaseTransfer(ctx, id, report)
 	if err != nil {
 		return empty, err
 	}
@@ -183,56 +234,7 @@ func (s *Studio) DatabaseExport(ctx context.Context, path string, req DatabaseEx
 	}
 	temp := file.Name()
 	defer func() { _ = file.Close(); _ = os.Remove(temp) }()
-	var page p.DBResponse
-	if req.SQL != "" {
-		page, err = s.DatabaseRun(ctx, req.SessionID, p.DBRequest{Action: "export", SQL: req.SQL, Lane: req.Lane, WorkerID: req.WorkerID, Limit: 1000, Timeout: 600})
-		if err != nil {
-			return empty, err
-		}
-		t.progress.InTransaction = page.InTransaction
-		defer func() {
-			if page.Cursor != "" {
-				_, _ = s.DatabaseRun(context.WithoutCancel(ctx), req.SessionID, p.DBRequest{Action: "release", Cursor: page.Cursor, Timeout: 10})
-			}
-		}()
-		req.Columns = make([]string, len(page.Columns))
-		for i, c := range page.Columns {
-			req.Columns[i] = c.Name
-		}
-	} else {
-		page.Rows = req.Rows
-	}
-	w, err := dbfile.NewWriter(file, req.Columns, req.Options)
-	if err != nil {
-		return empty, err
-	}
-	for {
-		if page.Truncated {
-			return empty, errors.New("结果中有超长字段被截断，导出已取消，原文件未变更")
-		}
-		for _, row := range page.Rows {
-			if err = ctx.Err(); err != nil {
-				return empty, err
-			}
-			if err = w.Write(row); err != nil {
-				return empty, err
-			}
-		}
-		t.progress.Protected = w.Protected
-		t.update(len(page.Rows), false)
-		if !page.More {
-			break
-		}
-		if len(page.Rows) == 0 || page.Cursor == "" {
-			return empty, errors.New("数据库返回无效分页信息")
-		}
-		next, err := s.DatabaseRun(ctx, req.SessionID, p.DBRequest{Action: "fetch", Cursor: page.Cursor, Limit: 1000, Timeout: 600})
-		if err != nil {
-			return empty, err
-		}
-		page = next
-	}
-	if err = w.Finish(); err != nil {
+	if err = write(ctx, t, file); err != nil {
 		return empty, err
 	}
 	if err = file.Sync(); err != nil {
@@ -248,6 +250,78 @@ func (s *Studio) DatabaseExport(ctx context.Context, path string, req DatabaseEx
 		return empty, err
 	}
 	return t.update(0, true), nil
+}
+
+func (t *databaseTransfer) exportRows(ctx context.Context, file *os.File, req DatabaseExport, render DatabaseInsertRenderer) error {
+	s := t.studio
+	var page p.DBResponse
+	var err error
+	if req.SQL != "" {
+		page, err = s.DatabaseRun(ctx, req.SessionID, p.DBRequest{Action: "export", SQL: req.SQL, Lane: req.Lane, WorkerID: req.WorkerID, Limit: 1000, Timeout: 600})
+		if err != nil {
+			return err
+		}
+		t.progress.InTransaction = page.InTransaction
+		defer func() {
+			if page.Cursor != "" {
+				_, _ = s.DatabaseRun(context.WithoutCancel(ctx), req.SessionID, p.DBRequest{Action: "release", Cursor: page.Cursor, Timeout: 10})
+			}
+		}()
+		if render == nil {
+			req.Columns = make([]string, len(page.Columns))
+			for i, c := range page.Columns {
+				req.Columns[i] = c.Name
+			}
+		}
+	} else {
+		page.Rows = req.Rows
+	}
+	var w *dbfile.Writer
+	if render == nil {
+		w, err = dbfile.NewWriter(file, req.Columns, req.Options)
+		if err != nil {
+			return err
+		}
+	}
+	columns := page.Columns
+	for {
+		if page.Truncated {
+			return errors.New("结果中有超长字段被截断，导出已取消，原文件未变更")
+		}
+		if render != nil {
+			if len(page.Rows) != 0 {
+				if err = render(ctx, file, columns, page.Rows); err != nil {
+					return err
+				}
+			}
+		} else {
+			for _, row := range page.Rows {
+				if err = ctx.Err(); err != nil {
+					return err
+				}
+				if err = w.Write(row); err != nil {
+					return err
+				}
+			}
+			t.progress.Protected = w.Protected
+		}
+		t.update(len(page.Rows), false)
+		if !page.More {
+			break
+		}
+		if len(page.Rows) == 0 || page.Cursor == "" {
+			return errors.New("数据库返回无效分页信息")
+		}
+		next, err := s.DatabaseRun(ctx, req.SessionID, p.DBRequest{Action: "fetch", Cursor: page.Cursor, Limit: 1000, Timeout: 600})
+		if err != nil {
+			return err
+		}
+		page = next
+	}
+	if w != nil {
+		return w.Finish()
+	}
+	return nil
 }
 
 func databaseTargetName(engine, compatibility string, table p.DBObject) (string, func(string) string) {

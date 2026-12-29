@@ -1,12 +1,39 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { copyRange, gridLayout, sortedPage } from '../src/database/grid.ts'
-import { appliedOrder, copyInClause, copyInserts, formatOrder, parseOrder, tableOrder, updateOrder } from '../src/database/gridSql.ts'
+import { appliedOrder, copyInClause, copyInserts, formatOrder, insertBatches, parseOrder, tableOrder, updateOrder } from '../src/database/gridSql.ts'
 
 const id = { name: 'id', type: 'BIGINT', jdbcType: -5, primaryKey: true }
 const title = { name: 'title', type: 'VARCHAR', jdbcType: 12 }
 const binary = { name: 'payload', type: 'VARBINARY', jdbcType: -3 }
 const table = { catalog: 'shop', schema: 'reading', name: 'book' }
+
+test('whole-table INSERT streams beyond the clipboard limit without changing row boundaries or literals', () => {
+  const value = "O'Brien " + '中'.repeat(19000)
+  const rows = Array.from({ length: 160 }, (_, i) => [String(i + 1), value, 'computed'])
+  const fields = [id, title, { ...title, name: 'summary', generated: true }]
+  assert.throws(() => copyInserts('postgresql', table, fields, rows), /8 MB/)
+  const parts = [...insertBatches('postgresql', table, fields, rows)]
+  assert.deepEqual(parts.map(p => p.more), [true, false])
+  assert.ok(parts.every(p => p.omitted === 1 && Buffer.byteLength(p.sql + '\n') <= (8 << 20)))
+  const lines = parts.flatMap(p => p.sql.split('\n'))
+  assert.equal(lines.length, rows.length)
+  for (const [i, line] of lines.entries()) assert.equal(line, copyInserts('postgresql', table, fields, [rows[i]]).sql)
+})
+
+test('SQLite accepts the streamed statements with reserved identifiers, generated fields, quotes and binary data', t => {
+  const { DatabaseSync } = process.getBuiltinModule('node:sqlite')
+  const db = new DatabaseSync(':memory:')
+  t.after(() => db.close())
+  db.exec('CREATE TABLE "sales.items" (id INTEGER, "select" TEXT, payload BLOB, calculated INTEGER AS (id * 2))')
+  const fields = [id, { ...title, name: 'select' }, binary, { ...id, name: 'calculated', generated: true }]
+  for (const rows of [[['1', "首行\nO'Brien", '0x0041ff', '2']], [['2', null, '0x', '4']]]) {
+    for (const { sql } of insertBatches('sqlite', { name: 'sales.items', catalog: 'main', schema: '' }, fields, rows))
+      db.exec(sql)
+  }
+  const result = db.prepare('SELECT id, "select", hex(payload), calculated FROM "sales.items" ORDER BY id').all()
+  assert.deepEqual(result.map(row => Object.values(row)), [[1, "首行\nO'Brien", '0041FF', 2], [2, null, '', 4]])
+})
 
 test('SQL result sort is stable, precise, reversible and limited to a single page', () => {
   const rows = [['9007199254740993'], ['9007199254740992'], ['1.20'], [null], ['0.12e1'], ['-1.5'], ['-.2'], ['0'], ['1e-309']]

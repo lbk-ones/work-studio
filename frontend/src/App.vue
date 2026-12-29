@@ -1,12 +1,10 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { Events, Window } from '@wailsio/runtime'
-import { ElTooltip, type ElTooltipProps } from 'element-plus'
 import zhCn from 'element-plus/es/locale/lang/zh-cn'
-import { Activity, Box, Braces, CheckCircle2, ChevronRight, CircleAlert, Cpu, Database, FolderGit2, GitFork, KeyRound,
-  LayoutDashboard, Minus, MonitorCheck, Package, PanelLeftClose, PanelLeftOpen, Server, Settings, Square, SquareTerminal,
-  Terminal, Copy, X } from 'lucide-vue-next'
+import { Activity, CheckCircle2, ChevronRight, CircleAlert, Copy, Minus, Settings, Square, X } from 'lucide-vue-next'
+import { activeNavigation, groups, loadNavigation, navKey } from './navigation'
 import { api, errorText, useStudio } from './studio'
 import { useUpdate } from './update'
 import { maximised, toggleMaximise, windowState } from './windowControls'
@@ -46,42 +44,19 @@ const emptyValues = [undefined, null]
 const mac = computed(() => store.info ? store.info.platform === 'darwin' : /Mac/.test(navigator.userAgent))
 const closeToTray = computed(() => store.info?.tray && !store.info.quitOnClose)
 const closeLabel = computed(() => closeToTray.value ? '隐藏到托盘' : '关闭窗口')
-const groups = [
-  { id: 'workspace', name: '工作空间', items: [
-    { path: '/', name: '工作台', icon: LayoutDashboard },
-    { path: '/projects', name: '项目管理', icon: FolderGit2 },
-    { path: '/pipelines', name: '流水线', icon: GitFork },
-    { path: '/parameters', name: '参数和变量', icon: Braces },
-    { path: '/components', name: '组件库', icon: Box },
-    { path: '/tools', name: '工具链', icon: Cpu },
-    { path: '/credentials', name: '凭证管理', icon: KeyRound },
-    { path: '/database', name: '本地数据库', icon: Database },
-  ] },
-  { id: 'remote', name: '远程运维', items: [
-    { path: '/agents', name: '远程 Agent', icon: Server },
-    { path: '/agent-monitor', name: '主机监控', icon: MonitorCheck },
-    { path: '/agent-shell', name: 'Agent Shell', icon: Terminal },
-    { path: '/agent-database', name: 'Agent 数据库', icon: Database },
-    { path: '/ssh-shell', name: 'SSH 终端', icon: SquareTerminal },
-  ] },
-  { id: 'delivery', name: '构建交付', items: [
-    { path: '/executions', name: '执行中心', icon: Activity },
-    { path: '/artifacts', name: '制品管理', icon: Package },
-  ] },
-]
+const active = computed(() => activeNavigation(route.path))
 
-const navKey = 'work-studio.navigation'
-const compact = ref(false)
-const folded = ref<string[]>([])
-const toggleLabel = computed(() => compact.value ? '展开侧栏' : '收窄侧栏')
-const navTip = {
-  placement: 'right', showAfter: 180, hideAfter: 0, trigger: ['hover', 'focus'], triggerKeys: [],
-} satisfies Partial<ElTooltipProps>
-try {
-  const saved = JSON.parse(localStorage.getItem(navKey) || '{}')
-  compact.value = saved?.compact === true
-  if (Array.isArray(saved?.folded)) folded.value = groups.map(g => g.id).filter(id => saved.folded.includes(id))
-} catch { /* Use the defaults when storage is unavailable or invalid. */ }
+const savedNavigation = loadNavigation()
+const compact = ref(savedNavigation.compact)
+const folded = ref(savedNavigation.folded)
+const toggleLabel = computed(() => compact.value ? '展开侧栏' : '折叠侧栏')
+const navigation = ref<HTMLElement>()
+function revealMenuItem() {
+  const nav = navigation.value
+  if (nav && nav.scrollHeight > nav.clientHeight)
+    nav.querySelector('.nav-item.selected')?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+}
+watch([active, compact, () => terminals.expanded], () => nextTick(revealMenuItem))
 
 watch([compact, folded], ([compact, folded]) => {
   try {
@@ -93,13 +68,10 @@ function toggleGroup(id: string) {
   folded.value = folded.value.includes(id) ? folded.value.filter(key => key !== id) : [...folded.value, id]
 }
 
-function selected(path: string) {
-  return route.path === path || route.path.startsWith(path + '/')
-}
-
 let refreshTimer: ReturnType<typeof setTimeout>
 const off: (() => void)[] = []
 onMounted(() => {
+  revealMenuItem()
   windowState()
   window.addEventListener('resize', windowState)
   off.push(Events.On('studio:changed', () => {
@@ -133,12 +105,15 @@ async function quit(action: 'tray' | 'exit' | 'quit') {
   <el-config-provider namespace="ep" :locale="zhCn" :empty-values="emptyValues">
     <div class="desktop" :class="{ 'platform-mac': mac, 'compact-nav': compact, 'terminal-expanded': terminals.expanded }">
       <header class="titlebar">
-        <div v-if="!mac" class="title-brand">
-          <img src="/mark.svg" :alt="compact ? 'Work Studio' : ''"><span v-if="!compact">Work Studio</span>
+        <div v-if="!mac && terminals.expanded" class="title-brand">
+          <img src="/mark.svg" alt=""><span>Work Studio</span>
         </div>
         <div class="title-drag" @dblclick="!mac && toggleMaximise()">
           <span v-if="mac" class="mac-title">Work Studio</span>
-          <div v-else class="breadcrumb"><span>本地工作区</span><ChevronRight :size="12" /><strong>{{ route.meta.title }}</strong></div>
+          <div v-else class="breadcrumb">
+            <template v-if="active?.section"><span>{{ active.section }}</span><ChevronRight :size="12" /></template>
+            <strong>{{ route.meta.title }}</strong>
+          </div>
         </div>
         <WindowPin />
         <div v-if="!mac" class="window-controls">
@@ -153,37 +128,34 @@ async function quit(action: 'tray' | 'exit' | 'quit') {
       <div class="workspace">
         <aside class="sidebar">
           <div class="sidebar-brand">
-            <template v-if="!compact">
-              <img src="/mark.svg" alt="">
-              <div><strong>Work Studio</strong><small>本地构建工作区</small></div>
-            </template>
-            <button type="button" class="nav-toggle" :title="toggleLabel" :aria-label="toggleLabel"
-                    aria-controls="navigation" :aria-expanded="!compact" @click="compact = !compact">
-              <PanelLeftOpen v-if="compact" :size="18" /><PanelLeftClose v-else :size="18" />
-            </button>
+            <img src="/mark.svg" :alt="compact ? 'Work Studio' : ''">
+            <strong v-if="!compact">Work Studio</strong>
           </div>
-          <nav id="navigation" class="navigation" aria-label="主导航">
-            <section v-for="group in groups" :key="group.id" class="nav-section" :aria-label="group.name">
-              <button v-if="!compact" type="button" class="nav-heading" :aria-expanded="!folded.includes(group.id)"
+          <button type="button" class="nav-toggle" :title="toggleLabel" :aria-label="toggleLabel"
+                  aria-controls="navigation" :aria-expanded="!compact" @click="compact = !compact">
+            <ChevronRight :size="16" :stroke-width="2.25" aria-hidden="true" />
+          </button>
+          <nav id="navigation" ref="navigation" class="navigation" aria-label="主导航">
+            <section v-for="group in groups" :key="group.id" class="nav-section" :class="{ standalone: !group.collapsible }" :aria-label="group.name">
+              <button v-if="!compact && group.collapsible" type="button" class="nav-heading" :aria-expanded="!folded.includes(group.id)"
                       :aria-controls="'nav-' + group.id" @click="toggleGroup(group.id)">
                 {{ group.name }}<ChevronRight :size="14" />
               </button>
               <div v-show="compact || !folded.includes(group.id)" :id="'nav-' + group.id" class="nav-links">
-                <ElTooltip v-for="item in group.items" :key="item.path" v-bind="navTip" :content="item.name" :disabled="!compact">
-                  <RouterLink :to="item.path" class="nav-item" :class="{ selected: selected(item.path) }" :aria-label="item.name">
-                    <component :is="item.icon" :size="17" :stroke-width="1.8" /><span v-if="!compact">{{ item.name }}</span>
-                    <span v-if="item.path === '/executions' && store.overview?.running" class="nav-count">{{ store.overview.running }}</span>
-                  </RouterLink>
-                </ElTooltip>
+                <RouterLink v-for="item in group.items" :key="item.path" :to="item.path" class="nav-item"
+                            :class="{ selected: item === active?.item }" :aria-label="item.name" :title="compact ? item.name : undefined">
+                  <component :is="item.icon" :size="16" :stroke-width="1.8" />
+                  <span v-if="compact" class="nav-label"><span v-for="(line, i) in item.lines" :key="i">{{ line }}</span></span>
+                  <span v-else>{{ item.name }}</span>
+                  <span v-if="item.path === '/executions' && store.overview?.running" class="nav-count">{{ store.overview.running }}</span>
+                </RouterLink>
               </div>
             </section>
           </nav>
           <div class="sidebar-bottom">
-            <ElTooltip v-bind="navTip" content="设置" :disabled="!compact">
-              <RouterLink to="/settings" class="nav-item" :class="{ selected: selected('/settings') }" aria-label="设置">
-                <Settings :size="17" /><span v-if="!compact">设置</span>
-              </RouterLink>
-            </ElTooltip>
+            <RouterLink to="/settings" class="nav-item" :class="{ selected: route.path === '/settings' }" aria-label="设置">
+              <Settings :size="16" /><span>设置</span>
+            </RouterLink>
           </div>
         </aside>
         <main class="main-area" @keydown.capture="terminalShortcut">

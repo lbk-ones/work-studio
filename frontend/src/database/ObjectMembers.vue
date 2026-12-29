@@ -12,6 +12,7 @@ const props = defineProps<{
   levels: Namespace[]
   engine: string
   busy: boolean
+  revision: number
   loadDescription: (table: DBObject, force?: boolean) => Promise<Response>
   descriptionFor: (table: DBObject) => Response | undefined
 }>()
@@ -43,23 +44,28 @@ function toggle(kind: string) {
 
 async function load(force: boolean) {
   if (loading.value || props.busy) return
+  const revision = props.revision
   loading.value = true
   problem.value = ''
   partial.value = undefined
   try {
     const result = await props.loadDescription(props.entry.object, force)
     // Complete responses live only in the shared, bounded workspace cache.
-    if (!cached.value) partial.value = result
-  } catch (error) { if (!cached.value) problem.value = errorText(error) }
-  finally { loading.value = false }
+    if (revision === props.revision && !cached.value) partial.value = result
+  } catch (error) { if (revision === props.revision && !cached.value) problem.value = errorText(error) }
+  finally { if (revision === props.revision) loading.value = false }
 }
 
 // A node is mounted only while expanded. Wait once for a busy connection,
 // and don't reload evicted pages in a loop when many tables are expanded.
-let started = false
-watch(() => props.busy, busy => {
-  if (busy || started) return
-  started = true
+let started: number | undefined
+watch([() => props.revision, () => props.busy], ([revision, busy]) => {
+  if (started === revision) return
+  loading.value = false
+  partial.value = undefined
+  problem.value = ''
+  if (busy) return
+  started = revision
   if (!description.value) void load(false)
 }, { immediate: true })
 </script>

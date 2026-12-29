@@ -43,6 +43,7 @@ type Service struct {
 	generatedCert *studio.AgentCertificate
 	fileMu        sync.Mutex
 	dbSources     map[string]*studio.DatabaseSource
+	insertPages   map[string]*insertPage
 }
 
 // New 创建待注册的桌面服务，绑定构建引擎、Wails 应用和主窗口。

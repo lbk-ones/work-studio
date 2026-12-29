@@ -251,7 +251,7 @@ async function lookup(path: string[], exact = false, source = scope.value) {
 }
 defineExpose({ lookup, locate })
 
-async function load(folder: FolderState, start = 0, refresh = false) {
+async function load(folder: FolderState, start = 0, mode: 'page' | 'folder' | 'revision' = 'page') {
   if (props.busy || folder.loading) return
   const token = serial
   const context = contextId.value
@@ -276,13 +276,20 @@ async function load(folder: FolderState, start = 0, refresh = false) {
       response = await props.request(request)
     }
     if (!current()) return
+    // A deletion may have removed the last page. Don't strand the user at
+    // an obsolete offset or display that offset as the new total.
+    if (mode === 'revision' && start && !response.objects.length && !response.more) {
+      start = 0
+      response = await props.request({ ...request, offset: start })
+      if (!current()) return
+    }
     const objects = response.objects.filter(item => !folder.relation || directory(item) === folder.kind)
       .map(item => scopedObject(levels.value, item, owner))
     const entries = objects.map(item => catalogObject(levels.value, item, folder.global))
     const appendKeys = isKeyFolder(folder) && start > 0
     if (!start || appendKeys) folder.previous = []
     else if (start > folder.offset) folder.previous.push(folder.offset)
-    else folder.previous.pop()
+    else if (start < folder.offset) folder.previous.pop()
     folder.offset = start
     // Older drivers may mix non-relations into getTables. Advance by the
     // server's page length even when some records must be hidden.
@@ -298,14 +305,21 @@ async function load(folder: FolderState, start = 0, refresh = false) {
       }
     } else {
       const selectedId = folder.entries.find(entry => entry.object === selected.value)?.id
-      for (const entry of folder.entries) expanded.delete(entry.id)
+      const retained = mode === 'revision' ? new Set(entries.map(entry => entry.id)) : undefined
+      for (const entry of folder.entries) {
+        if (!retained?.has(entry.id)) expanded.delete(entry.id)
+        if (mode === 'revision') hints.delete(objectKey(entry.object))
+      }
       folder.entries = entries
       // Rebind to the reactive row used by the template.
       if (selectedId) selected.value = folder.entries.find(next => next.id === selectedId)?.object
     }
     folder.loaded = true
+    folder.refreshPending = false
     if (folder.owner && (folder.relation || native)) {
-      if (refresh) for (const [key, hint] of hints) {
+      // A filtered or paged response says nothing about other cached pages.
+      const complete = !start && !response.more && !request.search && !request.table
+      if (mode === 'folder' || (mode === 'revision' && complete)) for (const [key, hint] of hints) {
         if (hint.owner === folder.owner && (native ? hint.table.type : directory(hint.table)) === folder.kind) hints.delete(key)
       }
       publishHints(folder.owner, objects)
@@ -322,6 +336,10 @@ async function load(folder: FolderState, start = 0, refresh = false) {
   } finally {
     if (current()) folder.loading = false
   }
+}
+function readFolder(folder: FolderState) {
+  // Redis SCAN appends keys to the current page and must restart at zero.
+  return folder.refreshPending ? load(folder, isKeyFolder(folder) ? 0 : folder.offset, 'revision') : load(folder)
 }
 const canRead = () => props.visible && !props.busy && rootOpen.value
 async function discoverCatalogs() {
@@ -349,7 +367,8 @@ async function loadOpen() {
     if (node.kind === 'GROUP' ? !openGroups.has(node.id) : collapsed.has(node.id)) return
     for (const folder of node.folders) {
       if (!canRead() || token !== serial) return
-      if (folder.open && !folder.loaded && !folder.loading && !folder.problem && folders.includes(folder)) await load(folder)
+      if ((folder.refreshPending || (folder.open && !folder.loaded)) && !folder.loading && !folder.problem && folders.includes(folder))
+        await readFolder(folder)
     }
     for (const child of node.children) {
       if (!canRead() || token !== serial) return
@@ -360,7 +379,7 @@ async function loadOpen() {
 }
 function toggle(folder: FolderState) {
   folder.open = !folder.open
-  if (folder.open && !folder.loaded) void load(folder)
+  if (folder.open && (!folder.loaded || folder.refreshPending)) void readFolder(folder)
 }
 function collapseAll() {
   // Supersede pending location requests without discarding folder pages or SQL hints.
@@ -378,7 +397,7 @@ async function reloadFolder(folder: FolderState) {
   if (!folder.relation) folder.open = true
   if (folder.relation || native) completions.clear()
   const requestId = folder.requestId + 1
-  await load(folder, 0, true)
+  await load(folder, 0, 'folder')
   if (revision === serial && folder.requestId === requestId && folders.includes(folder) && !folder.problem) {
     if (folder.kind === 'INDEX') {
       for (const other of folders) if (other.owner === folder.owner)
@@ -390,13 +409,19 @@ async function reloadFolder(folder: FolderState) {
 function resetFolders(keepPage = false) {
   serial++
   selectionSerial++
-  expanded.clear()
   hover.value = undefined
-  if (!keepPage) selected.value = undefined
+  if (!keepPage) {
+    expanded.clear()
+    selected.value = undefined
+  }
   for (const folder of folders) {
-    folder.loading = folder.loaded = false
+    // Keep successful pages (including empty ones) and their counts visible
+    // until a replacement arrives, even if the user collapsed the folder.
+    folder.refreshPending = keepPage && (folder.loaded || folder.loading)
+    folder.loading = false
     folder.problem = ''
     if (keepPage) continue
+    folder.loaded = false
     folder.exact = ''
     folder.entries = []
     folder.previous = []
@@ -602,12 +627,12 @@ watch([() => props.session.connection.sessionId, contextId, () => props.revision
     scope.value = scopes.value.find(item => sameParent(item, base)) ?? scopes.value[0]
     folders.splice(0, folders.length, ...scopes.value.flatMap(owner => createFolders(engine, info, owner)), ...createFolders(engine, info))
     if (props.initiallyCollapsed && sessionId !== old?.[0]) collapseAll()
+    hints.clear()
+    emit('update', [])
   }
   clearTimeout(searchTimer)
   resetFolders(!changed)
-  hints.clear()
   completions.clear()
-  emit('update', [])
   void loadOpen()
 }, { immediate: true })
 watch([() => props.busy, () => props.visible], () => {
@@ -720,7 +745,7 @@ onBeforeUnmount(() => {
                   <span class="truncate">精确定位 · {{ folder.exact }}</span><X :size="12" />
                 </button>
                 <div v-if="folder.problem" class="browser-error" role="alert">{{ folder.problem }}
-                  <button class="db-btn" :disabled="busy" @click="folder.loaded ? reloadFolder(folder) : load(folder)">重试</button>
+                  <button class="db-btn" :disabled="busy" @click="folder.loaded && !folder.refreshPending ? reloadFolder(folder) : readFolder(folder)">重试</button>
                 </div>
                 <div role="tree" :aria-label="folder.label">
                   <template v-for="({ object: item, id, label, depth, prefix, open, count }, i) in visibleRows(folder)"
@@ -769,7 +794,7 @@ onBeforeUnmount(() => {
                       <button v-else-if="native" class="db-btn quick" :disabled="disabled" title="生成查询命令"
                         :aria-label="item.name + ' 生成查询'" @dblclick.stop @click.stop="emit('query', commandFor(item))"><FileCode2 :size="14" /></button>
                     </div>
-                    <ObjectMembers v-if="folder.relation && expanded.has(id)" :entry="folder.entries[i]" :levels="levels"
+                    <ObjectMembers v-if="folder.relation && expanded.has(id)" :entry="folder.entries[i]" :levels="levels" :revision="revision"
                       :engine="engine" :busy="busy || disabled" :load-description="loadDescription" :description-for="descriptionFor"
                       @insert="emit('insert', $event)" @locate="locate" @menu="(event, reference) => emit('connectionMenu', event, reference)" />
                   </template>

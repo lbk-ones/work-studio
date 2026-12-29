@@ -194,6 +194,10 @@ export function DatabaseExport(req: studio$0.DatabaseExport): $CancellablePromis
     return $Call.ByID(1545563266, req);
 }
 
+export function DatabaseExportTable(id: string, table: agentprotocol$0.DBObject, method: string): $CancellablePromise<studio$0.DatabaseFileProgress | null> {
+    return $Call.ByID(3821002550, id, table, method);
+}
+
 export function DatabaseForgetFile(token: string): $CancellablePromise<void> {
     return $Call.ByID(2859070915, token);
 }
@@ -249,12 +253,20 @@ export function DatabaseProfiles(): $CancellablePromise<studio$0.DatabaseProfile
     return $Call.ByID(491940406);
 }
 
+export function DatabaseReadInsertPage(token: string): $CancellablePromise<$models.DatabaseInsertPage> {
+    return $Call.ByID(3879816094, token);
+}
+
 export function DatabaseReadScript(profileID: string, id: string): $CancellablePromise<studio$0.SQLScript> {
     return $Call.ByID(3925903291, profileID, id);
 }
 
 export function DatabaseRemove(id: string): $CancellablePromise<void> {
     return $Call.ByID(546301412, id);
+}
+
+export function DatabaseRename(id: string, name: string, group: string): $CancellablePromise<studio$0.DatabaseProfile> {
+    return $Call.ByID(3618226070, id, name, group);
 }
 
 export function DatabaseRun(id: string, req: agentprotocol$0.DBRequest): $CancellablePromise<agentprotocol$0.DBResponse> {
@@ -287,6 +299,10 @@ export function DatabaseStoreScript(script: studio$0.SQLScript): $CancellablePro
 
 export function DatabaseTest(settings: studio$0.DatabaseSettings): $CancellablePromise<agentprotocol$0.DBResponse> {
     return $Call.ByID(2290211440, settings);
+}
+
+export function DatabaseWriteInsertPage(token: string, sql: string, more: boolean, problem: string): $CancellablePromise<void> {
+    return $Call.ByID(3636953913, token, sql, more, problem);
 }
 
 export function DeleteAgent(id: string): $CancellablePromise<void> {

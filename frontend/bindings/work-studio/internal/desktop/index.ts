@@ -7,6 +7,7 @@ export {
 };
 
 export type {
+    DatabaseInsertPage,
     DatabaseScript,
     DesktopInfo,
     UpdateInfo

@@ -208,6 +208,7 @@ test('script library clear requires confirmation and leaves persisted content un
   const ui = mountClient(t, () => {
     const components = getCurrentInstance().appContext.components
     components['el-button'] ??= (_, {slots, attrs}) => h('button', attrs, slots.default?.())
+    components['el-checkbox'] ??= (_, {slots, attrs}) => h('label', attrs, slots.default?.())
     components['el-input'] ??= () => null
     return h(Library, { profile: { id: 'local', name: 'local', engine: 'redis' } })
   })
@@ -218,9 +219,14 @@ test('script library clear requires confirmation and leaves persisted content un
   await click(clear())
   assert.match(ui.role('alert')[0].text, /确定清空/)
   assert.equal(contents(), 'GET "a"')
+  const checkbox = () => ui.all().find(el => el.type === 'label')
+  checkbox().props['onUpdate:modelValue'](true)
+  await nextTick()
+  assert.equal(checkbox().props.modelValue, true)
   await click(ui.find('actions').children.find(el => el.type === 'button'))
   assert.equal(contents(), 'GET "a"')
   await click(clear())
+  assert.equal(checkbox().props.modelValue, false)
   await click(ui.find('actions').children.find(el => el.props.type === 'danger'))
   assert.equal(contents(), '')
   assert.ok(clear().props.disabled)

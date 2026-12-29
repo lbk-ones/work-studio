@@ -50,6 +50,7 @@ type ResultOrigin = { tabId: number; resultId?: number; page?: number; fullscree
 export type Tab = {
   timings?: QuerySample[]
   successOffsets?: number[]
+  failureOffset?: number
   mode?: ConnectionMode
   transaction?: boolean
   context?: { catalog: string, schema: string }
@@ -667,7 +668,10 @@ export function useWorkspace(session: Session, visible = () => true) {
     await task('执行 SQL', async job => {
       const document = item.sql
       const editorSQL = document.includes('\r') ? document.replace(/\r\n?/g, '\n') : document
-      if (item.kind === 'query' && action === 'query' && !nativeEngine(engine.value)) item.successOffsets = []
+      if (item.kind === 'query' && action === 'query' && !nativeEngine(engine.value)) {
+        item.successOffsets = []
+        item.failureOffset = undefined
+      }
       const successes = action === 'query' ? item.successOffsets : undefined
       // SELECT * may return no rows. Describe separately to retain constraints,
       // key identity and generated-column flags for inserts into empty tables.
@@ -788,14 +792,18 @@ export function useWorkspace(session: Session, visible = () => true) {
         enforceLimits()
         sample.failed = !!entry.error
         record(item, sample)
-        if (entry.error) {
-          if (i + 1 < total) item.notice = `第 ${i + 1} 条语句失败，剩余 ${total - i - 1} 条未执行`
-          break
-        }
         // Editing a running script invalidates all offsets, even after undo.
         if (successes && successes === item.successOffsets && item.sql === document) {
           const stmt = statements[i]
-          if (editorSQL.slice(stmt.from, stmt.to) === stmt.sql) successes.push(stmt.codeFrom ?? stmt.from)
+          if (editorSQL.slice(stmt.from, stmt.to) === stmt.sql) {
+            const offset = stmt.codeFrom ?? stmt.from
+            if (!entry.error) successes.push(offset)
+            else if (!job.cancelled) item.failureOffset = offset
+          }
+        }
+        if (entry.error) {
+          if (i + 1 < total) item.notice = `第 ${i + 1} 条语句失败，剩余 ${total - i - 1} 条未执行`
+          break
         }
       }
       if (job.cancelled) item.notice = '已请求停止，请检查已完成的语句及事务状态'
@@ -1100,6 +1108,7 @@ export function useWorkspace(session: Session, visible = () => true) {
     for (const item of [...tabs.value, ...closedScripts.value]) {
       item.timings = undefined
       item.successOffsets = undefined
+      item.failureOffset = undefined
     }
     pendingTableChanges.clear()
     initializedScopes.clear()

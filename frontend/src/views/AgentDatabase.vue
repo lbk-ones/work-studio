@@ -97,6 +97,13 @@ function edit(profile?: Profile) {
   editing.value = profile
   dialog.value = true
 }
+function renamed(profile: Profile) {
+  const session = getSession(profile)
+  if (session) Object.assign(session.profile, { name: profile.name, group: profile.group })
+  profiles.value = profiles.value.map(item => item.id === profile.id ? profile : item)
+  store.tell('连接名称和分组已保存')
+  void refresh()
+}
 async function saved(profile: Profile, connect: boolean) {
   const previous = editing.value
   if (previous && (['agentId', 'host', 'port', 'engine', 'user'] as const).some(key => previous[key] !== profile[key])) {
@@ -321,7 +328,7 @@ onBeforeUnmount(() => {
     </section>
     <SessionPanel v-for="item in sessions" :key="item.profile.id" v-show="current === item.profile.id"
       :active="active && current === item.profile.id" :agent="agentName(item.profile.agentId)" :session="item"
-      @disconnect="disconnect(item)" @reconnect="open(item.profile, true)">
+      @disconnect="disconnect(item)" @reconnect="open(item.profile, true)" @renamed="renamed">
       <template #signature><ClientSignature v-if="expanded && current === item.profile.id" /></template>
     </SessionPanel>
     <ClientSignature v-if="expanded && !current" class="db-home-signature" />

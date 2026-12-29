@@ -2,12 +2,42 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { EditorState, EditorSelection } from '@codemirror/state'
 import { undo, redo } from '@codemirror/commands'
-import { cleanupSQL } from '../src/database/sqlCleanup.ts'
+import { cleanupSQL, useEditorClear } from '../src/database/sqlCleanup.ts'
 import { mirrorEdits, primaryHistory } from '../src/database/sqlSplit.ts'
 
 function unquote(doc, engine = 'generic') {
   return cleanupSQL(EditorState.create({ doc }), engine, 'identifiers')?.newDoc.toString() ?? doc
 }
+
+test('clearing without confirmation is opt-in per tab and resets on close', () => {
+  const first = { sql: 'SELECT 1' }
+  const other = { ...first }
+  let current = first
+  const { request, reset } = useEditorClear(() => current, () => { current.sql = '' })
+  const cancelled = request()
+  cancelled.skipClear.value = true
+  const stale = request()
+  assert.equal(stale.skipClear.value, false)
+  stale.skipClear.value = true
+  current = other
+  stale.run()
+  assert.equal(first.sql, 'SELECT 1')
+  assert.equal(other.sql, 'SELECT 1')
+  current = first
+  const prompt = request()
+  prompt.skipClear.value = true
+  prompt.run()
+  assert.equal(first.sql, '')
+  current = other
+  assert.equal(request().skipClear.value, false)
+  current = first
+  current.sql = 'SELECT 2'
+  assert.equal(request(), undefined)
+  assert.equal(first.sql, '')
+  reset(first)
+  first.sql = 'SELECT 3'
+  assert.equal(request().skipClear.value, false)
+})
 
 test('escape follows the active dialect and distinguishes qualified names from SQL syntax and literals', () => {
   for (const [engine, doc, expected] of [

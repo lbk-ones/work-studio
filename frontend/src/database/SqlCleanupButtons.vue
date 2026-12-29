@@ -36,7 +36,7 @@ function apply(action: SQLCleanup) {
       </button>
     </template>
     <button type="button" class="clear" :disabled="disabled" aria-label="清空编辑器"
-      title="清空编辑器，确认后可撤销" @mousedown.prevent @click="emit('clear')">
+      title="清空编辑器全文，可撤销" @mousedown.prevent @click="emit('clear')">
       <Eraser :size="14" /><span>清空</span>
     </button>
   </div>

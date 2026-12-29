@@ -384,12 +384,14 @@ test('execution markers stop at the first failure and cannot return after an edi
     return response()
   })
   const item = ws.tab.value
-  item.sql = '-- comment\nSELECT 1;\nSELECT 2;\nSELECT bad;\nSELECT 4;'
+  item.sql = '-- comment\nSELECT 1;\nSELECT 2; -- next\nSELECT bad;\nSELECT 4;'
   await ws.execute(item, splitSQL(item.sql), 'script')
   assert.deepEqual(item.successOffsets, [item.sql.indexOf('SELECT 1'), item.sql.indexOf('SELECT 2')])
+  assert.equal(item.failureOffset, item.sql.indexOf('SELECT bad'))
   item.sql = 'SELECT wait'
   const running = ws.execute(item, splitSQL(item.sql), 'statement')
   assert.deepEqual(item.successOffsets, [])
+  assert.equal(item.failureOffset, undefined)
   item.sql = 'SELECT something_else'
   pending.resolve(response())
   await running
@@ -400,8 +402,28 @@ test('execution markers stop at the first failure and cannot return after an edi
   const editorSQL = item.sql.replaceAll('\r\n', '\n')
   await ws.execute(item, splitSQL(editorSQL), 'script')
   assert.deepEqual(item.successOffsets, [0, editorSQL.indexOf('SELECT 2')])
+  item.sql = 'SELECT bad'
+  await ws.execute(item, splitSQL(item.sql), 'statement')
+  assert.equal(item.failureOffset, 0)
   ws.session.connection = response({ sessionId: 'new' })
   assert.equal(item.successOffsets, undefined)
+  assert.equal(item.failureOffset, undefined)
+})
+
+test('cancelled and edited statements receive no failure marker', async t => {
+  for (const cancel of [false, true]) {
+    const pending = Promise.withResolvers()
+    const ws = open(t, () => pending.promise, async () => {})
+    const item = ws.tab.value
+    item.sql = 'SELECT wait'
+    const running = ws.execute(item, splitSQL(item.sql), 'statement')
+    if (cancel) await ws.stop()
+    else item.sql = 'SELECT changed'
+    pending.reject(Error('stopped'))
+    await running
+    assert.equal(item.failureOffset, undefined)
+    assert.deepEqual(item.successOffsets, [])
+  }
 })
 
 test('a catalog switch refreshes the namespace even if the database name stays the same', async t => {

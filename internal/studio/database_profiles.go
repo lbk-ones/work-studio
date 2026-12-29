@@ -64,17 +64,27 @@ func (p DatabaseProfile) passwordKey(binding string) string {
 	return "database:" + p.ID + ":" + secretHash(string(data))
 }
 
-func (v *DatabaseProfile) normalize() error {
+func (v *DatabaseProfile) normalizeLabels() error {
 	v.Name = strings.TrimSpace(v.Name)
+	v.Group = strings.TrimSpace(v.Group)
+	if v.Name == "" || len(v.Name) > 200 || len(v.Group) > 200 {
+		return errors.New("请填写连接名称，连接名或分组不能超过 200 字节")
+	}
+	return nil
+}
+
+func (v *DatabaseProfile) normalize() error {
+	if err := v.normalizeLabels(); err != nil {
+		return err
+	}
 	v.Host = strings.TrimSpace(v.Host)
 	v.Database = strings.TrimSpace(v.Database)
-	v.Group = strings.TrimSpace(v.Group)
 	v.User = strings.TrimSpace(v.User)
 	if v.AgentID != agentruntime.LocalDatabaseID && !p.ValidID(v.AgentID) || v.ID != "" && !p.ValidID(v.ID) {
 		return errors.New("请选择有效的数据库连接和连接方式")
 	}
-	if v.Name == "" || len(v.Name) > 200 || len(v.Group) > 200 || len(v.Color) > 32 {
-		return errors.New("请填写连接名称，连接名或分组不能超过 200 字节")
+	if len(v.Color) > 32 {
+		return errors.New("连接颜色不能超过 32 字节")
 	}
 	if v.Engine == "" || !p.ValidLabel(v.Engine) || v.DriverID == "" || len(v.DriverID) > 200 || len(v.User) > 512 || len(v.Database) > 1024 ||
 		strings.ContainsAny(v.DriverID+v.User+v.Database, "\x00\r\n") {
@@ -109,6 +119,31 @@ func (v *DatabaseProfile) normalize() error {
 
 func (s *Studio) DatabaseProfiles() ([]DatabaseProfile, error) {
 	return listJSON[DatabaseProfile](s.db.Model(databaseProfiles).Order("json_extract(record,'$.group'),json_extract(record,'$.name'),id"), "record")
+}
+
+// Labels can change on a live profile. Never take connection settings from
+// the caller or touch the endpoint-bound secret for this operation.
+func (s *Studio) DatabaseRename(ctx context.Context, id, name, group string) (DatabaseProfile, error) {
+	var saved DatabaseProfile
+	release, err := s.reserveDatabaseProfile(id, false)
+	if err != nil {
+		return saved, err
+	}
+	defer release()
+	err = s.db.Transaction(ctx, func(_ context.Context, tx gdb.TX) error {
+		v, err := readJSON[DatabaseProfile](tx.Model(databaseProfiles).Where("id", id), "record")
+		if err != nil {
+			return err
+		}
+		v.Name, v.Group = name, group
+		if err = v.normalizeLabels(); err != nil {
+			return err
+		}
+		_, err = tx.Exec(`UPDATE agent_database_profile SET record=json_set(record, '$.name', ?, '$.group', ?) WHERE id=?`, v.Name, v.Group, id)
+		saved = v
+		return err
+	})
+	return saved, err
 }
 
 func (s *Studio) encodeDatabaseSecret(key, value string) (string, error) {

@@ -26,7 +26,7 @@ import { copyInClause, copyInserts, formatOrder, parseOrder, updateOrder } from 
 import PageSizeSelect from './PageSizeSelect.vue'
 import SortChoice from './SortChoice.vue'
 import { isView } from './tableActions'
-import { editBlock, generated, type EditMode } from './gridEdit'
+import { editBlock, type EditMode } from './gridEdit'
 import GridRowEditor from './GridRowEditor.vue'
 import TransferDialog from './TransferDialog.vue'
 
@@ -434,7 +434,7 @@ async function insert(path?: string[]) {
   try {
     const fields = selectedFields.value.map(({ column }) => {
       const field = (props.table && byName.value.get(column.name)) || column
-      return { ...column, generated: generated(engine.value, field), autoIncrement: field.autoIncrement }
+      return { ...column, generated: field.generated, autoIncrement: field.autoIncrement }
     })
     const selected = selection.value.rows
     const { sql, omitted } = copyInserts(engine.value, target, fields, selected, props.result.truncated)

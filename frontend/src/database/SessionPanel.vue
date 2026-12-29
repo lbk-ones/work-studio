@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, defineAsyncComponent, nextTick, onMounted, provide, ref, shallowRef, watch, watchEffect } from 'vue'
+import { computed, defineAsyncComponent, nextTick, onMounted, provide, ref, shallowRef, watch, watchEffect, type Ref } from 'vue'
 import { ElDropdown, ElDropdownItem, ElDropdownMenu, type InputInstance } from 'element-plus'
 import {
   AlignLeft, BadgeCheck, BookOpen, ChevronDown, CircleAlert, Columns2, Copy, CopyPlus, Download, Eraser, FileCode2, FilePlus2,
@@ -9,7 +9,7 @@ import {
 } from 'lucide-vue-next'
 import Modal from '../components/Modal.vue'
 import { api, copyText, errorText, useStudio } from '../studio'
-import { db, localDatabaseID, type Column, type DBObject, type Script } from './api'
+import { db, localDatabaseID, type Column, type DBObject, type Profile, type Script } from './api'
 import { analytical, baseTable, objectKey, qualified, quote, scopeNames, viewKind } from './dialect'
 import { parseOrder } from './gridSql'
 import SortChoice from './SortChoice.vue'
@@ -34,6 +34,7 @@ import { nativeStatement } from './nativeCommands'
 import ObjectDetails from './ObjectDetails.vue'
 import SqlEditor from './SqlEditor.vue'
 import SqlCleanupButtons from './SqlCleanupButtons.vue'
+import { useEditorClear } from './sqlCleanup'
 import ResultPane from './ResultPane.vue'
 import ResultTablePicker from './ResultTablePicker.vue'
 import ResizeHandle from './ResizeHandle.vue'
@@ -42,6 +43,7 @@ import ScriptSidebar from './ScriptSidebar.vue'
 import ClauseInput from './ClauseInput.vue'
 
 const TableTools = defineAsyncComponent(() => import('./TableTools.vue'))
+const TableExportDialog = defineAsyncComponent(() => import('./TableExportDialog.vue'))
 const MockDialog = defineAsyncComponent(() => import('./MockDialog.vue'))
 const ConnectionProperties = defineAsyncComponent(() => import('./ConnectionProperties.vue'))
 const RedisMonitor = defineAsyncComponent(() => import('./RedisMonitor.vue'))
@@ -50,7 +52,7 @@ const Notebook = defineAsyncComponent(() => import('./Notebook.vue'))
 const props = defineProps<{ session: Session, active: boolean, agent: string }>()
 const databaseActive = computed(() => props.active && !props.session.expired && !props.session.closing)
 provide('databaseActive', databaseActive)
-const emit = defineEmits<{ reconnect: [], disconnect: [] }>()
+const emit = defineEmits<{ reconnect: [], disconnect: [], renamed: [profile: Profile] }>()
 const {
   activateTab, navigationBlocked, waiting, engine, tabs, tab, current, editor, result, history, pageSize, timeout, busy, readOnly, gridBusy, metadataBusy,
   jobs, mainBusy, currentJob, metadataLocked, metadataBlocked, pooled, parallel, transactionLost, transactionBlocked,
@@ -93,7 +95,7 @@ function matchesTab(item: Tab, needle: string) {
 }
 const filterInput = ref<InstanceType<typeof ClauseInput>>()
 const filterColumns = computed(() => tab.value?.description?.columns ?? result.value?.pages[result.value.page]?.response.columns ?? [])
-const modal = shallowRef<{ title: string, body: string, code?: string, action: string, run: () => void }>()
+const modal = shallowRef<{ title: string, body: string, code?: string, action: string, skipClear?: Ref<boolean>, run: () => void }>()
 const notebook = ref<'history' | 'favorites' | 'new'>()
 const settings = ref(false)
 const studio = useStudio()
@@ -136,10 +138,21 @@ async function loadScript(id: string) {
   finally { choosingScript.value = false }
 }
 const tableTool = shallowRef<{ kind: TableAction, table: DBObject, selected: string[] }>()
+const exporting = shallowRef<DBObject>()
 const properties = ref(false)
 const contextMenu = shallowRef<{ item: Tab | DBObject | null, reference?: string, x: number, y: number }>()
 const tabTarget = computed(() => contextMenu.value?.item && 'kind' in contextMenu.value.item ? contextMenu.value.item : undefined)
 const tableTarget = computed(() => contextMenu.value?.item && 'type' in contextMenu.value.item ? contextMenu.value.item : undefined)
+const exportTarget = computed(() => {
+  const table = tableTarget.value ?? tabTarget.value?.table
+  return !native.value && baseTable(table) ? table : undefined
+})
+const exportBlocked = computed(() => busy.value || !!props.session.busy || !!metadataBusy.value || transactionLost.value)
+function exportTable() {
+  if (!exportTarget.value || exportBlocked.value) return
+  exporting.value = { ...exportTarget.value }
+  contextMenu.value = undefined
+}
 const viewTarget = computed(() => {
   const target = tableTarget.value ?? tabTarget.value?.table
   return isView(target) ? target : undefined
@@ -206,15 +219,11 @@ function createQuery(sql = '', title = '', origin = '') {
   newTab('query', sql, undefined, title, origin)
   focus()
 }
+const editorClear = useEditorClear(() => query.value ? tab.value : undefined, () => sqlEditor.value?.clear())
 function askClear() {
-  const target = tab.value
-  if (!query.value || !target?.sql) return
-  const before = target.sql
-  modal.value = {
-    title: '清空编辑器', body: '确定清空「' + target.title + '」的全部内容？可撤销，已保存的脚本和查询结果会保留。',
-    action: '清空', run: () => {
-      if (query.value && target === tab.value && target.sql === before) sqlEditor.value?.clear()
-    },
+  const prompt = editorClear.request()
+  if (prompt) modal.value = {
+    ...prompt, title: '清空编辑器', body: '确定清空「' + tab.value?.title + '」的全部内容？可撤销，已保存的脚本和查询结果会保留。',
   }
 }
 async function insertQuery(input: string | SQLTemplate) {
@@ -232,7 +241,10 @@ async function insertQuery(input: string | SQLTemplate) {
 }
 function changeSQL(value: string) {
   if (!editor.value) return
-  if (editor.value.sql !== value) editor.value.successOffsets = undefined
+  if (editor.value.sql !== value) {
+    editor.value.successOffsets = undefined
+    editor.value.failureOffset = undefined
+  }
   if (!value.trim()) editor.value.origin = ''
   else if (!editor.value.origin) editor.value.origin = scope.value
   editor.value.sql = value
@@ -385,7 +397,13 @@ function askClose(item: Tab, mode: CloseMode = 'current') {
     return
   }
   const pinned = targets.filter(t => t.mode === 'independent')
-  const run = () => { if (targets.every(canClose)) targets.forEach(closeTab) }
+  const run = () => {
+    if (!targets.every(canClose)) return
+    for (const target of targets) {
+      editorClear.reset(target)
+      closeTab(target)
+    }
+  }
   if (!pinned.length) return run()
   modal.value = { title: '关闭独立连接', body: '将释放这些脚本的独立连接，临时表和会话变量会丢失。',
     code: pinned.map(t => t.title).join('\n'), action: '关闭', run }
@@ -858,9 +876,10 @@ watch(databaseActive, active => {
         <button v-if="contextMenu.reference !== undefined" role="menuitem" :title="contextMenu.reference"
           @click="copyReference(contextMenu.reference)"><Copy :size="14" />复制引用名称</button>
         <button v-if="!contextMenu.item" role="menuitem" @click="contextMenu = undefined; properties = true">
-          <Settings2 :size="14" />查看连接属性
+          <Settings2 :size="14" />连接属性
         </button>
         <button v-if="tableTarget" role="menuitem" :disabled="gridBusy" @click="openPreview(tableTarget)"><ListTree :size="14" />结构预览</button>
+        <button v-if="exportTarget" role="menuitem" :disabled="exportBlocked" @click="exportTable"><Download :size="14" />导出整表数据</button>
         <template v-if="tableTarget && baseTable(tableTarget)">
           <button role="menuitem" :disabled="busy" @click="tableAction('view')"><View :size="14" />转为视图</button>
           <button role="menuitem" :disabled="busy || readOnly" @click="tableAction('alter')"><TableProperties :size="14" />结构变更</button>
@@ -892,7 +911,9 @@ watch(databaseActive, active => {
         </template>
       </div>
     </Teleport>
-    <ConnectionProperties v-if="properties && active" :session="session" :agent="agent" @close="properties = false" />
+    <ConnectionProperties v-if="properties && active" :session="session" :agent="agent" @saved="emit('renamed', $event)" @close="properties = false" />
+    <TableExportDialog v-if="exporting" :table="exporting" :session="session" :engine="engine" :busy="exportBlocked"
+      @running="setGridBusy" @close="exporting = undefined" />
     <RedisMonitor v-if="monitoring && databaseActive && engine === 'redis'" :key="session.connection.sessionId"
       :name="profile.name" :mode="profile.options?.redisMode" :request="metadata" :busy="metadataBlocked" @close="monitoring = false" />
     <SortChoice v-if="sortChoice && active" :names="sortChoice.fields" @cancel="sortChoice = undefined" @apply="applySort" />
@@ -912,6 +933,7 @@ watch(databaseActive, active => {
     </Modal>
     <Modal v-if="modal && active" :title="modal.title" @close="modal = undefined">
       <p class="confirm-copy">{{ modal.body }}</p>
+      <el-checkbox v-if="modal.skipClear" v-model="modal.skipClear.value">当前标签下次不再提示</el-checkbox>
       <pre v-if="modal.code" class="confirm-code">{{ modal.code }}</pre>
       <template #footer>
         <div class="dialog-footer-actions db-modal-actions">

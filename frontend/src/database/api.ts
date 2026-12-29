@@ -84,6 +84,7 @@ function check(value: Awaited<ReturnType<typeof api.DatabaseRun>>): Response {
 export const db = {
   profiles: async (): Promise<Profile[]> => (await api.DatabaseProfiles()) ?? [],
   save: (settings: Settings): Promise<Profile> => api.DatabaseSave(settings),
+  rename: (id: string, name: string, group: string): Promise<Profile> => api.DatabaseRename(id, name, group),
   remove: (id: string) => api.DatabaseRemove(id),
   test: (settings: Settings) => api.DatabaseTest(settings).then(check),
   open: (id: string) => api.DatabaseOpen(id).then(check),

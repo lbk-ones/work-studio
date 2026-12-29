@@ -9,7 +9,7 @@ export function createFolders(engine: string, info: Response, owner?: Scope) {
   const multi = info.metadata?.namespaces?.some(level => level.kind === 'CATALOG' && level.selectable)
   return objectFolders(engine, info.metadata).filter(folder => owner ? !folder.global : folder.global).map(folder => ({
     ...folder, ...virtualGroup(owner ? scopeKey(owner) : 'server', folder.kind),
-    owner, open: !multi && folder.kind === 'TABLE', loading: false, loaded: false, problem: '',
+    owner, open: !multi && folder.kind === 'TABLE', loading: false, loaded: false, refreshPending: false, problem: '',
     entries: [] as CatalogObject[], offset: 0, end: 0, previous: [] as number[], more: false, exact: '', requestId: 0,
   }))
 }

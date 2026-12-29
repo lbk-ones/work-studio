@@ -267,10 +267,15 @@ async function transferEnvironment() {
           <div>
             <strong>应用版本</strong>
             <span>{{ store.info?.version ? 'Work Studio v' + store.info.version : '—' }}</span>
+            <template v-if="store.info?.updatesEnabled">
+              <el-checkbox :model-value="update.includePrerelease" :disabled="update.checkLocked"
+                @update:model-value="value => update.setIncludePrerelease(value === true)">包含预发布版</el-checkbox>
+              <small>启动时自动检查更新。更改后，点击「检查更新」可立即检查。</small>
+            </template>
             <small v-if="update.status" role="status">{{ update.status }}</small>
           </div>
           <div v-if="store.info?.updatesEnabled" class="row-actions">
-            <el-button :disabled="update.busy" @click="update.check()">检查更新</el-button>
+            <el-button :disabled="update.checkLocked" @click="update.check()">检查更新</el-button>
             <el-button v-if="update.release" :disabled="update.busy" type="primary" @click="update.dialogOpen = true">查看更新</el-button>
           </div>
         </div>

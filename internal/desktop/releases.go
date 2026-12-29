@@ -17,8 +17,8 @@ import (
 
 const releasesPage = "https://github.com/lbk-ones/work-studio/releases"
 
-// Only version discovery uses /latest. Both files must come from the same
-// release, even if another version is published before the user confirms.
+// Keep the selected tag and digest together even if another version is
+// published between the check and the user's download confirmation.
 type releaseProvider struct {
 	transport http.RoundTripper
 }
@@ -126,25 +126,93 @@ func (p releaseProvider) checksum(ctx context.Context, tag, filename string) ([]
 	return digest, nil
 }
 
+func (p releaseProvider) nextRelease(ctx context.Context, current, filename string) (githubRelease, []byte, error) {
+	var candidates []githubRelease
+	if ctx.Value(includePrereleaseKey{}) == true {
+		var err error
+		candidates, err = p.recent(ctx)
+		if err != nil {
+			return githubRelease{}, nil, err
+		}
+	} else {
+		tag, err := p.latest(ctx)
+		if err != nil {
+			return githubRelease{}, nil, err
+		}
+		candidates = []githubRelease{{Tag: tag}}
+	}
+
+	var pending error
+	for _, rel := range candidates {
+		if semver.Compare(rel.Tag, current) <= 0 {
+			break
+		}
+		if !rel.Prerelease {
+			digest, err := p.checksum(ctx, rel.Tag, filename)
+			return rel, digest, err
+		}
+		assets, err := p.assets(ctx, rel)
+		if err != nil {
+			return githubRelease{}, nil, err
+		}
+		// The workflow uploads packages independently. SHA256SUMS only
+		// arrives after all platforms finish, so use the uploaded asset's
+		// own GitHub digest while the release is being built.
+		var target *githubAsset
+		var hasManifest bool
+		for i := range assets {
+			if assets[i].State != "uploaded" {
+				continue
+			}
+			switch assets[i].Name {
+			case "SHA256SUMS":
+				hasManifest = true
+			case filename:
+				if target != nil {
+					return githubRelease{}, nil, fmt.Errorf("%s 中有重复的 %s", rel.Tag, filename)
+				}
+				target = &assets[i]
+			}
+		}
+		if target == nil {
+			if pending == nil {
+				pending = fmt.Errorf("预发布版 %s 尚未上传 %s，请稍后重试", rel.Tag, filename)
+			}
+			continue
+		}
+		if hasManifest {
+			digest, err := p.checksum(ctx, rel.Tag, filename)
+			return rel, digest, err
+		}
+		value, ok := strings.CutPrefix(target.Digest, "sha256:")
+		digest, err := hex.DecodeString(value)
+		if !ok || err != nil || len(digest) != sha256.Size {
+			return githubRelease{}, nil, fmt.Errorf("预发布版 %s 的 %s 缺少有效的 SHA-256 校验值", rel.Tag, filename)
+		}
+		return rel, digest, nil
+	}
+	return githubRelease{}, nil, pending
+}
+
 func (p releaseProvider) Check(ctx context.Context, req updater.CheckRequest) (*updater.Release, error) {
 	current := "v" + strings.TrimPrefix(req.CurrentVersion, "v")
 	if !semver.IsValid(current) {
 		return nil, errors.New("无法识别当前客户端版本")
 	}
-	tag, err := p.latest(ctx)
-	if err != nil || semver.Compare(tag, current) <= 0 {
-		return nil, err
-	}
 	filename, filetype := releaseAsset(req.Platform, req.Arch)
 	if filename == "" {
 		return nil, fmt.Errorf("没有适用于 %s/%s 的更新包", req.Platform, req.Arch)
 	}
-	digest, err := p.checksum(ctx, tag, filename)
-	if err != nil {
+	rel, digest, err := p.nextRelease(ctx, current, filename)
+	if err != nil || rel.Tag == "" {
 		return nil, err
 	}
+	channel := "stable"
+	if rel.Prerelease {
+		channel = "prerelease"
+	}
 	return &updater.Release{
-		Version: strings.TrimPrefix(tag, "v"), Name: "Work Studio " + tag, Channel: "stable",
+		Version: strings.TrimPrefix(rel.Tag, "v"), Name: "Work Studio " + rel.Tag, Channel: channel,
 		Artifact: updater.Artifact{
 			Filename: filename, Filetype: filetype, Platform: req.Platform, Arch: req.Arch,
 		},

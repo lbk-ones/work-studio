@@ -186,15 +186,21 @@ func TestAgentReleaseTags(t *testing.T) {
 	}
 }
 
-func TestLiveAgentReleaseTags(t *testing.T) {
+func TestLiveAgentReleases(t *testing.T) {
 	if os.Getenv("WORK_STUDIO_TEST_RELEASE") != "1" {
-		t.Skip("set WORK_STUDIO_TEST_RELEASE=1 for the public release feed")
+		t.Skip("set WORK_STUDIO_TEST_RELEASE=1 for the public release list")
 	}
-	tags, err := (&Service{}).AgentReleaseTags(t.Context())
-	if err != nil || len(tags) == 0 {
-		t.Fatalf("release feed: %v, tags: %v", err, tags)
+	releases, err := (&Service{}).AgentReleases(t.Context())
+	if err != nil {
+		t.Fatal(err)
 	}
-	t.Log("recent tags", tags)
+	for _, rel := range releases {
+		if len(rel.Assets) > 0 {
+			t.Log("recent Agent packages", rel)
+			return
+		}
+	}
+	t.Fatal("no Agent packages found")
 }
 
 // Opt-in smoke test. Stream the actual public release into a hash, never run it.

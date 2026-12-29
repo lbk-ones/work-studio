@@ -65,6 +65,10 @@ systemctl() {
   case "$*" in
     "show --property=FragmentPath --value $unit") echo "$FRAGMENT" ;;
     "show --property=ActiveState --value $unit") echo "$STATE" ;;
+    "show --property=SubState --value $unit") echo "$SUBSTATE" ;;
+    "show --property=MainPID --value $unit") echo "$MAINPID" ;;
+    "show --property=WorkingDirectory --value $unit") echo "$WORKDIR" ;;
+    "stop $unit") echo stop; STATE="$AFTER_STOP" ;;
     "reset-failed $unit") echo reset ;;
     daemon-reload) [ ! -L "$LINK" ] && [ ! -L "$WANTS" ] && echo reload ;;
     "show --property=LoadState --value $unit") echo not-found ;;
@@ -90,7 +94,17 @@ func testOrphanLinks(t *testing.T, script, wantsDir string) {
 		name, state, events string
 	}{
 		{"dangling", "inactive", "reload\n"},
+		{"absolute chain", "inactive", "reload\n"},
+		{"relative chain", "inactive", "reload\n"},
+		{"chain to foreign unit", "inactive", ""},
 		{"failed", "failed", "reset\nreload\n"},
+		{"waiting to restart", "activating", "stop\nreload\n"},
+		{"failed after stop", "activating", "stop\nreset\nreload\n"},
+		{"still activating", "activating", "stop\n"},
+		{"starting", "activating", ""},
+		{"running pid", "activating", ""},
+		{"unknown fragment", "activating", ""},
+		{"different working directory", "activating", ""},
 		{"active", "active", ""},
 		{"other fragment", "inactive", ""},
 		{"wrong target", "inactive", ""},
@@ -106,8 +120,27 @@ func testOrphanLinks(t *testing.T, script, wantsDir string) {
 			if err := os.MkdirAll(filepath.Dir(wants), 0700); err != nil {
 				t.Fatal(err)
 			}
-			fragment, destination := link, target
+			fragment, destination, primary := link, target, target
+			substate, pid, workdir, afterStop := "auto-restart", "0", filepath.Dir(target), "inactive"
 			switch tc.name {
+			case "absolute chain":
+				destination = link
+			case "relative chain":
+				destination = "../" + unit
+			case "chain to foreign unit":
+				destination, primary = "../"+unit, target+".other"
+			case "failed after stop":
+				afterStop = "failed"
+			case "still activating":
+				afterStop = "activating"
+			case "starting":
+				substate = "start"
+			case "running pid":
+				pid = "1234"
+			case "unknown fragment":
+				fragment = ""
+			case "different working directory":
+				workdir = dir
 			case "other fragment":
 				fragment = filepath.Join(dir, "unrelated", unit)
 			case "wrong target":
@@ -120,7 +153,7 @@ func testOrphanLinks(t *testing.T, script, wantsDir string) {
 					t.Fatal(err)
 				}
 			}
-			if err := os.Symlink(target, link); err != nil {
+			if err := os.Symlink(primary, link); err != nil {
 				t.Fatal(err)
 			}
 			if tc.name == "regular file" {
@@ -133,9 +166,10 @@ func testOrphanLinks(t *testing.T, script, wantsDir string) {
 			cmd := exec.CommandContext(t.Context(), sh, "-c", orphanTestCommands+script)
 			cmd.Dir = dir
 			cmd.Env = []string{"HOME=" + dir, "PATH=" + filepath.Join(dir, "empty"), "STATE=" + tc.state,
+				"SUBSTATE=" + substate, "MAINPID=" + pid, "WORKDIR=" + workdir, "AFTER_STOP=" + afterStop,
 				"FRAGMENT=" + fragment, "LINK=" + link, "WANTS=" + wants, "READLINK=" + readlink, "UNLINK=" + unlink}
 			out, err := cmd.CombinedOutput()
-			remove := tc.events != ""
+			remove := strings.HasSuffix(tc.events, "reload\n")
 			if (err == nil) != remove || string(out) != tc.events {
 				t.Fatalf("cleanup events %q, error %v, wanted %q", out, err, tc.events)
 			}

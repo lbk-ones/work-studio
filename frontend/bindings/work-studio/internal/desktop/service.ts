@@ -63,11 +63,11 @@ export function AgentOperations(id: string, page: number): $CancellablePromise<s
 }
 
 /**
- * AgentReleaseTags supplies suggestions only. The feed can include pre-releases,
- * so it must never be used to determine the latest stable desktop or Agent build.
+ * AgentReleases returns uploaded filenames so changing the target OS or CPU
+ * in the download dialog doesn't need another network request.
  */
-export function AgentReleaseTags(): $CancellablePromise<string[] | null> {
-    return $Call.ByID(1674947014);
+export function AgentReleases(): $CancellablePromise<$models.AgentRelease[] | null> {
+    return $Call.ByID(2440030880);
 }
 
 export function AgentSetupTasks(): $CancellablePromise<studio$0.AgentSetupTask[] | null> {
@@ -137,8 +137,8 @@ export function CheckAllTools(): $CancellablePromise<studio$0.Tool[] | null> {
     return $Call.ByID(1152703905);
 }
 
-export function CheckForUpdate(): $CancellablePromise<$models.UpdateInfo | null> {
-    return $Call.ByID(3218767639);
+export function CheckForUpdate(includePrerelease: boolean): $CancellablePromise<$models.UpdateInfo | null> {
+    return $Call.ByID(3218767639, includePrerelease);
 }
 
 /**

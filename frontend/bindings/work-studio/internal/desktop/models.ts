@@ -5,6 +5,12 @@
 // @ts-ignore: Unused imports
 import * as agentprotocol$0 from "../../pkg/agentprotocol/models.js";
 
+export interface AgentRelease {
+    "tag": string;
+    "prerelease": boolean;
+    "assets": string[] | null;
+}
+
 export interface DatabaseInsertPage {
     "table": agentprotocol$0.DBObject;
     "columns": agentprotocol$0.DBColumn[] | null;
@@ -35,4 +41,5 @@ export interface DesktopInfo {
 export interface UpdateInfo {
     "version": string;
     "notes": string;
+    "prerelease": boolean;
 }

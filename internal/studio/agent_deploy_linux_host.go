@@ -335,8 +335,58 @@ sleep 1
 
 // 工作区可能含单独挂载或 bind mount。检查实际路径并拒绝跨挂载点清理。
 const checkOverwriteDirectory = `[ "$(pwd -P)" = "$PWD" ] && [ ! -L "$PWD" ] &&
-awk -v dir="$PWD" '$5 == dir || index($5, dir "/") == 1 { exit 1 }' /proc/self/mountinfo || exit 1
+awk -v dir="$PWD" '$5 == dir || index($5, dir "/") == 1 { exit 1 }' /proc/self/mountinfo || exit 60
 `
+
+// 旧程序在解析 HOME 或配置时就可能退出，此时还没创建 agent.lock。
+// 只接受常规文件，停服后取得与 Agent 相同的排他锁，直至本次脚本退出。
+const lockStoppedAgent = `[ ! -L agent.lock ] && [ -f agent.lock ] || exit 62
+exec 9<>agent.lock
+[ ! -L agent.lock ] && [ /proc/$$/fd/9 -ef agent.lock ] || exit 62
+flock -n 9 || exit 63
+`
+
+func overwriteFailure(err error, fallback string) error {
+	exit, ok := errors.AsType[*ssh.ExitError](err)
+	if !ok {
+		return fmt.Errorf("%s：%w", fallback, err)
+	}
+	switch exit.ExitStatus() {
+	case 60:
+		return errors.New("安装目录的真实路径不符、存在挂载点或无法读取挂载信息")
+	case 61:
+		return errors.New("服务器缺少 flock，无法确认原 Agent 已退出")
+	case 62:
+		return errors.New("agent.lock 不是常规文件、指向符号链接或已被替换")
+	case 63:
+		return errors.New("无法独占 agent.lock，请确认原 Agent 和其他维护任务已退出")
+	case 64:
+		return errors.New("无法停止原 systemd 服务，请检查服务状态和 SSH 用户权限")
+	case 65:
+		return errors.New("原 Agent 进程仍在运行，无法安全接管缺少 agent.lock 的目录")
+	case 66:
+		return errors.New("无法在原安装目录创建 agent.lock，请检查目录写入权限")
+	case 67:
+		return errors.New("无法重置原 systemd 服务的失败状态")
+	case 68:
+		return errors.New("无法禁用原 systemd 服务，请检查服务链接和 SSH 用户权限")
+	case 69:
+		return errors.New("systemd 刷新失败，请检查 daemon-reload 权限")
+	case 70:
+		return errors.New("刷新后仍有同名 systemd 服务，或无法查询 LoadState")
+	case 71:
+		return errors.New("原安装目录已重新出现，请重新核对后重试")
+	case 72:
+		return errors.New("原服务或自启链接仍有效、指向其他位置或无法确认归属")
+	case 73:
+		return errors.New("同名 systemd 服务的 FragmentPath 与原安装位置不符")
+	case 74:
+		return errors.New("原服务仍在运行或无法确认已停止，请检查 ActiveState、SubState 和 MainPID")
+	case 75:
+		return errors.New("无法移除已失效的 systemd 链接，请检查 SSH 用户权限")
+	}
+	return errors.New(fallback)
+}
 
 // 手动移走安装目录后，systemd 可能仍缓存旧 unit，且 disable 无法解析失效的链接。
 // 只处理一键部署创建、仍精确指向原 unit 的悬空链接，不接管其他同名服务。
@@ -355,53 +405,90 @@ func (target deployHost) clearOrphanedUnit(conn *ssh.Client) error {
 unit=%[2]s
 link=%[3]s/$unit
 wants=%[3]s/%[4]s/$unit
-[ ! -e "$dir" ] && [ ! -L "$dir" ] || exit 1
+[ ! -e "$dir" ] && [ ! -L "$dir" ] || exit 71
 [ -L "$link" ] || [ -L "$wants" ] || exit 0
-for file in "$link" "$wants"; do
-  [ ! -e "$file" ] || exit 1
-  [ ! -L "$file" ] || [ "$(readlink "$file")" = "$dir/$unit" ] || exit 1
-done
+check_links() {
+  [ ! -e "$dir" ] && [ ! -L "$dir" ] || exit 71
+  [ -L "$link" ] || [ -L "$wants" ] || exit 72
+  [ ! -L "${wants%%/*}" ] || exit 72
+  [ ! -e "$link" ] && [ ! -e "$wants" ] || exit 72
+  [ ! -L "$link" ] || [ "$(readlink "$link")" = "$dir/$unit" ] || exit 72
+  if [ -L "$wants" ]; then
+    case "$(readlink "$wants")" in
+      "$dir/$unit") ;;
+      "$link"|"../$unit") [ -L "$link" ] || exit 72 ;;
+      *) exit 72 ;;
+    esac
+  fi
+}
+check_links
 fragment=$(%[5]s show --property=FragmentPath --value "$unit")
-case "$fragment" in ""|"$link"|"$dir/$unit") ;; *) exit 1 ;; esac
+case "$fragment" in ""|"$link"|"$dir/$unit") ;; *) exit 73 ;; esac
 state=$(%[5]s show --property=ActiveState --value "$unit")
+if [ "$state" = activating ]; then
+  [ -n "$fragment" ] && [ -L "$link" ] &&
+  [ "$(%[5]s show --property=SubState --value "$unit")" = auto-restart ] &&
+  [ "$(%[5]s show --property=MainPID --value "$unit")" = 0 ] &&
+  [ "$(%[5]s show --property=WorkingDirectory --value "$unit")" = "$dir" ] || exit 74
+  check_links
+  %[5]s stop "$unit" || exit 64
+  state=$(%[5]s show --property=ActiveState --value "$unit")
+fi
 case "$state" in
   inactive) ;;
-  failed) %[5]s reset-failed "$unit" || exit 1 ;;
-  *) exit 1 ;;
+  failed) %[5]s reset-failed "$unit" || exit 67 ;;
+  *) exit 74 ;;
 esac
 for file in "$wants" "$link"; do
   [ -L "$file" ] || continue
-  [ ! -e "$file" ] && [ "$(readlink "$file")" = "$dir/$unit" ] && unlink "$file" || exit 1
+  check_links
+  unlink "$file" || exit 75
 done
-%[5]s daemon-reload && [ "$(%[5]s show --property=LoadState --value "$unit")" = not-found ]
+%[5]s daemon-reload || exit 69
+[ "$(%[5]s show --property=LoadState --value "$unit")" = not-found ] || exit 70
 `, target.dir, unit, base, wanted, target.systemctl())
 	if err := session.Run(script); err != nil {
-		return fmt.Errorf("无法确认或清理 %s 残留的 systemd 链接，请核对原服务状态和归属：%w", unit, err)
+		return fmt.Errorf("清理 %s 残留链接失败：%w", unit, overwriteFailure(err, "请检查原服务状态和归属"))
 	}
 	return nil
 }
 
-func (target deployHost) stopForOverwrite(conn *ssh.Client) error {
-	script := checkOverwriteDirectory + `command -v flock >/dev/null && [ -f agent.lock ] && [ ! -L agent.lock ] || exit 1
-`
-	// Agent 在运行期间独占 agent.lock，停服后再次确认没有进程使用旧目录。
-	const stopped = "flock -n agent.lock true || exit 1\n"
-	if target.service == "" {
-		script += "old=./workstudio-agent\n" + stopBackground + stopped
-	} else {
-		// enable 使用目录内的 unit 绝对路径。disable 同时移除自启和 unit 链接，
-		// 即使本次改为 nohup，也必须确认旧服务已从 systemd 卸载。
-		script += fmt.Sprintf(`%[1]s stop %[2]s || exit 1
-%[3]sif %[1]s is-failed --quiet %[2]s; then
-  %[1]s reset-failed %[2]s || exit 1
+func (target deployHost) stopForOverwriteScript() string {
+	script := checkOverwriteDirectory + `command -v flock >/dev/null || exit 61
+[ ! -L agent.lock ] && { [ ! -e agent.lock ] || [ -f agent.lock ]; } || exit 62
+had_lock=no
+if [ -f agent.lock ]; then
+  had_lock=yes
+  exec 8<agent.lock
 fi
-%[1]s disable %[2]s &&
-%[1]s daemon-reload &&
-[ "$(%[1]s show --property=LoadState --value %[2]s)" = not-found ]
-`, target.systemctl(), target.service, stopped)
+`
+	// 缺锁时不能用一个新文件掩盖仍在运行的进程。已有锁也不能在停服期间被替换。
+	const stopped = `if [ "$had_lock" = yes ]; then
+  [ /proc/$$/fd/8 -ef agent.lock ] || exit 62
+elif [ ! -e agent.lock ]; then
+  for exe in /proc/[0-9]*/exe; do
+    [ ! "$exe" -ef workstudio-agent ] || exit 65
+  done
+  (set -C; : >agent.lock) || exit 66
+fi
+` + lockStoppedAgent
+	if target.service == "" {
+		return script + "old=./workstudio-agent\n" + stopBackground + stopped
 	}
-	if err := target.runInDirectory(conn, script); err != nil {
-		return fmt.Errorf("无法安全停止并清除原服务，请检查安装目录的挂载点、agent.lock 和服务状态；未清空 %s：%w", target.dir, err)
+	// 即使本次改为 nohup，也必须确认旧服务已从 systemd 卸载。
+	return script + fmt.Sprintf(`%[1]s stop %[2]s || exit 64
+%[3]sif %[1]s is-failed --quiet %[2]s; then
+  %[1]s reset-failed %[2]s || exit 67
+fi
+%[1]s disable %[2]s || exit 68
+%[1]s daemon-reload || exit 69
+[ "$(%[1]s show --property=LoadState --value %[2]s)" = not-found ] || exit 70
+`, target.systemctl(), target.service, stopped)
+}
+
+func (target deployHost) stopForOverwrite(conn *ssh.Client) error {
+	if err := target.runInDirectory(conn, target.stopForOverwriteScript()); err != nil {
+		return fmt.Errorf("%w，未清空 %s", overwriteFailure(err, "无法安全停止原 Agent，请检查进程状态和安装目录权限"), target.dir)
 	}
 	return nil
 }
@@ -413,9 +500,13 @@ func (target deployHost) removePrevious(conn *ssh.Client, previous string) error
 		return errors.New("旧安装路径无效")
 	}
 	target.dir = previous
-	return target.runInDirectory(conn, checkOverwriteDirectory+`
+	err := target.runInDirectory(conn, checkOverwriteDirectory+lockStoppedAgent+`
 [ -d .workstudio-update ] && [ ! -L .workstudio-update ] &&
 [ -f workstudio-agent ] && [ -f agent.json ] &&
 [ "$PWD" = `+previous+` ] && cd .. &&
 rm -rf --one-file-system -- `+previous)
+	if err != nil {
+		return overwriteFailure(err, "旧安装文件或维护锁已改变，或无法清理旧目录")
+	}
+	return nil
 }

@@ -14,9 +14,11 @@ function showRelease() {
 </script>
 
 <template>
-  <Modal v-if="update.dialogOpen" :title="update.release ? `发现新版 v${update.release.version}` : '应用更新'"
+  <Modal v-if="update.dialogOpen" :title="update.release ? `发现新版 ${update.versionLabel}` : '应用更新'"
     :busy="update.busy" @close="update.dialogOpen = false">
-    <p v-if="update.stage === 'available'" class="muted">点击「确定」后将下载并校验更新，完成后自动重启。</p>
+    <p v-if="update.stage === 'available'" class="muted">
+      <span v-if="update.release?.prerelease">预发布版可能不稳定。</span>下载并校验更新后，应用将自动重启。
+    </p>
     <p v-else-if="update.status" role="status">{{ update.status }}</p>
     <div v-if="update.problem" class="inline-error" role="alert">{{ update.problem }}</div>
     <details v-if="update.release?.notes" class="release-notes">
@@ -28,7 +30,7 @@ function showRelease() {
       <el-button :disabled="update.busy" @click="update.dialogOpen = false">取消</el-button>
       <el-button v-if="update.stage === 'idle'" type="primary" @click="update.check()">重新检查</el-button>
       <el-button v-else type="primary" :loading="update.busy" @click="update.install()">
-        {{ update.stage === 'ready' ? '重试安装' : '确定' }}
+        {{ update.stage === 'ready' ? '重试安装' : '下载并重启' }}
       </el-button>
     </template>
   </Modal>

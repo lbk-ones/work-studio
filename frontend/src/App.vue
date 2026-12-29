@@ -6,7 +6,7 @@ import zhCn from 'element-plus/es/locale/lang/zh-cn'
 import { Activity, CheckCircle2, ChevronRight, CircleAlert } from 'lucide-vue-next'
 import { activeNavigation } from './navigation'
 import AppSidebar from './components/AppSidebar.vue'
-import { api, errorText, useStudio, type AgentSetupTask } from './studio'
+import { api, errorText, useStudio } from './studio'
 import { useUpdate } from './update'
 import { titleDoubleClick, windowState, workspaceEscape, workspaceExpanded as expanded, workspaceShortcut } from './windowControls'
 import WindowControls from './components/WindowControls.vue'
@@ -61,17 +61,6 @@ onMounted(() => {
     refreshTimer = setTimeout(() => { void store.refresh() }, 150)
   }))
   off.push(Events.On('studio:close-request', () => { store.closeRequest ??= 'window' }))
-  off.push(Events.On('agent:setup', ({ data }) => {
-    const task = data as AgentSetupTask
-    if (route.path === '/agents' || !task) return
-    const messages: Record<string, string> = {
-      WAITING: '请在「节点管理」核对 SSH 主机指纹',
-      UNREACHABLE: '节点已登记，连接测试未通过，请在「节点管理」查看原因',
-      FAILED: '接入失败，请在「节点管理」查看详情',
-      SUCCEEDED: '节点已添加',
-    }
-    if (messages[task.status]) store.tell(task.name + ' · ' + messages[task.status])
-  }))
   void api.Info().then(info => {
     store.info = info
     if (info.updatesEnabled && update.stage === 'idle') void update.check(false)
@@ -146,7 +135,7 @@ async function quit(action: 'tray' | 'exit' | 'quit') {
       <p v-if="closeToTray && !explicitQuit" class="muted">隐藏到托盘后，构建、工具安装和远程会话会继续运行。</p>
       <template v-else>
         <p>未保存的 SQL 脚本（含已关闭的草稿）将丢失，未提交的事务可能回滚。</p>
-        <p class="muted">退出会取消本机构建和工具安装，停止白名单命令，并断开终端、文件传输和数据库会话。远程构建会继续执行，Agent 重连后会同步日志与状态。</p>
+        <p class="muted">退出会中断 Agent 接入和更新，取消本机构建和工具安装，停止白名单命令，并断开终端、文件传输和数据库会话。远程构建会继续执行，Agent 重连后会同步日志与状态。</p>
       </template>
       <div class="dialog-actions">
         <el-button @click="store.closeRequest = undefined">返回</el-button>

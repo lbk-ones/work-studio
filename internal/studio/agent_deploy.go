@@ -56,14 +56,25 @@ type AgentDeployResult struct {
 	Warning     string `json:"warning,omitempty"`
 }
 
-// 新装、更新和重启共用任务槽，避免同时操作同一台机器或在维护时重启桌面端。
+const agentDeploymentTimeout = 3 * time.Minute
+
 func (s *Studio) beginAgentDeployment(ctx context.Context) (context.Context, func(), error) {
+	ctx, release, err := s.reserveAgentDeployment(ctx)
+	if err != nil {
+		return nil, nil, err
+	}
+	ctx, cancel := context.WithTimeout(ctx, agentDeploymentTimeout)
+	return ctx, func() { cancel(); release() }, nil
+}
+
+// 新装、更新和重启共用任务槽。批量更新整批占用，每台机器单独计时。
+func (s *Studio) reserveAgentDeployment(ctx context.Context) (context.Context, func(), error) {
 	s.mu.Lock()
 	if s.closed || s.restarting || s.agentDeployCancel != nil {
 		s.mu.Unlock()
 		return nil, nil, errors.New("应用正在退出或已有 Agent 部署、更新或重启任务")
 	}
-	ctx, cancel := context.WithTimeout(ctx, 3*time.Minute)
+	ctx, cancel := context.WithCancel(ctx)
 	s.agentDeployCancel = cancel
 	s.wg.Add(1)
 	s.mu.Unlock()

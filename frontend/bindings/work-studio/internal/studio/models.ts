@@ -127,6 +127,9 @@ export interface AgentSetupStep {
  */
 export interface AgentSetupTask {
     "id": string;
+    "kind": string;
+    "batchId"?: string;
+    "version"?: string;
     "name": string;
     "address": string;
     "sshHost": string;

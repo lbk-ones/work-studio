@@ -2,57 +2,60 @@
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { Events } from '@wailsio/runtime'
 import { CheckCircle2, RefreshCw } from 'lucide-vue-next'
-import { api, errorText, type AgentNode, type Credential } from '../studio'
+import { api, errorText, type AgentNode, type AgentUpdateRequest, type AgentUpdateResult, type Credential } from '../studio'
 import Modal from './Modal.vue'
 
-const props = defineProps<{ nodes: AgentNode[]; mode: 'update' | 'batch' | 'restart' }>()
-const emit = defineEmits<{ close: [completed: string[]] }>()
+const props = defineProps<{ nodes: AgentNode[]; mode: 'update' | 'batch' | 'restart'; enrollOnly?: boolean }>()
+const emit = defineEmits<{ close: [submitted: string[]] }>()
 const batch = props.mode === 'batch'
 const restart = props.mode === 'restart'
-const enrollOnly = ref(false)
+const enrollOnly = ref(!!props.enrollOnly)
 const action = computed(() => restart ? '重启' : enrollOnly.value ? '登记证书' : '更新')
 
 interface UpdateRow {
   node: AgentNode
   items: Credential[]
   credentialID: string
-  state: 'ready' | 'running' | 'confirm' | 'failed' | 'success'
-  stage: string
   problem: string
-  fingerprint: string
-  version: string
-  enrollmentOnly?: boolean
 }
 
 const rows = ref<UpdateRow[]>(props.nodes.map(node => ({
-  node, items: [], credentialID: '', state: 'ready', stage: '', problem: '', fingerprint: '', version: '',
+  node, items: [], credentialID: '', problem: '',
 })))
 const loading = ref(true)
 const busy = ref(false)
-const stop = ref(false)
-const started = ref(false)
-const completed = computed(() => rows.value.filter(row => row.state === 'success'))
-const running = computed(() => rows.value.find(row => row.state === 'running'))
-const skipped = computed(() => loading.value ? 0 : rows.value.filter(row => !row.credentialID).length)
-const failed = computed(() => rows.value.filter(row => row.state === 'failed'))
-const waiting = computed(() => rows.value.filter(row => row.state === 'confirm'))
-const pending = computed(() => rows.value.filter(row => (row.state === 'ready' || row.state === 'failed') && credential(row)))
+const problem = ref('')
+const restartStage = ref('')
+const restartResult = ref<AgentUpdateResult>()
+const finished = computed(() => !!restartResult.value && !restartResult.value.fingerprint)
+const credential = (row: UpdateRow) => row.items.find(item => item.id === row.credentialID)
+const pending = computed(() => rows.value.flatMap(row => {
+  const item = credential(row)
+  return item ? [{ node: row.node, item }] : []
+}))
+const skipped = computed(() => rows.value.length - pending.value.length)
 const reinstall = computed(() => pending.value.filter(row => row.node.versionStatus === 'current').length)
 const shellChanges = computed(() => props.nodes.filter(node => {
   const shell = node.capabilities.shell
   return shell?.enabled && !shell.allowlistEnabled && !shell.native
 }).map(node => node.name))
-const finished = computed(() => completed.value.length === rows.value.length)
-const credential = (row: UpdateRow) => row.items.find(item => item.id === row.credentialID)
+const submitLabel = computed(() => {
+  if (restart) return busy.value ? '正在重启' : '确认重启'
+  if (busy.value) return '正在提交'
+  return (enrollOnly.value ? '仅登记证书' : '一键更新') + (batch ? '（' + pending.value.length + '）' : '')
+})
+
 function directory(node: AgentNode) {
   const port = node.address.match(/:(\d+)$/)?.[1] || (node.address.startsWith('http:') ? '80' : '443')
   return '~/workstudio-agent-' + port
 }
 
-const unsubscribe = Events.On(restart ? 'agent:restart' : 'agent:update', ({ data }) => {
-  if (running.value && running.value.node.id === data?.id) running.value.stage = data.stage
-})
-onUnmounted(() => unsubscribe())
+if (restart) {
+  const unsubscribe = Events.On('agent:restart', ({ data }) => {
+    if (busy.value && props.nodes[0].id === data?.id) restartStage.value = data.stage
+  })
+  onUnmounted(unsubscribe)
+}
 
 onMounted(async () => {
   for (const row of rows.value) {
@@ -70,53 +73,34 @@ onMounted(async () => {
 
 function choose(row: UpdateRow, id: string) {
   row.credentialID = id
-  row.fingerprint = ''
-  row.problem = ''
-  row.state = 'ready'
+  restartResult.value = undefined
+  problem.value = ''
 }
 
-// 各节点独立验证 SSH 主机和凭证。等待指纹确认的节点不阻塞其余节点。
-async function run(queue: UpdateRow[], confirm = false) {
-  if (busy.value || loading.value) return
+async function submit(confirmedFingerprint = '') {
+  if (busy.value || loading.value || finished.value || !pending.value.length) return
+  const requests = pending.value.map(({ node, item }): AgentUpdateRequest => ({
+    nodeId: node.id, address: node.address, credentialId: item.id, revision: item.revision,
+    confirmedFingerprint, expectedVersion: batch ? node.version : '', enrollOnly: !restart && enrollOnly.value,
+  }))
   busy.value = true
-  started.value = true
-  stop.value = false
+  problem.value = ''
   try {
-    for (const row of queue) {
-      if (stop.value) break
-      const item = credential(row)
-      if (!item || row.state === 'success' || (row.state === 'confirm' && !confirm)) continue
-      const pin = confirm ? row.fingerprint : ''
-      row.state = 'running'
-      row.stage = '检查节点状态'
-      row.problem = row.fingerprint = ''
-      try {
-        const operation = restart ? api.RestartAgent : api.UpdateAgent
-        const response = await operation({
-          nodeId: row.node.id, address: row.node.address,
-          credentialId: item.id, revision: item.revision, confirmedFingerprint: pin,
-          expectedVersion: batch ? row.node.version : '',
-          enrollOnly: !restart && enrollOnly.value,
-        })
-        if (response.fingerprint) {
-          row.fingerprint = response.fingerprint
-          row.state = 'confirm'
-        } else {
-          row.state = 'success'
-          row.enrollmentOnly = response.enrollmentOnly
-          row.version = response.version
-          row.problem = response.warning
-        }
-      } catch (error) {
-        row.state = 'failed'
-        row.problem = errorText(error)
-      }
+    if (restart) {
+      restartStage.value = '检查节点状态'
+      restartResult.value = undefined
+      restartResult.value = await api.RestartAgent(requests[0])
+    } else {
+      await api.StartAgentUpdates(requests)
+      emit('close', requests.map(request => request.nodeId))
     }
+  } catch (error) {
+    problem.value = errorText(error)
   } finally { busy.value = false }
 }
 
 function close() {
-  if (!busy.value) emit('close', completed.value.map(row => row.node.id))
+  if (!busy.value) emit('close', finished.value ? [props.nodes[0].id] : [])
 }
 </script>
 
@@ -132,9 +116,10 @@ function close() {
       <div v-else-if="!finished" class="notice">
         <strong v-if="!enrollOnly">桌面端内置 Agent {{ nodes[0]?.bundledVersion || '未打包' }} · Linux x64 / ARM64</strong>
         <p v-if="!enrollOnly">本机 ID 待登记或本机客户端证书已过期时，自动只登记证书。其他情况将更新程序并重启 Agent，请先确认所有控制端的任务已结束。</p>
-        <el-checkbox v-model="enrollOnly" :disabled="busy || started">仅登记本机证书，不更新程序或重启 Agent</el-checkbox>
+        <el-checkbox v-model="enrollOnly" :disabled="busy">仅登记本机证书，不更新程序或重启 Agent</el-checkbox>
         <p v-if="enrollOnly">通过 SSH 将本机公钥证书合并到 <code>agent.json</code>。已过期时使用原私钥续期，已登记且有效时只验证连接。若服务器不支持在线登记，将停止操作。</p>
-        <p v-if="batch">依次更新已选凭证的节点，单台失败或需要核对指纹时继续处理其他节点。</p>
+        <p>提交后任务将在后台运行，请在「远程 Agent」主页查看进度和核对 SSH 主机指纹。</p>
+        <p v-if="batch">依次处理已选凭证的节点，单台失败或需要核对指纹时继续处理其他节点。</p>
         <p v-if="!enrollOnly && shellChanges.length" class="warning">「{{ shellChanges.join('、') }}」升级后将默认开放原生终端和文件管理，命令使用 Agent 账户权限。若只允许预设命令，请先将 <code>shell.allowlistEnabled</code> 设为 <code>true</code>。</p>
         <p v-if="!enrollOnly && reinstall" class="warning">{{ batch ? reinstall + ' 个节点' : '当前节点' }}与内置版本相同，更新程序时会重新安装并重启。</p>
         <p v-if="!enrollOnly && !batch && nodes[0]?.versionStatus === 'ahead'" class="warning">当前节点版本更高，更新程序时会降级到内置版本。</p>
@@ -143,10 +128,10 @@ function close() {
         <div class="node">
           <strong>{{ row.node.name }}</strong>
           <span>{{ row.node.address }} · {{ row.node.version || '未知版本' }}</span>
-          <small v-if="row.state !== 'success'"><code>{{ directory(row.node) }}/{{ restart || enrollOnly ? 'agent.json' : 'workstudio-agent' }}</code></small>
+          <small v-if="!finished"><code>{{ directory(row.node) }}/{{ restart || enrollOnly ? 'agent.json' : 'workstudio-agent' }}</code></small>
         </div>
-        <div v-if="row.state === 'success'" role="status" class="success">
-          <CheckCircle2 :size="16" />{{ row.enrollmentOnly ? '证书已登记，连接测试通过，Agent 未重启' : '已' + action + '并通过连接测试' }}{{ row.version ? ' · ' + row.version : '' }}
+        <div v-if="finished" role="status" class="success">
+          <CheckCircle2 :size="16" />已重启并通过连接测试{{ restartResult?.version ? ' · ' + restartResult.version : '' }}
         </div>
         <div v-else class="account">
           <el-select :model-value="row.credentialID" :aria-label="row.node.name + ' 的 SSH 凭证'" filterable
@@ -155,32 +140,30 @@ function close() {
             <el-option v-for="item in row.items" :key="item.id" :value="item.id"
               :label="item.name + ' · ' + item.username + '@' + item.host" />
           </el-select>
-          <small v-if="row.state === 'running'" class="progress" role="status">{{ row.stage }}…</small>
-          <small v-else-if="row.state === 'failed'" class="warning">{{ action }}未通过</small>
-          <small v-else-if="row.state === 'confirm'" class="warning">等待核对指纹</small>
+          <small v-if="restart && busy" class="progress" role="status">{{ restartStage }}…</small>
+          <small v-else-if="restartResult?.fingerprint" class="warning">等待核对指纹</small>
           <small v-else-if="!loading && !row.credentialID" class="warning">未选凭证{{ batch ? '，本次跳过' : '' }}</small>
           <small v-else-if="!loading">{{ row.credentialID === row.node.sshCredentialId ? '沿用上次凭证' : action + '成功后记住此凭证' }}</small>
         </div>
-        <div v-if="row.fingerprint" class="notice full" role="alert">
-          请通过服务器控制台或管理员核对 {{ credential(row)?.host }} 的 SSH 主机指纹。仅对本次{{ action }}有效。
-          <div><code>{{ row.fingerprint }}</code></div>
-          <el-button type="primary" size="small" :disabled="busy" @click="run([row], true)">指纹一致，继续{{ action }}</el-button>
+        <div v-if="restartResult?.fingerprint" class="notice full" role="alert">
+          请通过服务器控制台或管理员核对 {{ credential(row)?.host }} 的 SSH 主机指纹。仅对本次重启有效。
+          <div><code>{{ restartResult.fingerprint }}</code></div>
+          <el-button type="primary" size="small" :disabled="busy" @click="submit(restartResult.fingerprint)">指纹一致，继续重启</el-button>
         </div>
         <div v-if="row.problem" class="inline-error full" role="alert">{{ row.problem }}</div>
       </div>
+      <div v-if="problem" class="inline-error" role="alert">{{ problem }}</div>
+      <div v-if="restartResult?.warning" class="warning" role="alert">{{ restartResult.warning }}</div>
     </div>
     <template #footer>
-      <div v-if="batch && running" class="active-stage truncate" role="status">{{ running.node.name }} · {{ running.stage }}…</div>
       <div class="row-actions dialog-footer-actions">
-        <span v-if="batch" class="summary" role="status">共 {{ rows.length }} 台 · 成功 {{ completed.length }} · 失败 {{ failed.length }}
-          <template v-if="waiting.length"> · 待确认 {{ waiting.length }}</template>
+        <span v-if="batch && !loading" class="summary" role="status">共 {{ rows.length }} 台 · 待提交 {{ pending.length }}
           <template v-if="skipped"> · 跳过 {{ skipped }}</template>
         </span>
-        <el-button v-if="busy && batch" :disabled="stop" @click="stop = true">{{ stop ? '当前节点完成后停止' : '停止后续更新' }}</el-button>
-        <el-button v-else :type="finished ? 'primary' : 'default'" :disabled="busy" @click="close">{{ finished ? '完成' : started ? '关闭' : '取消' }}</el-button>
-        <el-button v-if="!finished && (busy || pending.length || !waiting.length)" type="primary" :loading="busy"
-          :disabled="loading || busy || !pending.length" @click="run(pending)">
-          <RefreshCw v-if="!busy" :size="15" />{{ busy ? '正在' + action : restart ? '确认重启' : pending.length && pending.length === failed.length ? '重试失败节点' : (enrollOnly ? '仅登记证书' : '一键更新') + (batch ? '（' + pending.length + '）' : '') }}
+        <el-button :type="finished ? 'primary' : 'default'" :disabled="busy" @click="close">{{ finished ? '完成' : '取消' }}</el-button>
+        <el-button v-if="!finished && !restartResult?.fingerprint" type="primary" :loading="busy"
+          :disabled="loading || busy || !pending.length" @click="submit()">
+          <RefreshCw v-if="!busy" :size="15" />{{ submitLabel }}
         </el-button>
       </div>
     </template>
@@ -200,7 +183,6 @@ function close() {
 .full .ep-button { margin-top: 6px; }
 code { font-size: 12px; user-select: text; }
 .progress { color: var(--accent-dark); }
-.active-stage { text-align: left; font-size: 12px; color: var(--accent-dark); margin-bottom: 8px; }
 .warning, .notice .warning { color: #965712; }
 .success { display: flex; align-items: center; gap: 8px; color: #137453; }
 .summary { margin-right: auto; }

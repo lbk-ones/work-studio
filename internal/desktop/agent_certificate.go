@@ -48,9 +48,11 @@ func (s *Service) StartAgentSetup(request studio.AgentDeployRequest) (string, er
 			return "", fmt.Errorf("请先在当前窗口生成部署证书")
 		}
 	}
-	return s.core.StartAgentSetup(request, cert, agentPrograms, func(task studio.AgentSetupTask) {
-		s.app.Event.Emit("agent:setup", task)
-	})
+	return s.core.StartAgentSetup(request, cert, agentPrograms, s.notifyAgentTask)
+}
+
+func (s *Service) notifyAgentTask(task studio.AgentSetupTask) {
+	s.app.Event.Emit("agent:setup", task)
 }
 
 func (s *Service) AgentSetupTasks() []studio.AgentSetupTask { return s.core.AgentSetupTasks() }
@@ -65,10 +67,12 @@ func (s *Service) AgentUpdateCredentials(id string) ([]studio.Credential, error)
 	return s.core.AgentUpdateCredentials(id)
 }
 
-func (s *Service) UpdateAgent(ctx context.Context, request studio.AgentUpdateRequest) (studio.AgentUpdateResult, error) {
-	return s.core.UpdateAgent(ctx, request, agentPrograms, func(stage string) {
-		s.app.Event.Emit("agent:update", map[string]string{"id": request.NodeID, "stage": stage})
-	})
+func (s *Service) StartAgentUpdates(requests []studio.AgentUpdateRequest) (string, error) {
+	return s.core.StartAgentUpdates(requests, agentPrograms, s.notifyAgentTask)
+}
+
+func (s *Service) StopAgentUpdates(batchID string) error {
+	return s.core.StopAgentUpdates(batchID)
 }
 
 // RestartAgent 使用原部署账户重启已安装的 Agent，并重新连接测试。

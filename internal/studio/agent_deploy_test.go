@@ -771,9 +771,9 @@ func testAgentSSHDeployment(t *testing.T, shellEnabled *bool, replaceAutostart b
 		s.agents.mu.Lock()
 		previous := s.agents.sessions[node.ID]
 		s.agents.mu.Unlock()
-		result, err := update()
-		if err != nil || result.Version != "deploy-test" || result.Warning != "" || restarts.Load() != 3 || !s.agents.online(node.ID) {
-			t.Fatalf("update result: %+v, %v", result, err)
+		result := testBackgroundUpdate(t, s, request, other.ID, programs)
+		if result.Version != "deploy-test" || result.Result.Warning != "" || restarts.Load() != 3 || !s.agents.online(node.ID) {
+			t.Fatalf("update result: %+v", result)
 		}
 		s.agents.mu.Lock()
 		current := s.agents.sessions[node.ID]

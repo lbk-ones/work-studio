@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { setImmediate as settle } from 'node:timers/promises'
-import { h, nextTick, shallowRef } from 'vue'
+import { h, nextTick, reactive, shallowRef } from 'vue'
 import { databaseComponent, mountClient } from '../test-support/database-client.mjs'
 
 const modal = 'export default (_, { slots }) => [slots.default(), slots.footer?.()]'
@@ -82,6 +82,36 @@ test('failed tasks retain stage, elapsed time, selectable details and warnings, 
   assert.deepEqual(actions, ['registered', 'job'])
 })
 
+test('background updates keep fingerprint approval, stop and retry scoped to the intended host or batch', async t => {
+  const actions = []
+  const update = { ...node, batchId: 'group', kind: 'update', status: 'WAITING', fingerprint: 'SHA256:abc' }
+  const queued = { ...update, id: 'next', name: 'second', status: 'QUEUED', fingerprint: '' }
+  const tasks = shallowRef([update, queued])
+  const ui = await mount(t, 'components/AgentSetupTasks', () => ({
+    tasks: tasks.value, loadError: '', onRetry: rows => actions.push(rows.map(row => row.id)),
+  }), {
+    AnswerAgentSetup: async (...args) => actions.push(args),
+    StopAgentUpdates: async id => actions.push(id),
+  })
+  assert.match(ui.text(), /批量更新.*待确认 1.*更新待确认.*SHA256:abc.*更新排队中/)
+  assert.equal(ui.find('button', '关闭更新任务 second'), undefined)
+  await ui.click('指纹一致，继续更新')
+  await ui.click('停止后续更新')
+  const failed = { ...queued, status: 'FAILED', stage: '上传新版 Agent 程序', problem: '空间不足', finishedAt: 2300, result: { nodeId: 'b' } }
+  tasks.value = [
+    { ...update, status: 'SUCCEEDED', version: '2.1.0', finishedAt: 2000, result: { nodeId: 'a' } },
+    failed,
+    { ...failed, id: 'third', result: { nodeId: 'c' } },
+    { ...failed, batchId: '', id: 'single', kind: 'enroll', result: { nodeId: 'd' } },
+  ]
+  await nextTick()
+  assert.match(ui.text(), /更新成功.*2\.1\.0.*更新失败.*上传新版 Agent 程序.*空间不足.*登记证书失败/)
+  assert.equal(ui.find('button', '停止后续更新'), undefined)
+  await ui.click('重试失败节点')
+  await ui.click('重试')
+  assert.deepEqual(actions, [['job', 'SHA256:abc'], 'group', ['next', 'third'], ['next']])
+})
+
 function setupAPI(submitted) {
   return {
     Credentials: async () => [{ id: 'ssh', revision: 'rev', kind: 'ssh', host: 'worker:22', username: 'builder' }],
@@ -133,7 +163,7 @@ test('manual creation keeps the full configuration available to copy and unlocks
   assert.match(ui.text(), /保存节点失败/)
   await ui.click('后台添加节点')
   assert.equal(submitted.length, 2)
-  await ui.click('关闭并查看接入任务')
+  await ui.click('关闭并查看后台任务')
   assert.deepEqual(events, ['started', 'started', 'closed'])
 })
 
@@ -175,4 +205,49 @@ test('agent page queues ordinary additions, recovers tasks after navigation, and
   assert.doesNotMatch(ui.text(), /form-password/)
   await ui.click('添加节点')
   assert.equal(password().props.modelValue, '')
+})
+
+test('only the Agent home subscribes to tasks, including after starting an update from node details', async t => {
+  const route = reactive({ query: { agent: 'host' } })
+  const listeners = new Map()
+  let reads = 0
+  const host = { id: 'host', name: 'worker', address: node.address, management: 'ENABLED', version: '1.0.0',
+    capabilities: { platform: { os: 'linux' } }, health: { resources: { cpuUsage: 0 } } }
+  const api = {
+    route, Agents: async () => [host], AgentOperations: async () => ({}), AgentExecutions: async () => ({}),
+    AgentUpdateCredentials: async () => [{ id: 'key', revision: 'v1', host: 'worker', username: 'tester' }],
+    StartAgentUpdates: async () => 'update',
+    AgentSetupTasks: async () => {
+      reads++
+      return [
+        { ...node, id: 'update', kind: 'update', status: 'RUNNING', stage: '上传新版 Agent 程序' },
+        { ...node, id: 'setup', kind: 'setup', status: 'SUCCEEDED', result: { nodeId: 'host' }, finishedAt: 1800 },
+      ]
+    },
+    listen(key, fn) { listeners.set(key, fn); return () => listeners.delete(key) },
+  }
+  const ui = await mount(t, 'views/Agents', () => ({}), api, {
+    '@wailsio/runtime': 'export const Events = { On: globalThis.agentSetupMock.api.listen }',
+    'vue-router': `export const useRoute = () => globalThis.agentSetupMock.api.route
+      export const useRouter = () => ({ push: ({query}) => { useRoute().query = query } })`,
+    '../router': 'export const returnToPath = () => { globalThis.agentSetupMock.api.route.query = {} }',
+    '../components/Modal.vue': modal,
+    ...Object.fromEntries(['AgentCards', 'AgentCertificateDialog', 'AgentConfigHelp', 'AgentDownloadDialog',
+      'AgentSetupDialog', 'Status'].map(name => ['../components/' + name + '.vue', 'export default () => null'])),
+  })
+  assert.equal(reads, 0)
+  assert.equal(listeners.has('agent:setup'), false)
+  await ui.click('一键更新 Agent')
+  await settle()
+  await ui.click('一键更新')
+  await settle()
+  assert.equal(listeners.has('agent:setup'), true)
+  assert.match(ui.text(), /后台任务.*更新中.*上传新版 Agent 程序.*接入成功/)
+  await ui.click('查看节点')
+  assert.equal(listeners.has('agent:setup'), false)
+  assert.doesNotMatch(ui.text(), /后台任务|上传新版 Agent 程序|接入成功/)
+  await ui.click('返回列表')
+  await settle()
+  assert.equal(reads, 2)
+  assert.match(ui.text(), /后台任务.*上传新版 Agent 程序.*接入成功/)
 })

@@ -40,7 +40,7 @@ const setupOpen = ref(false)
 const setupTasks = shallowRef<AgentSetupTask[]>([])
 const setupError = ref('')
 const checked = ref<string[]>([])
-const maintenance = shallowRef<{ nodes: AgentNode[]; mode: 'update' | 'batch' | 'restart' }>()
+const maintenance = shallowRef<{ nodes: AgentNode[]; mode: 'update' | 'batch' | 'restart'; enrollOnly?: boolean }>()
 const editingOpen = ref(false)
 const certificateOpen = ref(false)
 const certificate = shallowRef<AgentCertificate>()
@@ -84,7 +84,6 @@ const displayedOperations = computed(() => operations.value.map(row => {
 }))
 let refreshTimer: ReturnType<typeof setTimeout>
 let unsubscribe: (() => void) | undefined
-let unsubscribeSetup: (() => void) | undefined
 let setupRequest = 0
 let historyRequest = 0
 let nodeRequest = 0
@@ -96,6 +95,7 @@ function openNode(id: string) {
 }
 
 async function loadSetupTasks() {
+  if (selectedID.value) return
   const request = ++setupRequest
   try {
     const list = await api.AgentSetupTasks()
@@ -113,7 +113,7 @@ function refreshPage() {
 }
 
 function setupStarted() {
-  store.tell('节点接入已转到后台，可在「接入任务」查看进度')
+  store.tell('节点接入已转到后台，可在「后台任务」查看进度')
   void loadSetupTasks()
 }
 
@@ -161,14 +161,33 @@ watch(() => selected.value?.id, id => {
   operationTotal.value = executionTotal.value = 0
   if (id) void loadOperations()
 })
-onMounted(() => {
-  unsubscribeSetup = Events.On('agent:setup', ({ data }) => {
+watch(selectedID, (id, _, cleanup) => {
+  if (id) return
+  let batchTimer: ReturnType<typeof setTimeout> | undefined
+  const off = Events.On('agent:setup', ({ data }) => {
     const task = data as AgentSetupTask
-    // Reload the bounded, newest-first history, including any dismissed rows.
+    // 合并批量更新的连续步骤，避免每个事件都读取整批历史。
+    if (task?.batchId) {
+      batchTimer ??= setTimeout(() => {
+        batchTimer = undefined
+        void loadSetupTasks()
+      }, 150)
+      return
+    }
     void loadSetupTasks()
-    if (task?.result?.nodeId) void refresh()
+    if (task?.result?.nodeId && task.kind === 'setup') void refresh()
   })
-  refreshPage()
+  void loadSetupTasks()
+  cleanup(() => {
+    off()
+    clearTimeout(batchTimer)
+    ++setupRequest
+    setupTasks.value = []
+    setupError.value = ''
+  })
+}, { immediate: true })
+onMounted(() => {
+  void refresh()
   unsubscribe = Events.On('studio:changed', () => {
     clearTimeout(refreshTimer)
     refreshTimer = setTimeout(() => { void refresh() }, 200)
@@ -177,9 +196,7 @@ onMounted(() => {
 onUnmounted(() => {
   ++nodeRequest
   ++historyRequest
-  ++setupRequest
   unsubscribe?.()
-  unsubscribeSetup?.()
   clearTimeout(refreshTimer)
 })
 
@@ -246,13 +263,30 @@ async function copyControllerCertificate() {
   }, '已复制客户端证书配置，请合并到服务器 agent.json 并重启 Agent')
 }
 
-function closeMaintenance(completed: string[]) {
-  if (maintenance.value?.mode !== 'restart') {
-    const done = new Set(completed)
-    checked.value = checked.value.filter(id => !done.has(id))
-  }
+function closeMaintenance(submitted: string[]) {
+  const mode = maintenance.value?.mode
   maintenance.value = undefined
-  void refresh()
+  if (!submitted.length) return
+  if (mode === 'restart') {
+    void refresh()
+    return
+  }
+  const queued = new Set(submitted)
+  checked.value = checked.value.filter(id => !queued.has(id))
+  if (selectedID.value) returnToPath(router, '/agents')
+  else void loadSetupTasks()
+}
+
+function retryUpdates(tasks: AgentSetupTask[]) {
+  const ids = new Set(tasks.map(task => task.result.nodeId))
+  const items = nodes.value.filter(node => ids.has(node.id))
+  const batch = !!tasks[0].batchId
+  if (items.length !== ids.size || batch && items.some(node => !node.version || !['available', 'current'].includes(node.versionStatus ?? ''))) {
+    problem.value = '节点已移除或不再满足批量更新条件，请刷新后重新选择节点'
+    return
+  }
+  problem.value = ''
+  maintenance.value = { nodes: items, mode: batch ? 'batch' : 'update', enrollOnly: tasks[0].kind === 'enroll' }
 }
 
 async function copyAgentConfig() {
@@ -380,7 +414,8 @@ function clearOperations() {
     </header>
     <div v-if="problem && !editingOpen && !createdConfig && !installing && !removing && !removingTool && !clearingHistory" class="inline-error" role="alert">{{ problem }}</div>
     <div v-if="loadError" class="inline-error" role="alert">{{ loadError }}</div>
-    <AgentSetupTasks :tasks="setupTasks" :load-error="setupError" @reload="loadSetupTasks" @open="openNode" @refresh="refresh" />
+    <AgentSetupTasks v-if="!selectedID" :tasks="setupTasks" :load-error="setupError" @reload="loadSetupTasks"
+      @open="openNode" @refresh="refresh" @retry="retryUpdates" />
     <AgentCards v-model:checked="checked" :hidden="!!selected" :nodes="nodes" :loading="loading" :failed="!!loadError"
       :disabled="busy" @open="openNode" @refresh="refreshPage" @update="items => maintenance = { nodes: items, mode: 'batch' }">
       <template #empty>
@@ -496,7 +531,7 @@ function clearOperations() {
     </div>
 
     <AgentSetupDialog v-if="setupOpen" :tasks="setupTasks" @started="setupStarted" @close="setupOpen = false" />
-    <AgentUpdateDialog v-if="maintenance" :nodes="maintenance.nodes" :mode="maintenance.mode" @close="closeMaintenance" />
+    <AgentUpdateDialog v-if="maintenance" v-bind="maintenance" @close="closeMaintenance" />
     <AgentDownloadDialog v-if="downloadOpen" :platform="selected?.capabilities.platform.os || store.info?.platform"
       :arch="selected?.capabilities.platform.arch" @close="downloadOpen = false" />
     <Modal v-if="editingOpen" :title="editing.id ? '编辑节点' : '添加节点'" :busy="busy" @close="closeEdit">

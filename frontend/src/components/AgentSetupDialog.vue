@@ -262,7 +262,7 @@ async function add(step: 'start' | 'overwrite' = 'start') {
         <div>该地址已有的本机接入信息将被替换。指定旧节点的流水线需重新选择节点。</div>
       </div>
       <div v-if="task?.status === 'UNREACHABLE'" class="inline-error" role="alert">
-        节点已登记，连接测试未通过。{{ task.result.testError || task.problem }} 部署配置并启动 Agent 后，可在接入任务中重新测试。
+        节点已登记，连接测试未通过。{{ task.result.testError || task.problem }} 部署配置并启动 Agent 后，可在「后台任务」中重新测试。
       </div>
       <div class="row-actions dialog-footer-actions">
         <span v-if="taskID" class="stage" role="status">{{ stage }} · 关闭前请保存配置</span>
@@ -271,7 +271,7 @@ async function add(step: 'start' | 'overwrite' = 'start') {
           <el-button @click="reviewingOverwrite = false">返回修改</el-button>
         </template>
         <template v-else>
-          <el-button :disabled="!!busy" @click="emit('close')">{{ taskID ? '关闭并查看接入任务' : '取消' }}</el-button>
+          <el-button :disabled="!!busy" @click="emit('close')">{{ taskID ? '关闭并查看后台任务' : '取消' }}</el-button>
           <el-button v-if="taskID" type="primary" @click="copy(json, true)">{{ copied === json ? '已复制配置' : '复制配置' }}</el-button>
           <el-button v-else :type="ssh && overwrite ? 'danger' : 'primary'" :disabled="!ready || !!busy" :loading="busy === 'add'" @click="add()">
             <UploadCloud v-if="ssh && !busy" :size="15" />{{ !ssh ? '后台添加节点' : overwrite ? '核对覆盖部署' : '后台部署并测试' }}

@@ -20,6 +20,9 @@ type AgentSetupStep struct {
 // password, SSH secret, private key or generated configuration in history.
 type AgentSetupTask struct {
 	ID          string            `json:"id"`
+	Kind        string            `json:"kind"`
+	BatchID     string            `json:"batchId,omitempty"`
+	Version     string            `json:"version,omitempty"`
 	Name        string            `json:"name"`
 	Address     string            `json:"address"`
 	SSHHost     string            `json:"sshHost"`
@@ -45,6 +48,64 @@ func (job *agentSetupJob) snapshot() AgentSetupTask {
 	return task
 }
 
+// 保留最近十次提交。一个批次的节点相邻，不能在批次中间截断历史。
+func (s *Studio) addAgentTasks(jobs []*agentSetupJob) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	history := s.agentSetupTasks
+	groups := 0
+	for i, job := range history {
+		if i == 0 || job.task.BatchID == "" || job.task.BatchID != history[i-1].task.BatchID {
+			groups++
+			if groups == 10 {
+				history = history[:i]
+				break
+			}
+		}
+	}
+	s.agentSetupTasks = slices.Concat(jobs, history)
+}
+
+type agentTaskProgress struct {
+	studio *Studio
+	job    *agentSetupJob
+	notify func(AgentSetupTask)
+}
+
+func (p agentTaskProgress) update(change func(*AgentSetupTask)) {
+	p.studio.mu.Lock()
+	// A stopped batch or a declined SSH challenge may still have a queue entry.
+	if p.job.task.FinishedAt != 0 {
+		p.studio.mu.Unlock()
+		return
+	}
+	change(&p.job.task)
+	task := p.job.snapshot()
+	p.studio.mu.Unlock()
+	if p.notify != nil {
+		p.notify(task)
+	}
+}
+
+func (task *AgentSetupTask) step(status, stage string) {
+	task.Status, task.Stage, task.Fingerprint = status, stage, ""
+	task.Steps = append(task.Steps, AgentSetupStep{Stage: stage, StartedAt: time.Now().UnixMilli()})
+}
+
+func (p agentTaskProgress) report(stage string) {
+	p.update(func(task *AgentSetupTask) { task.step("RUNNING", stage) })
+}
+
+func (p agentTaskProgress) challenge(fingerprint string) <-chan bool {
+	answer := make(chan bool, 1)
+	p.update(func(task *AgentSetupTask) {
+		p.job.answer = answer
+		task.step("WAITING", "等待核对 SSH 主机指纹")
+		task.Fingerprint = fingerprint
+	})
+	return answer
+}
+
 func (s *Studio) AgentSetupTasks() []AgentSetupTask {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -61,7 +122,7 @@ func (s *Studio) DismissAgentSetup(id string) error {
 	for i, job := range s.agentSetupTasks {
 		if job.task.ID == id {
 			if job.task.FinishedAt == 0 {
-				return errors.New("接入任务尚未结束")
+				return errors.New("节点任务尚未结束")
 			}
 			s.agentSetupTasks = slices.Delete(s.agentSetupTasks, i, i+1)
 			break
@@ -116,37 +177,16 @@ func (s *Studio) StartAgentSetup(req AgentDeployRequest, cert AgentCertificate, 
 	id := p.ID()
 	start := time.Now().UnixMilli()
 	job := &agentSetupJob{task: AgentSetupTask{
-		ID: id, Name: req.Node.Name, Address: req.Node.Address, SSHHost: host, Overwrite: req.Overwrite,
+		ID: id, Kind: "setup", Name: req.Node.Name, Address: req.Node.Address, SSHHost: host, Overwrite: req.Overwrite,
 		Status: "RUNNING", Stage: "确认节点配置", StartedAt: start,
 		Steps: []AgentSetupStep{{Stage: "确认节点配置", StartedAt: start}},
 	}}
-	s.mu.Lock()
-	s.agentSetupTasks = append([]*agentSetupJob{job}, s.agentSetupTasks[:min(9, len(s.agentSetupTasks))]...)
-	s.mu.Unlock()
+	s.addAgentTasks([]*agentSetupJob{job})
 	go func() {
 		defer done()
-		update := func(change func(*AgentSetupTask)) {
-			s.mu.Lock()
-			change(&job.task)
-			task := job.snapshot()
-			s.mu.Unlock()
-			if notify != nil {
-				notify(task)
-			}
-		}
-		report := func(stage string) {
-			update(func(task *AgentSetupTask) {
-				task.Status, task.Stage, task.Fingerprint = "RUNNING", stage, ""
-				task.Steps = append(task.Steps, AgentSetupStep{Stage: stage, StartedAt: time.Now().UnixMilli()})
-			})
-		}
+		progress := agentTaskProgress{s, job, notify}
 		confirm := func(fingerprint string) bool {
-			answer := make(chan bool, 1)
-			update(func(task *AgentSetupTask) {
-				job.answer = answer
-				task.Status, task.Stage, task.Fingerprint = "WAITING", "等待核对 SSH 主机指纹", fingerprint
-				task.Steps = append(task.Steps, AgentSetupStep{Stage: task.Stage, StartedAt: time.Now().UnixMilli()})
-			})
+			answer := progress.challenge(fingerprint)
 			select {
 			case <-ctx.Done():
 				return false
@@ -154,8 +194,8 @@ func (s *Studio) StartAgentSetup(req AgentDeployRequest, cert AgentCertificate, 
 				return ok && ctx.Err() == nil
 			}
 		}
-		result, err := s.runAgentSetup(ctx, req, cert, programs, report, confirm)
-		update(func(task *AgentSetupTask) {
+		result, err := s.runAgentSetup(ctx, req, cert, programs, progress.report, confirm)
+		progress.update(func(task *AgentSetupTask) {
 			job.answer = nil
 			task.Fingerprint = ""
 			task.FinishedAt = time.Now().UnixMilli()

@@ -135,12 +135,17 @@ func (s *Studio) RestartAgent(ctx context.Context, req AgentUpdateRequest, repor
 }
 
 func (s *Studio) maintainAgent(ctx context.Context, req AgentUpdateRequest, programs fs.FS, restartOnly bool, report func(string)) (AgentUpdateResult, error) {
-	var result AgentUpdateResult
 	ctx, done, err := s.beginAgentDeployment(ctx)
 	if err != nil {
-		return result, err
+		return AgentUpdateResult{}, err
 	}
 	defer done()
+	return s.runAgentMaintenance(ctx, req, programs, restartOnly, report)
+}
+
+// 调用方持有部署任务槽，并为本次 SSH 操作设置了超时。
+func (s *Studio) runAgentMaintenance(ctx context.Context, req AgentUpdateRequest, programs fs.FS, restartOnly bool, report func(string)) (AgentUpdateResult, error) {
+	var result AgentUpdateResult
 	node, err := s.updateNode(req.NodeID)
 	if err != nil {
 		return result, err

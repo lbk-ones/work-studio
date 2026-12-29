@@ -755,8 +755,16 @@ export function StartAgentShell(id: string, name: string): $CancellablePromise<s
     return $Call.ByID(2750459802, id, name);
 }
 
+export function StartAgentUpdates(requests: studio$0.AgentUpdateRequest[] | null): $CancellablePromise<string> {
+    return $Call.ByID(547082830, requests);
+}
+
 export function StopAgentShell(id: string, runID: string): $CancellablePromise<void> {
     return $Call.ByID(2471264820, id, runID);
+}
+
+export function StopAgentUpdates(batchID: string): $CancellablePromise<void> {
+    return $Call.ByID(1436829560, batchID);
 }
 
 export function TestAgent(id: string): $CancellablePromise<void> {
@@ -768,8 +776,4 @@ export function TestAgent(id: string): $CancellablePromise<void> {
  */
 export function Tools(): $CancellablePromise<studio$0.Tool[] | null> {
     return $Call.ByID(3921182440);
-}
-
-export function UpdateAgent(request: studio$0.AgentUpdateRequest): $CancellablePromise<studio$0.AgentUpdateResult> {
-    return $Call.ByID(77840377, request);
 }

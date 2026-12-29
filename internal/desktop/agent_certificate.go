@@ -34,18 +34,32 @@ func (s *Service) GenerateAgentCertificate(host string) (*studio.AgentCertificat
 	return cert, nil
 }
 
-// DeployAgent 只允许上传本次生成的证书私钥和桌面端内置的 Agent，不接受前端传入的本机路径。
-func (s *Service) DeployAgent(ctx context.Context, request studio.AgentDeployRequest) (studio.AgentDeployResult, error) {
-	s.certMu.Lock()
-	cert := s.generatedCert
-	s.certMu.Unlock()
-	if cert == nil || request.Node.TLSCertificate == nil || *request.Node.TLSCertificate != cert.PEM {
-		return studio.AgentDeployResult{}, fmt.Errorf("请先在当前窗口生成部署证书")
+// 自动部署只使用桌面端本次生成的证书和内置的 Agent。切换页面或
+// 为其他节点生成证书不会更换运行中任务的证书。
+func (s *Service) StartAgentSetup(request studio.AgentDeployRequest) (string, error) {
+	var cert studio.AgentCertificate
+	if request.CredentialID != "" {
+		s.certMu.Lock()
+		if s.generatedCert != nil {
+			cert = *s.generatedCert
+		}
+		s.certMu.Unlock()
+		if cert.PEM == "" || request.Node.TLSCertificate == nil || *request.Node.TLSCertificate != cert.PEM {
+			return "", fmt.Errorf("请先在当前窗口生成部署证书")
+		}
 	}
-	return s.core.DeployAgent(ctx, request, *cert, agentPrograms, func(stage string) {
-		s.app.Event.Emit("agent:deploy", map[string]string{"id": request.Node.ID, "stage": stage})
+	return s.core.StartAgentSetup(request, cert, agentPrograms, func(task studio.AgentSetupTask) {
+		s.app.Event.Emit("agent:setup", task)
 	})
 }
+
+func (s *Service) AgentSetupTasks() []studio.AgentSetupTask { return s.core.AgentSetupTasks() }
+
+func (s *Service) AnswerAgentSetup(id, fingerprint string) error {
+	return s.core.AnswerAgentSetup(id, fingerprint)
+}
+
+func (s *Service) DismissAgentSetup(id string) error { return s.core.DismissAgentSetup(id) }
 
 func (s *Service) AgentUpdateCredentials(id string) ([]studio.Credential, error) {
 	return s.core.AgentUpdateCredentials(id)

@@ -8,12 +8,13 @@ import AgentCertificateDialog from '../components/AgentCertificateDialog.vue'
 import AgentConfigHelp from '../components/AgentConfigHelp.vue'
 import AgentDownloadDialog from '../components/AgentDownloadDialog.vue'
 import AgentSetupDialog from '../components/AgentSetupDialog.vue'
+import AgentSetupTasks from '../components/AgentSetupTasks.vue'
 import AgentUpdateDialog from '../components/AgentUpdateDialog.vue'
 import Modal from '../components/Modal.vue'
 import Status from '../components/Status.vue'
 import { returnToPath } from '../router'
 import { agentTags } from '../agentSetup'
-import { api, copyText, errorText, formatBytes, formatTime, useStudio, type AgentCertificate, type AgentNode, type AgentOperation, type AgentToolPreset, type Execution } from '../studio'
+import { api, copyText, errorText, formatBytes, formatTime, useStudio, type AgentCertificate, type AgentNode, type AgentOperation, type AgentSetupTask, type AgentToolPreset, type Execution } from '../studio'
 
 const store = useStudio()
 const router = useRouter()
@@ -36,6 +37,8 @@ const clearingHistory = ref<AgentNode>()
 const createdConfig = ref('')
 const downloadOpen = ref(false)
 const setupOpen = ref(false)
+const setupTasks = shallowRef<AgentSetupTask[]>([])
+const setupError = ref('')
 const checked = ref<string[]>([])
 const maintenance = shallowRef<{ nodes: AgentNode[]; mode: 'update' | 'batch' | 'restart' }>()
 const editingOpen = ref(false)
@@ -81,6 +84,8 @@ const displayedOperations = computed(() => operations.value.map(row => {
 }))
 let refreshTimer: ReturnType<typeof setTimeout>
 let unsubscribe: (() => void) | undefined
+let unsubscribeSetup: (() => void) | undefined
+let setupRequest = 0
 let historyRequest = 0
 let nodeRequest = 0
 
@@ -88,6 +93,28 @@ function openNode(id: string) {
   const target = { path: '/agents', query: { agent: id } }
   if (selectedID.value) void router.replace(target)
   else void router.push(target)
+}
+
+async function loadSetupTasks() {
+  const request = ++setupRequest
+  try {
+    const list = await api.AgentSetupTasks()
+    if (request !== setupRequest) return
+    setupTasks.value = list ?? []
+    setupError.value = ''
+  } catch (error) {
+    if (request === setupRequest) setupError.value = errorText(error)
+  }
+}
+
+function refreshPage() {
+  void loadSetupTasks()
+  void refresh()
+}
+
+function setupStarted() {
+  store.tell('节点接入已转到后台，可在「接入任务」查看进度')
+  void loadSetupTasks()
 }
 
 async function refresh() {
@@ -135,7 +162,13 @@ watch(() => selected.value?.id, id => {
   if (id) void loadOperations()
 })
 onMounted(() => {
-  void refresh()
+  unsubscribeSetup = Events.On('agent:setup', ({ data }) => {
+    const task = data as AgentSetupTask
+    // Reload the bounded, newest-first history, including any dismissed rows.
+    void loadSetupTasks()
+    if (task?.result?.nodeId) void refresh()
+  })
+  refreshPage()
   unsubscribe = Events.On('studio:changed', () => {
     clearTimeout(refreshTimer)
     refreshTimer = setTimeout(() => { void refresh() }, 200)
@@ -144,7 +177,9 @@ onMounted(() => {
 onUnmounted(() => {
   ++nodeRequest
   ++historyRequest
+  ++setupRequest
   unsubscribe?.()
+  unsubscribeSetup?.()
   clearTimeout(refreshTimer)
 })
 
@@ -211,12 +246,6 @@ async function copyControllerCertificate() {
   }, '已复制客户端证书配置，请合并到服务器 agent.json 并重启 Agent')
 }
 
-function closeSetup(id: string) {
-  setupOpen.value = false
-  if (id) openNode(id)
-  void refresh()
-}
-
 function closeMaintenance(completed: string[]) {
   if (maintenance.value?.mode !== 'restart') {
     const done = new Set(completed)
@@ -235,17 +264,28 @@ async function copyAgentConfig() {
   }
 }
 
-function save() {
+async function save() {
   const node = editing.value
-  if (!editingOpen.value) return
+  if (!editingOpen.value || busy.value) return
+  const request = { id: node.id || node.agentId, name: node.name, tags: agentTags(node.tags),
+    maxConcurrency: node.max, enabled: node.enabled, address: node.address, password: node.password,
+    tlsCertificate: certificate.value?.pem ?? '' }
+  if (!node.id) {
+    busy.value = true
+    problem.value = ''
+    try {
+      await api.StartAgentSetup({ node: request, credentialId: '', revision: '', confirmedFingerprint: '', autostart: false })
+      closeEdit()
+      setupStarted()
+    } catch (reason) { problem.value = errorText(reason) }
+    finally { busy.value = false }
+    return
+  }
   void perform(async () => {
-    const saveNode = node.id ? api.SaveAgent : api.AddAgent
-    const saved = await saveNode({ id: node.id || node.agentId, name: node.name, tags: agentTags(node.tags),
-      maxConcurrency: node.max, enabled: node.enabled, address: node.address, password: node.password,
-      tlsCertificate: certificate.value?.pem ?? '' })
+    const saved = await api.SaveAgent(request)
     closeEdit()
     openNode(saved.id)
-  }, node.id ? '节点已保存' : '节点已添加')
+  }, '节点已保存')
 }
 
 function remove() {
@@ -327,7 +367,7 @@ function clearOperations() {
     <header class="page-heading">
       <div><h1>远程 Agent</h1><p v-if="!selected">管理构建节点，查看资源和工具链。</p></div>
       <div class="row-actions">
-        <el-button v-if="selected" class="icon-button" title="刷新" aria-label="刷新" :loading="loading" :disabled="busy" @click="refresh"><RefreshCw v-if="!loading" :size="15" /></el-button>
+        <el-button v-if="selected" class="icon-button" title="刷新" aria-label="刷新" :loading="loading" :disabled="busy" @click="refreshPage"><RefreshCw v-if="!loading" :size="15" /></el-button>
         <el-button @click="downloadOpen = true"><Download :size="15" />下载 Agent</el-button>
         <el-button :disabled="busy" @click="certificateOpen = true"><FileKey2 :size="15" />生成证书</el-button>
         <el-button v-if="selected" :disabled="busy" @click="returnToPath(router, '/agents')"><ArrowLeft :size="15" />返回列表</el-button>
@@ -340,8 +380,9 @@ function clearOperations() {
     </header>
     <div v-if="problem && !editingOpen && !createdConfig && !installing && !removing && !removingTool && !clearingHistory" class="inline-error" role="alert">{{ problem }}</div>
     <div v-if="loadError" class="inline-error" role="alert">{{ loadError }}</div>
+    <AgentSetupTasks :tasks="setupTasks" :load-error="setupError" @reload="loadSetupTasks" @open="openNode" @refresh="refresh" />
     <AgentCards v-model:checked="checked" :hidden="!!selected" :nodes="nodes" :loading="loading" :failed="!!loadError"
-      :disabled="busy" @open="openNode" @refresh="refresh" @update="items => maintenance = { nodes: items, mode: 'batch' }">
+      :disabled="busy" @open="openNode" @refresh="refreshPage" @update="items => maintenance = { nodes: items, mode: 'batch' }">
       <template #empty>
         <p>新节点可以在同一窗口生成证书、创建配置并登记。已有运行中的 Agent 可直接添加。</p>
         <div class="row-actions">
@@ -454,7 +495,7 @@ function clearOperations() {
       </div>
     </div>
 
-    <AgentSetupDialog v-if="setupOpen" @close="closeSetup" />
+    <AgentSetupDialog v-if="setupOpen" :tasks="setupTasks" @started="setupStarted" @close="setupOpen = false" />
     <AgentUpdateDialog v-if="maintenance" :nodes="maintenance.nodes" :mode="maintenance.mode" @close="closeMaintenance" />
     <AgentDownloadDialog v-if="downloadOpen" :platform="selected?.capabilities.platform.os || store.info?.platform"
       :arch="selected?.capabilities.platform.arch" @close="downloadOpen = false" />
@@ -497,7 +538,7 @@ function clearOperations() {
         <el-form-item label="最大并发数"><el-input-number v-model="editing.max" :min="1" :max="64" /></el-form-item>
         <el-form-item label="启用节点"><el-switch v-model="editing.enabled" /></el-form-item>
         <div v-if="problem" class="inline-error" role="alert">{{ problem }}</div>
-        <div class="dialog-actions"><el-button @click="closeEdit">取消</el-button><el-button native-type="submit" type="primary" :loading="busy">保存</el-button></div>
+        <div class="dialog-actions"><el-button @click="closeEdit">取消</el-button><el-button native-type="submit" type="primary" :loading="busy">{{ editing.id ? '保存' : '后台添加节点' }}</el-button></div>
       </el-form>
     </Modal>
     <AgentCertificateDialog v-if="certificateOpen" :address="editingOpen ? editing.address : selected?.address ?? ''"

@@ -70,6 +70,10 @@ export function AgentReleaseTags(): $CancellablePromise<string[] | null> {
     return $Call.ByID(1674947014);
 }
 
+export function AgentSetupTasks(): $CancellablePromise<studio$0.AgentSetupTask[] | null> {
+    return $Call.ByID(3644699807);
+}
+
 export function AgentTerminalOpen(id: string, cols: number, rows: number, filesOnly: boolean): $CancellablePromise<studio$0.SSHConnection> {
     return $Call.ByID(2487658834, id, cols, rows, filesOnly);
 }
@@ -84,6 +88,10 @@ export function AgentUpdateCredentials(id: string): $CancellablePromise<studio$0
 
 export function Agents(): $CancellablePromise<studio$0.AgentNode[] | null> {
     return $Call.ByID(3414586835);
+}
+
+export function AnswerAgentSetup(id: string, fingerprint: string): $CancellablePromise<void> {
+    return $Call.ByID(4136095893, id, fingerprint);
 }
 
 /**
@@ -196,6 +204,10 @@ export function DatabaseExport(req: studio$0.DatabaseExport): $CancellablePromis
 
 export function DatabaseExportTable(id: string, table: agentprotocol$0.DBObject, method: string): $CancellablePromise<studio$0.DatabaseFileProgress | null> {
     return $Call.ByID(3821002550, id, table, method);
+}
+
+export function DatabaseExportTables(id: string, catalog: string, schema: string, method: string): $CancellablePromise<studio$0.DatabaseFileProgress | null> {
+    return $Call.ByID(3423369631, id, catalog, schema, method);
 }
 
 export function DatabaseForgetFile(token: string): $CancellablePromise<void> {
@@ -358,11 +370,8 @@ export function DeleteProject(id: string): $CancellablePromise<void> {
     return $Call.ByID(2922982815, id);
 }
 
-/**
- * DeployAgent 只允许上传本次生成的证书私钥和桌面端内置的 Agent，不接受前端传入的本机路径。
- */
-export function DeployAgent(request: studio$0.AgentDeployRequest): $CancellablePromise<studio$0.AgentDeployResult> {
-    return $Call.ByID(151949351, request);
+export function DismissAgentSetup(id: string): $CancellablePromise<void> {
+    return $Call.ByID(1018650145, id);
 }
 
 export function DownloadUpdate(): $CancellablePromise<void> {
@@ -724,6 +733,14 @@ export function SetToolVersion(name: string, version: string): $CancellablePromi
  */
 export function Start(r: studio$0.RunRequest): $CancellablePromise<studio$0.Execution> {
     return $Call.ByID(4028817915, r);
+}
+
+/**
+ * 自动部署只使用桌面端本次生成的证书和内置的 Agent。切换页面或
+ * 为其他节点生成证书不会更换运行中任务的证书。
+ */
+export function StartAgentSetup(request: studio$0.AgentDeployRequest): $CancellablePromise<string> {
+    return $Call.ByID(2321489717, request);
 }
 
 export function StartAgentShell(id: string, name: string): $CancellablePromise<string> {

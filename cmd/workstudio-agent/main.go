@@ -23,30 +23,30 @@ func main() {
 	if len(os.Args) == 2 && os.Args[1] == agentruntime.SupervisorArgument {
 		os.Exit(agentruntime.SuperviseProcess())
 	}
-	if err := run(); err != nil {
+	if err := run(os.Args[1:]); err != nil {
 		log.Fatal(err)
 	}
 }
 
 // run 解析启动参数、加载配置，并管理 Agent 的启动和退出。
-func run() error {
-	userConfig, err := os.UserConfigDir()
-	if err != nil && os.Getenv("WORK_STUDIO_AGENT_HOME") == "" {
-		return err
-	}
-	// 数据目录优先使用 --home，其次使用环境变量，最后使用当前账户的配置目录。
-	defaultRoot := os.Getenv("WORK_STUDIO_AGENT_HOME")
-	if defaultRoot == "" {
-		defaultRoot = filepath.Join(userConfig, "WorkStudioAgent")
-	}
-	root := flag.String("home", defaultRoot, "Agent data directory")
-	configPath := flag.String("config", "", "Configuration file (default: <home>/agent.json)")
-	service := flag.Bool("service", false, "Run under Windows Service Control Manager")
-	showVersion := flag.Bool("version", false, "Print Agent version")
-	flag.Parse()
+func run(args []string) error {
+	flags := flag.NewFlagSet("workstudio-agent", flag.ExitOnError)
+	root := flags.String("home", os.Getenv("WORK_STUDIO_AGENT_HOME"), "Agent data directory (default: <user config>/WorkStudioAgent)")
+	configPath := flags.String("config", "", "Configuration file (default: <home>/agent.json)")
+	service := flags.Bool("service", false, "Run under Windows Service Control Manager")
+	showVersion := flags.Bool("version", false, "Print Agent version")
+	flags.Parse(args)
 	if *showVersion {
 		fmt.Println(version)
 		return nil
+	}
+	// systemd 系统服务可能没有 HOME。仅在参数和环境变量均未指定目录时读取用户配置目录。
+	if *root == "" {
+		userConfig, err := os.UserConfigDir()
+		if err != nil {
+			return fmt.Errorf("set --home or WORK_STUDIO_AGENT_HOME: %w", err)
+		}
+		*root = filepath.Join(userConfig, "WorkStudioAgent")
 	}
 	if *configPath == "" {
 		*configPath = filepath.Join(*root, "agent.json")

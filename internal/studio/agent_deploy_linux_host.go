@@ -150,6 +150,7 @@ After=network.target
 [Service]
 Type=simple
 WorkingDirectory=%[1]s
+Environment=WORK_STUDIO_AGENT_HOME=%[1]s
 ExecStart=%[1]s/workstudio-agent --home %[1]s
 UMask=0077
 Restart=on-failure
@@ -161,35 +162,87 @@ WantedBy=%[2]s
 }
 
 func (target deployHost) start(conn *ssh.Client) error {
-	session, err := conn.NewSession()
-	if err != nil {
-		return err
-	}
-	defer session.Close()
 	// 校验启动后的状态，避免仅凭后台命令提交成功就判定服务可用。
-	script := "cd " + target.dir + " || exit 1\numask 077\n"
-	log := target.dir + "/agent.log"
+	var script string
 	if target.service == "" {
-		script += `nohup ./workstudio-agent --home "$PWD" </dev/null >agent.log 2>&1 &
+		script = `nohup ./workstudio-agent --home "$PWD" </dev/null >agent.log 2>&1 &
 pid=$!
 sleep 1
 kill -0 "$pid"
 `
 	} else {
 		ctl := target.systemctl()
-		script += fmt.Sprintf(`%[1]s enable %[2]s/%[3]s &&
+		script = fmt.Sprintf(`%[1]s enable %[2]s/%[3]s &&
 %[1]s start %[3]s &&
 %[1]s is-enabled --quiet %[3]s || exit 1
 `, ctl, target.dir, target.service) + target.waitForService()
-		log = "journalctl -u " + target.service
-		if !target.root {
-			log = "journalctl --user -u " + target.service
+	}
+	return target.launch(conn, script, false)
+}
+
+func (target deployHost) logLocation() string {
+	if target.service == "" {
+		return target.dir + "/agent.log"
+	}
+	if !target.root {
+		return "journalctl --user -u " + target.service
+	}
+	return "journalctl -u " + target.service
+}
+
+// 仅在启动失败时读取本次启动的少量日志。在远端归类，SSH 只传回退出码，
+// 不把可能含有口令、证书或命令输出的原文带回桌面端。
+func (target deployHost) launchScript(script string, restart bool) string {
+	before := ""
+	logs := `[ -f agent.log ] && [ ! -L agent.log ] && tail -c 32768 agent.log 2>/dev/null`
+	if target.service != "" {
+		before = "started=$(date +%s)\n"
+		logs = `[ -n "$started" ] && timeout 2s ` + target.logLocation() + ` --no-pager -o cat -n 40 --since "@$started" 2>/dev/null`
+	} else if restart {
+		before = "size=$(stat -c %s agent.log 2>/dev/null)\n"
+		logs = `[ -n "$size" ] && [ -f agent.log ] && [ ! -L agent.log ] &&
+  tail -c "+$((size + 1))" agent.log 2>/dev/null | tail -c 32768`
+	}
+	return before + `failure=$(
+  {
+` + script + `
+  } 2>&1
+) && exit 0
+{
+  printf '%s\n' "$failure"
+  ` + logs + `
+} | LC_ALL=C awk '
+  { msg = tolower($0) }
+  /XDG_CONFIG_HOME|WORK_STUDIO_AGENT_HOME/ { reason = 51; next }
+  msg ~ /address already in use/ { reason = 52; next }
+  msg ~ /permission denied|access denied|operation not permitted|authentication required|read-only file system/ { reason = 53; next }
+  msg ~ /read agent configuration|listen must be|workdir must be|maxconcurrency must|controllercertificates|controller.*password|agent requires https|database[.]|tls:|server[.](crt|key)/ { reason = 54; next }
+  msg ~ /agent data directory already in use/ { reason = 55 }
+  END { exit (reason ? reason : 1) }
+'`
+}
+
+func (target deployHost) launch(conn *ssh.Client, script string, restart bool) error {
+	err := target.runInDirectory(conn, target.launchScript(script, restart))
+	if err == nil {
+		return nil
+	}
+	reason := "未能确认 Agent 启动"
+	if exit, ok := errors.AsType[*ssh.ExitError](err); ok {
+		switch exit.ExitStatus() {
+		case 51:
+			reason = "Agent 缺少 HOME 或 XDG_CONFIG_HOME，请将 WORK_STUDIO_AGENT_HOME 设为 " + target.dir
+		case 52:
+			reason = "Agent 监听端口已被占用"
+		case 53:
+			reason = "Agent 启动权限不足，请检查服务管理权限、安装目录读写权限和程序执行权限"
+		case 54:
+			reason = "Agent 配置或证书无效，请检查 agent.json、server.crt 和 server.key"
+		case 55:
+			reason = "Agent 数据目录已被其他进程占用"
 		}
 	}
-	if err := session.Run(script); err != nil {
-		return fmt.Errorf("未能确认 Agent 启动，文件保留在 %s，请检查 %s：%w", target.dir, log, err)
-	}
-	return nil
+	return fmt.Errorf("%s。文件保留在 %s，请检查 %s", reason, target.dir, target.logLocation())
 }
 
 func (target deployHost) runInDirectory(conn *ssh.Client, script string) error {
@@ -225,8 +278,12 @@ while [ "$i" -lt 50 ]; do
   if %[1]s is-active --quiet %[2]s &&
      pid=$(%[1]s show --property=MainPID --value %[2]s) &&
      [ "$pid" -gt 0 ] && [ "/proc/$pid/exe" -ef workstudio-agent ]; then
-    exit 0
+    sleep 0.1
+    [ "/proc/$pid/exe" -ef workstudio-agent ] && exit 0
   fi
+  case "$(%[1]s show --property=SubState --value %[2]s)" in
+    auto-restart|failed) exit 1 ;;
+  esac
   i=$((i+1))
   sleep 0.1
 done
@@ -236,7 +293,7 @@ exit 1
 
 func (target deployHost) restart(conn *ssh.Client, old string) error {
 	if target.service != "" {
-		return target.runInDirectory(conn, target.systemctl()+" restart "+target.service+" || exit 1\n"+target.waitForService())
+		return target.launch(conn, target.systemctl()+" restart "+target.service+" || exit 1\n"+target.waitForService(), true)
 	}
 	// 历史版本的 nohup 安装没有 PID 文件。原地重启用当前程序，更新或回退用备份的 inode 核对进程，
 	// 不以进程名或端口批量停止，也不影响同一程序的构建辅助进程。
@@ -244,7 +301,7 @@ func (target deployHost) restart(conn *ssh.Client, old string) error {
 	if old != "" {
 		exe = updateDir + "/" + old
 	}
-	return target.runInDirectory(conn, "old="+exe+"\n"+restartBackground)
+	return target.launch(conn, "old="+exe+"\n"+restartBackground, true)
 }
 
 const stopBackground = `pid=

@@ -48,6 +48,9 @@ type DatabasePreview struct {
 
 type DatabaseFileProgress struct {
 	SessionID     string `json:"sessionId"`
+	Table         string `json:"table,omitempty"`
+	Tables        int    `json:"tables,omitempty"`
+	TotalTables   int    `json:"totalTables,omitempty"`
 	Rows          int64  `json:"rows"`
 	Protected     int64  `json:"protected"`
 	ElapsedMS     int64  `json:"elapsedMs"`
@@ -179,7 +182,7 @@ func (s *Studio) DatabaseExport(ctx context.Context, path string, req DatabaseEx
 
 // DatabaseInsertRenderer formats one bounded result page with the same
 // dialect and value handling as the grid's Copy INSERT action.
-type DatabaseInsertRenderer func(context.Context, io.Writer, []p.DBColumn, [][]*string) error
+type DatabaseInsertRenderer func(context.Context, io.Writer, p.DBObject, []p.DBColumn, [][]*string) error
 
 func (s *Studio) DatabaseExportTable(ctx context.Context, path, id string, table p.DBObject, render DatabaseInsertRenderer, report func(DatabaseFileProgress)) (DatabaseFileProgress, error) {
 	if (!strings.EqualFold(table.Type, "TABLE") && !strings.EqualFold(table.Type, "BASE TABLE")) ||
@@ -187,37 +190,7 @@ func (s *Studio) DatabaseExportTable(ctx context.Context, path, id string, table
 		return DatabaseFileProgress{}, errors.New("请选择要导出的表")
 	}
 	return s.exportDatabaseFile(ctx, path, id, report, func(ctx context.Context, t *databaseTransfer, file *os.File) error {
-		if render == nil {
-			return s.dumpDatabaseTable(ctx, t, table, file)
-		}
-		info, err := s.DatabaseRun(ctx, id, p.DBRequest{
-			Action: "describe", Catalog: table.Catalog, Schema: table.Schema, Table: table.Name, ObjectType: table.Type,
-		})
-		if err != nil {
-			return err
-		}
-		if info.Truncated || info.More || len(info.Columns) == 0 {
-			return errors.New("列结构不完整，无法生成 INSERT 语句")
-		}
-		target, _ := databaseTargetName(t.session.engine, info.Compatibility, table)
-		fields := make(map[string]p.DBColumn, len(info.Columns))
-		for _, c := range info.Columns {
-			fields[c.Name] = c
-		}
-		// SELECT * determines the row layout. Generated and identity flags
-		// are only reliable on the table description, not result metadata.
-		req := DatabaseExport{SessionID: id, SQL: "SELECT * FROM " + target}
-		return t.exportRows(ctx, file, req, func(ctx context.Context, out io.Writer, columns []p.DBColumn, rows [][]*string) error {
-			for i, c := range columns {
-				field, ok := fields[c.Name]
-				if !ok {
-					return fmt.Errorf("列 %q 与表结构不匹配，请刷新后重试", c.Name)
-				}
-				columns[i].Generated = field.Generated
-				columns[i].AutoIncrement = field.AutoIncrement
-			}
-			return render(ctx, out, columns, rows)
-		})
+		return t.exportTables(ctx, file, []p.DBObject{table}, false, render)
 	})
 }
 
@@ -252,7 +225,7 @@ func (s *Studio) exportDatabaseFile(ctx context.Context, path, id string, report
 	return t.update(0, true), nil
 }
 
-func (t *databaseTransfer) exportRows(ctx context.Context, file *os.File, req DatabaseExport, render DatabaseInsertRenderer) error {
+func (t *databaseTransfer) exportRows(ctx context.Context, file *os.File, req DatabaseExport, render func([]p.DBColumn, [][]*string) error) error {
 	s := t.studio
 	var page p.DBResponse
 	var err error
@@ -290,7 +263,7 @@ func (t *databaseTransfer) exportRows(ctx context.Context, file *os.File, req Da
 		}
 		if render != nil {
 			if len(page.Rows) != 0 {
-				if err = render(ctx, file, columns, page.Rows); err != nil {
+				if err = render(columns, page.Rows); err != nil {
 					return err
 				}
 			}

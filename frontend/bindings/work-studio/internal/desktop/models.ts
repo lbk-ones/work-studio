@@ -6,6 +6,7 @@
 import * as agentprotocol$0 from "../../pkg/agentprotocol/models.js";
 
 export interface DatabaseInsertPage {
+    "table": agentprotocol$0.DBObject;
     "columns": agentprotocol$0.DBColumn[] | null;
     "rows": ((string | null)[] | null)[] | null;
 }

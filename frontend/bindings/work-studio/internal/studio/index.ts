@@ -12,6 +12,8 @@ export type {
     AgentOperation,
     AgentOperationPage,
     AgentSample,
+    AgentSetupStep,
+    AgentSetupTask,
     AgentToolInstall,
     AgentToolPreset,
     AgentUpdateRequest,

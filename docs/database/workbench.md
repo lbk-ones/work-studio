@@ -215,7 +215,9 @@ SELECT id, customer, amount, memo FROM orders ORDER BY id;
 - 点击对象浏览器右上角的刷新按钮时，已加载的目录、数量和表名提示会保留到新一页读取成功。刷新失败可在原目录重试。展开的表会重新读取成员，SQL 补全按需加载最新字段。
 - 建表向导可设置字段、类型、长度、精度、主键和默认值。部分引擎另有自增、分桶、排序键和按月分区等选项。转至编辑器后先检查完整 SQL，再决定是否运行。
 
-**表的右键菜单**
+**表目录和单张表的右键菜单**
+
+右键「表」文件夹，选择「导出所有表数据」，可以把这个库或模式下的所有普通表导出到同一个 SQL 文件。目录可以保持折叠。点选了多个库或模式时，只有右键所在目录参与导出。
 
 在对象浏览器的「表」文件夹中右键单击普通表。只读连接可复制引用名称、预览结构、导出整表数据和生成视图模板。修改数据或结构需要可写连接。
 
@@ -362,12 +364,17 @@ SELECT id, customer, amount, memo FROM orders ORDER BY id;
 
 ## 导入和导出
 
-**整表导出为 SQL**
+**导出一个目录或一张表的数据为 SQL**
 
-右键对象树中的表或已打开的表标签，选择「导出整表数据」。导出针对这一张表的全部行，忽略当前页、筛选和排序。选择保存位置后才开始读取。两种方式都只导出数据，导入前请先准备好目标表。停止或失败时不会覆盖原文件。
+- **所有表** 在对象树中右键「表」文件夹，选择「导出所有表数据」。核对弹窗中的库和模式后，选择一次保存位置。程序会重新分页读取该目录的全部普通表，跳过视图和物化视图，忽略搜索词、筛选及当前页。进度区显示当前表及完成的表数。任一表导出失败都会停止整个任务。
+- **单张表** 右键对象树中的表或已打开的表标签，选择「导出整表数据」。导出这一张表的全部行，忽略当前页、筛选和排序。
+
+两种范围都只导出数据。导入前请先准备好目标表并检查外键依赖顺序。停止或失败时不会覆盖原文件。多表读取或分批运行工具期间，其他会话提交的修改可能影响后续数据，跨表一致性有要求时请安排暂停写入。
 
 - **生成 INSERT 语句** 使用当前共享连接逐页读取，支持本机和 Agent。每行沿用网格「复制为 INSERT 语句」的方言、类型转换和生成列规则，整份文件不受剪贴板 8 MiB 限制。遇到截断值会停止导出。共享事务中的未提交修改可能出现在文件中。
-- **官方导出工具** 仅适用于本机直连。将相应工具加入本机 `PATH` 后启动 Work Studio。工具独立连接数据库，使用已保存的连接信息。MySQL 使用 [mysqldump](https://dev.mysql.com/doc/refman/8.4/en/mysqldump.html)，MariaDB 使用 [mariadb-dump](https://mariadb.com/docs/server/clients-and-utilities/backup-restore-and-import-clients/mariadb-dump)，PostgreSQL 使用 [pg_dump 16 或更高版本](https://www.postgresql.org/docs/16/app-pgdump.html) 并包含子表和分区，SQLite 使用 [sqlite3](https://www.sqlite.org/cli.html) 读取未加密文件的 `main` 库。其他数据库可选择生成 INSERT 语句。
+- **官方导出工具** 仅适用于本机直连。将相应工具加入本机 `PATH` 后启动 Work Studio。工具独立连接数据库，使用已保存的连接信息。MySQL 使用 [mysqldump](https://dev.mysql.com/doc/refman/8.4/en/mysqldump.html)，MariaDB 使用 [mariadb-dump](https://mariadb.com/docs/server/clients-and-utilities/backup-restore-and-import-clients/mariadb-dump)，PostgreSQL 使用 [pg_dump 16 或更高版本](https://www.postgresql.org/docs/16/app-pgdump.html)，SQLite 使用 [sqlite3](https://www.sqlite.org/cli.html) 读取未加密文件的 `main` 库。其他数据库可选择生成 INSERT 语句。
+
+PostgreSQL 单表导出会包含子表和分区。导出整个目录时，程序逐一匹配该模式中的表，避免重复读取分区或带出其他模式的子表。
 
 **CSV 和 JSON 文件**
 

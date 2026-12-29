@@ -5,7 +5,7 @@ import { Events, Window } from '@wailsio/runtime'
 import zhCn from 'element-plus/es/locale/lang/zh-cn'
 import { Activity, CheckCircle2, ChevronRight, CircleAlert, Copy, Minus, Settings, Square, X } from 'lucide-vue-next'
 import { activeNavigation, groups, loadNavigation, navKey } from './navigation'
-import { api, errorText, useStudio } from './studio'
+import { api, errorText, useStudio, type AgentSetupTask } from './studio'
 import { useUpdate } from './update'
 import { maximised, toggleMaximise, windowState } from './windowControls'
 import WindowPin from './components/WindowPin.vue'
@@ -79,6 +79,17 @@ onMounted(() => {
     refreshTimer = setTimeout(() => { void store.refresh() }, 150)
   }))
   off.push(Events.On('studio:close-request', () => { store.closeRequest ??= 'window' }))
+  off.push(Events.On('agent:setup', ({ data }) => {
+    const task = data as AgentSetupTask
+    if (route.path === '/agents' || !task) return
+    const messages: Record<string, string> = {
+      WAITING: '请在「节点管理」核对 SSH 主机指纹',
+      UNREACHABLE: '节点已登记，连接测试未通过，请在「节点管理」查看原因',
+      FAILED: '接入失败，请在「节点管理」查看详情',
+      SUCCEEDED: '节点已添加',
+    }
+    if (messages[task.status]) store.tell(task.name + ' · ' + messages[task.status])
+  }))
   void api.Info().then(info => {
     store.info = info
     if (info.updatesEnabled && update.stage === 'idle') void update.check(false)

@@ -145,7 +145,10 @@ code, pre, .script-input .ep-textarea__inner { font-family: "Cascadia Mono", "SF
   }
   .sidebar-brand { justify-content: center; padding: 8px 0; }
   .sidebar-brand img { width: 24px; height: 24px; border-radius: 6px; }
-  .navigation { padding-block: 2px; overscroll-behavior: contain; }
+  .navigation {
+    padding-block: 2px; overscroll-behavior: contain; scrollbar-width: none;
+    &::-webkit-scrollbar { display: none; }
+  }
   .nav-links { gap: 1px; }
   .nav-item {
     position: relative; flex-direction: column; justify-content: center;

@@ -64,6 +64,26 @@ async function mount(t, request, props = {}, visible = shallowRef(true)) {
   return { ...client, button, content, folders, session }
 }
 
+test('export all belongs only to the clicked table folder and ignores its visible page on read-only connections', async t => {
+  const exported = [], blocked = shallowRef(false)
+  const session = reactive({ profile: { engine: 'postgresql', readOnly: true }, connection: connection('a', ['TABLE', 'VIEW']) })
+  const { all, content } = await mount(t, async req => ({ objects: [{ ...table, schema: req.schema }], more: true }), {
+    session, onExportTables: target => exported.push(target), get exportBlocked() { return blocked.value },
+  })
+  const picker = all().find(el => el.type === 'scope-picker')
+  picker.props['onUpdate:modelValue'](['public', 'sales.2026'])
+  await settle()
+  const menus = () => all().filter(el => el.type === 'button' && content(el) === '导出所有表数据')
+  assert.equal(menus().length, 2)
+  await click(menus()[1])
+  assert.deepEqual(exported, [{ catalog: 'library', schema: 'sales.2026' }])
+  blocked.value = true
+  await settle()
+  assert.ok(menus().every(el => el.props.disabled))
+  menus()[0].props.onClick()
+  assert.equal(exported.length, 1)
+})
+
 test('equivalent session metadata preserves visible views and selection without reloading either page', async t => {
   const kinds = ['TABLE', 'VIEW']
   const session = reactive({ profile: { engine: 'postgresql' }, connection: connection('a', kinds) })

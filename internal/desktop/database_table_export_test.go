@@ -12,13 +12,14 @@ import (
 func TestInsertPageHandshake(t *testing.T) {
 	s := &Service{}
 	value := "a'b"
-	data := DatabaseInsertPage{Columns: []p.DBColumn{{Name: "msg"}}, Rows: [][]*string{{&value}, {nil}}}
+	table := p.DBObject{Catalog: "db", Schema: "public", Name: "t", Type: "TABLE"}
+	data := DatabaseInsertPage{Table: table, Columns: []p.DBColumn{{Name: "msg"}}, Rows: [][]*string{{&value}, {nil}}}
 	var out strings.Builder
 	var token string
 	err := s.formatInsertPage(t.Context(), &out, data, func(key string) {
 		token = key
 		got, err := s.DatabaseReadInsertPage(key)
-		if err != nil || got.Columns[0].Name != "msg" || *got.Rows[0][0] != value || got.Rows[1][0] != nil {
+		if err != nil || got.Table != table || got.Columns[0].Name != "msg" || *got.Rows[0][0] != value || got.Rows[1][0] != nil {
 			t.Fatal(got, err)
 		}
 		if _, err := s.DatabaseReadInsertPage("unknown"); !errors.Is(err, errInsertPageGone) {

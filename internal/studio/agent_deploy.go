@@ -118,13 +118,17 @@ func (target deployHost) program(programs fs.FS) ([]byte, error) {
 
 // DeployAgent 默认仅新装。覆盖部署同样需要确认 SSH 主机并使用新生成的节点身份。
 func (s *Studio) DeployAgent(ctx context.Context, request AgentDeployRequest, cert AgentCertificate, programs fs.FS, report func(string)) (AgentDeployResult, error) {
-	var result AgentDeployResult
 	ctx, done, err := s.beginAgentDeployment(ctx)
 	if err != nil {
-		return result, err
+		return AgentDeployResult{}, err
 	}
 	defer done()
+	return s.deployAgent(ctx, request, cert, programs, report)
+}
 
+// The caller holds the deployment slot, including during SSH confirmation.
+func (s *Studio) deployAgent(ctx context.Context, request AgentDeployRequest, cert AgentCertificate, programs fs.FS, report func(string)) (AgentDeployResult, error) {
+	var result AgentDeployResult
 	node := request.Node
 	if err := node.normalize(true); err != nil {
 		return result, err
@@ -190,6 +194,8 @@ func (s *Studio) DeployAgent(ctx context.Context, request AgentDeployRequest, ce
 		return AgentDeployResult{Fingerprint: fingerprint}, err
 	}
 	defer client.Close()
+	stop := context.AfterFunc(ctx, func() { _ = client.Close() })
+	defer stop()
 	report("检查 Linux 架构、端口和运行环境")
 	target, err := inspectDeployHost(client, port, request.Autostart)
 	if err != nil {
@@ -202,6 +208,7 @@ func (s *Studio) DeployAgent(ctx context.Context, request AgentDeployRequest, ce
 		}
 		defer release()
 	}
+	report("准备 Linux " + target.arch + " 程序和部署证书")
 	program, err := target.program(programs)
 	if err != nil {
 		return result, err
@@ -225,6 +232,7 @@ func (s *Studio) DeployAgent(ctx context.Context, request AgentDeployRequest, ce
 	if target.service != "" {
 		files = append(files, deployFile{target.service, []byte(target.unit()), 0600})
 	}
+	report("建立 SFTP 文件传输通道")
 	remote, err := sftp.NewClient(client)
 	if err != nil {
 		return result, fmt.Errorf("打开 SFTP 失败：%w", err)
@@ -239,6 +247,7 @@ func (s *Studio) DeployAgent(ctx context.Context, request AgentDeployRequest, ce
 		}
 	}
 	if previous == nil {
+		report("检查安装目录、服务和监听端口 " + port)
 		if err := target.check(client, port); err != nil {
 			return result, err
 		}
@@ -259,9 +268,8 @@ func (s *Studio) DeployAgent(ctx context.Context, request AgentDeployRequest, ce
 	}
 	result.NodeID, result.Arch, result.Directory = node.ID, target.arch, target.dir
 	result.Service, result.UserService = target.service, target.service != "" && !target.root
-	report("等待 Agent 上线并测试连接")
 	// 已启动的服务可能还在初始化。保留登记结果，避免网络故障时重复部署。
-	if err := s.waitAgent(ctx, node.ID); err != nil {
+	if err := s.testSetupConnection(ctx, node.ID, report); err != nil {
 		result.TestError = err.Error()
 	}
 	return result, nil
@@ -278,6 +286,7 @@ func deployPort(address string) string {
 	return "443"
 }
 
+// Updates can roll back a running installation. Preserve their full retry window.
 func (s *Studio) waitAgent(ctx context.Context, id string) error {
 	var err error
 	for range 3 {

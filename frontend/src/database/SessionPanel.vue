@@ -11,6 +11,7 @@ import Modal from '../components/Modal.vue'
 import { api, copyText, errorText, useStudio } from '../studio'
 import { db, localDatabaseID, type Column, type DBObject, type Profile, type Script } from './api'
 import { analytical, baseTable, objectKey, qualified, quote, scopeNames, viewKind } from './dialect'
+import type { Scope } from './metadata'
 import { parseOrder } from './gridSql'
 import SortChoice from './SortChoice.vue'
 import PageSizeSelect from './PageSizeSelect.vue'
@@ -138,7 +139,7 @@ async function loadScript(id: string) {
   finally { choosingScript.value = false }
 }
 const tableTool = shallowRef<{ kind: TableAction, table: DBObject, selected: string[] }>()
-const exporting = shallowRef<DBObject>()
+const exporting = shallowRef<DBObject | Scope>()
 const properties = ref(false)
 const contextMenu = shallowRef<{ item: Tab | DBObject | null, reference?: string, x: number, y: number }>()
 const tabTarget = computed(() => contextMenu.value?.item && 'kind' in contextMenu.value.item ? contextMenu.value.item : undefined)
@@ -148,9 +149,9 @@ const exportTarget = computed(() => {
   return !native.value && baseTable(table) ? table : undefined
 })
 const exportBlocked = computed(() => busy.value || !!props.session.busy || !!metadataBusy.value || transactionLost.value)
-function exportTable() {
-  if (!exportTarget.value || exportBlocked.value) return
-  exporting.value = { ...exportTarget.value }
+function exportTables(target?: DBObject | Scope) {
+  if (!target || !databaseActive.value || exportBlocked.value || exporting.value) return
+  exporting.value = { ...target }
   contextMenu.value = undefined
 }
 const viewTarget = computed(() => {
@@ -684,6 +685,7 @@ watch(databaseActive, active => {
     </div>
     <div class="session-body" :style="{ gridTemplateColumns: searchSide ? 'min(' + sidebar + 'px, 38%) 4px minmax(0, 1fr)' : 'minmax(0, 1fr)' }">
       <ObjectBrowser ref="browser" :key="engine" v-show="searchSide" initially-collapsed :session="session" :revision="objectsRevision" :request="metadata" :disabled="navigationBlocked" :busy="metadataBlocked"
+        :export-blocked="exportBlocked" @export-tables="exportTables"
         :visible="searchSide && databaseActive" :load-description="loadDescription" :description-for="descriptionFor" :create-native="createNative"
         :can-locate="!!tab?.table || !!result?.references?.length" @locate="locateResult()" @preview="openPreview"
         @refresh="resetMetadata" @update="items => objects = items" @open="openObject" @query="createQuery" @generate="insertQuery"
@@ -879,7 +881,7 @@ watch(databaseActive, active => {
           <Settings2 :size="14" />连接属性
         </button>
         <button v-if="tableTarget" role="menuitem" :disabled="gridBusy" @click="openPreview(tableTarget)"><ListTree :size="14" />结构预览</button>
-        <button v-if="exportTarget" role="menuitem" :disabled="exportBlocked" @click="exportTable"><Download :size="14" />导出整表数据</button>
+        <button v-if="exportTarget" role="menuitem" :disabled="exportBlocked" @click="exportTables(exportTarget)"><Download :size="14" />导出整表数据</button>
         <template v-if="tableTarget && baseTable(tableTarget)">
           <button role="menuitem" :disabled="busy" @click="tableAction('view')"><View :size="14" />转为视图</button>
           <button role="menuitem" :disabled="busy || readOnly" @click="tableAction('alter')"><TableProperties :size="14" />结构变更</button>
@@ -912,7 +914,7 @@ watch(databaseActive, active => {
       </div>
     </Teleport>
     <ConnectionProperties v-if="properties && active" :session="session" :agent="agent" @saved="emit('renamed', $event)" @close="properties = false" />
-    <TableExportDialog v-if="exporting" :table="exporting" :session="session" :engine="engine" :busy="exportBlocked"
+    <TableExportDialog v-if="exporting" :target="exporting" :session="session" :engine="engine" :busy="exportBlocked"
       @running="setGridBusy" @close="exporting = undefined" />
     <RedisMonitor v-if="monitoring && databaseActive && engine === 'redis'" :key="session.connection.sessionId"
       :name="profile.name" :mode="profile.options?.redisMode" :request="metadata" :busy="metadataBlocked" @close="monitoring = false" />

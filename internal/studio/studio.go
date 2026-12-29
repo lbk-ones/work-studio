@@ -32,6 +32,7 @@ type Studio struct {
 	wg                  sync.WaitGroup
 	agents              *agentConnections
 	agentDeployCancel   context.CancelFunc
+	agentSetupTasks     []*agentSetupJob
 	sshSessions         map[string]*sshSession
 	databaseProfileOps  map[string]bool
 }

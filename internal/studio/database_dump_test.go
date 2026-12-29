@@ -25,6 +25,7 @@ func TestDatabaseDumpArguments(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	cmd, _ = cmd.batch("pg_dump", []p.DBObject{table}, false)
 	if cmd.name != "pg_dump" || strings.Contains(strings.Join(cmd.args, " "), secret) {
 		t.Fatal("incorrect program or credentials exposed on command line")
 	}
@@ -46,6 +47,7 @@ func TestDatabaseDumpArguments(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		cmd, _ = cmd.batch(tc.name, []p.DBObject{table}, false)
 		if cmd.name != tc.name || cmd.args[0] != "--no-defaults" || !slices.Equal(cmd.args[len(cmd.args)-3:], []string{"--", table.Catalog, table.Name}) ||
 			!slices.Contains(cmd.env, "MYSQL_PWD="+secret) || strings.Contains(strings.Join(cmd.args, " "), secret) {
 			t.Fatal(tc.name, "incorrect target, option boundary or password handling")
@@ -58,13 +60,71 @@ func TestDatabaseDumpArguments(t *testing.T) {
 	}
 }
 
+func TestDatabaseDumpFolderBatches(t *testing.T) {
+	profile := DatabaseProfile{Host: "localhost", Port: 5432, User: "alice", Database: "shop"}
+	for _, engine := range []string{"postgresql", "mysql", "mariadb"} {
+		t.Run(engine, func(t *testing.T) {
+			tables := make([]p.DBObject, 1300)
+			expected := make([]string, len(tables))
+			for i := range tables {
+				name := fmt.Sprintf(`--图书.%d" *_?\`, i)
+				tables[i] = p.DBObject{Type: "TABLE", Catalog: "shop", Name: name}
+				expected[i] = name
+				if engine == "postgresql" {
+					tables[i].Schema = `s".*`
+					expected[i] = fmt.Sprintf(`--table="s"".*"."--图书.%d"" *_?\"`, i)
+				}
+			}
+			base, err := databaseDumpCommand("", engine, profile, tables[0], "", "")
+			if err != nil {
+				t.Fatal(err)
+			}
+			var actual []string
+			batches := 0
+			for len(tables) != 0 {
+				cmd, n := base.batch(base.name, tables, true)
+				if n <= 0 || n > len(tables) || !slices.Equal(base.args, cmd.args[:len(base.args)]) {
+					t.Fatal("invalid batch or connection arguments")
+				}
+				if size := len(strings.Join(cmd.args, " ")); size > 32766 {
+					t.Fatalf("batch too large: %d", size)
+				}
+				actual = append(actual, cmd.args[len(base.args):]...)
+				tables = tables[n:]
+				batches++
+			}
+			if batches <= 1 || !slices.Equal(actual, expected) {
+				t.Fatalf("unexpected targets in %d batches", batches)
+			}
+			single := p.DBObject{Name: "one", Schema: "public"}
+			cmd, n := base.batch(base.name, []p.DBObject{single}, true)
+			if n != 1 || engine == "postgresql" && cmd.args[len(cmd.args)-1] != `--table="public"."one"` {
+				t.Fatal("a folder with one table must not expand children")
+			}
+			single.Name = strings.Repeat("a", 32767)
+			if _, n := base.batch(base.name, []p.DBObject{single}, true); n != 0 {
+				t.Fatal("oversized argument accepted")
+			}
+		})
+	}
+}
+
 func TestDatabaseDumpRejectsAmbiguousTargets(t *testing.T) {
+	s := &Studio{}
+	for _, tables := range [][]p.DBObject{
+		nil, {{Name: "a"}, {Name: "b\nc"}},
+		{{Schema: "app", Name: "a"}, {Schema: "other", Name: "a"}},
+		{{Catalog: "db1", Name: "a"}, {Catalog: "db2", Name: "a"}},
+	} {
+		if err := s.dumpDatabaseTables(t.Context(), nil, tables, true, nil); err == nil {
+			t.Fatal("accepted invalid folder targets", tables)
+		}
+	}
 	for _, tc := range []struct{ engine, db, catalog, schema, name string }{
 		{"postgresql", "db", "other", "public", "books"},
 		{"postgresql", "db", "db", "", "books"},
 		{"postgresql", "host=elsewhere", "", "public", "books"},
 		{"mysql", "db", "db", "different", "books"},
-		{"mariadb", "db", "db", "", "a\nb"},
 		{"sqlite", ":memory:", "main", "", "books"},
 		{"sqlite", "db", "attached", "", "books"},
 		{"sqlite", "../db", "main", "", "books"},
@@ -104,7 +164,7 @@ func TestDatabaseDumpRemoteSessionRejected(t *testing.T) {
 		p.ID(): {databases: map[string]*databaseHandle{"session": handle}},
 	}}}
 	tr := &databaseTransfer{session: handle, progress: DatabaseFileProgress{SessionID: "session"}}
-	err := s.dumpDatabaseTable(t.Context(), tr, p.DBObject{Name: "table"}, nil)
+	err := s.dumpDatabaseTables(t.Context(), tr, []p.DBObject{{Name: "table"}}, false, nil)
 	if err == nil || !strings.Contains(err.Error(), "本机直连") {
 		t.Fatal(err)
 	}

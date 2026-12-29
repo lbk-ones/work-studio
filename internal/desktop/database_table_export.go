@@ -11,19 +11,7 @@ import (
 )
 
 func (s *Service) DatabaseExportTable(ctx context.Context, id string, table p.DBObject, method string) (*studio.DatabaseFileProgress, error) {
-	var render studio.DatabaseInsertRenderer
-	switch method {
-	case "tool":
-	case "insert":
-		render = func(ctx context.Context, out io.Writer, columns []p.DBColumn, rows [][]*string) error {
-			return s.formatInsertPage(ctx, out, DatabaseInsertPage{Columns: columns, Rows: rows}, func(token string) {
-				s.app.Event.Emit("database:insert:"+id, token)
-			})
-		}
-	default:
-		return nil, errors.New("请选择整表导出方式")
-	}
-	path, err := s.databaseExportPath(table.Name, "sql")
+	path, render, err := s.prepareTableExport(id, table.Name, method)
 	if err != nil || path == "" {
 		return nil, err
 	}
@@ -31,7 +19,41 @@ func (s *Service) DatabaseExportTable(ctx context.Context, id string, table p.DB
 	return &value, err
 }
 
+func (s *Service) DatabaseExportTables(ctx context.Context, id, catalog, schema, method string) (*studio.DatabaseFileProgress, error) {
+	name := "tables"
+	if catalog != "" {
+		name += "-" + catalog
+	}
+	if schema != "" {
+		name += "-" + schema
+	}
+	path, render, err := s.prepareTableExport(id, name, method)
+	if err != nil || path == "" {
+		return nil, err
+	}
+	value, err := s.core.DatabaseExportTables(ctx, path, id, catalog, schema, render, s.databaseProgress)
+	return &value, err
+}
+
+func (s *Service) prepareTableExport(id, name, method string) (string, studio.DatabaseInsertRenderer, error) {
+	var render studio.DatabaseInsertRenderer
+	switch method {
+	case "tool":
+	case "insert":
+		render = func(ctx context.Context, out io.Writer, table p.DBObject, columns []p.DBColumn, rows [][]*string) error {
+			return s.formatInsertPage(ctx, out, DatabaseInsertPage{Table: table, Columns: columns, Rows: rows}, func(token string) {
+				s.app.Event.Emit("database:insert:"+id, token)
+			})
+		}
+	default:
+		return "", nil, errors.New("请选择表数据导出方式")
+	}
+	path, err := s.databaseExportPath(name, "sql")
+	return path, render, err
+}
+
 type DatabaseInsertPage struct {
+	Table   p.DBObject   `json:"table"`
 	Columns []p.DBColumn `json:"columns"`
 	Rows    [][]*string  `json:"rows"`
 }

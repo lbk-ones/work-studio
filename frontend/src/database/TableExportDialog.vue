@@ -1,35 +1,51 @@
 <script setup lang="ts">
-import { computed, inject, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, inject, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
 import { Events } from '@wailsio/runtime'
 import { Download, LoaderCircle, Square, Table2 } from 'lucide-vue-next'
 import Modal from '../components/Modal.vue'
 import { api, errorText, useStudio, type DatabaseFileProgress } from '../studio'
 import { localDatabaseID, type DBObject } from './api'
-import { qualified } from './dialect'
+import { qualified, quote, scopeNames } from './dialect'
 import { insertBatches } from './gridSql'
+import type { Scope } from './metadata'
 import type { Session } from './workspace'
 
-const props = defineProps<{ table: DBObject, session: Session, engine: string, busy: boolean }>()
+const props = defineProps<{ target: DBObject | Scope, session: Session, engine: string, busy: boolean }>()
 const emit = defineEmits<{ running: [busy: boolean], close: [] }>()
 const active = inject('databaseActive', ref(true))
 const store = useStudio()
 const id = props.session.connection.sessionId
 const { profile } = props.session
+const { target, engine } = props
+const table = 'name' in target ? target : undefined
+const scope = scopeNames(engine, target).map(part => quote(engine, part)).join(' / ') || profile.database || '默认命名空间'
 const tools: Record<string, string> = { mysql: 'mysqldump', mariadb: 'mariadb-dump', postgresql: 'pg_dump 16+', sqlite: 'sqlite3' }
-const tool = tools[props.engine]
+const tool = tools[engine]
+const sqliteFile = profile.database !== ':memory:' && !profile.hasPassword && (!target.catalog || target.catalog === 'main') && !target.schema
 const unavailable = profile.agentId !== localDatabaseID ? 'Agent 连接请通过当前会话生成 INSERT 语句。'
   : !tool ? '当前数据库暂未接入官方导出工具。'
-  : props.engine === 'sqlite' && (profile.database === ':memory:' || profile.hasPassword) ? 'sqlite3 仅支持未加密的本机数据库文件。'
+  : engine === 'sqlite' && !sqliteFile ? 'sqlite3 仅支持本机未加密文件的 main 库。'
   : ''
 const method = ref<'insert' | 'tool'>('insert')
 const running = ref(false)
 const stopping = ref(false)
-const progress = ref(0)
+const progress = shallowRef<DatabaseFileProgress>()
+const status = computed(() => {
+  if (stopping.value) return '正在停止…'
+  const data = progress.value
+  const parts = [data?.table ? '正在导出 ' + data.table : '正在导出…']
+  if (!table && data?.totalTables) parts.push(`已完成 ${data.tables ?? 0} / ${data.totalTables} 张表`)
+  if (data?.rows) parts.push(data.rows.toLocaleString() + ' 行')
+  return parts.join(' · ')
+})
 const issue = ref('')
 const disabled = computed(() => props.busy || running.value)
 watch(method, () => { issue.value = '' })
 watch(active, visible => { if (!visible && !running.value) emit('close') })
-watch(() => props.session.connection.sessionId, () => emit('close'))
+watch(() => props.session.connection.sessionId, () => {
+  if (running.value) void stop()
+  else emit('close')
+})
 
 async function stop() {
   if (!running.value || stopping.value) return
@@ -42,21 +58,22 @@ onBeforeUnmount(() => { void stop() })
 async function start() {
   if (disabled.value || !active.value || (method.value === 'tool' && unavailable)) return
   issue.value = ''
-  progress.value = 0
+  progress.value = undefined
   running.value = true
   emit('running', true)
   let omitted = 0
   const offProgress = Events.On('database:file', event => {
     const data = event.data as DatabaseFileProgress
-    if (data?.sessionId === id) progress.value = data.rows
+    if (data?.sessionId === id) progress.value = data
   })
   const offPage = Events.On('database:insert:' + id, async event => {
     const token = String(event.data)
     try {
       const page = await api.DatabaseReadInsertPage(token)
       const rows = page.rows?.map(row => row ?? []) ?? []
-      for (const part of insertBatches(props.engine, props.table, page.columns ?? [], rows)) {
-        omitted = part.omitted
+      for (const part of insertBatches(engine, page.table, page.columns ?? [], rows)) {
+        // The count is per table, repeated on each page. Across tables just remember whether any were skipped.
+        omitted ||= part.omitted
         await api.DatabaseWriteInsertPage(token, part.sql + '\n', part.more, '')
       }
     } catch (error) {
@@ -65,28 +82,33 @@ async function start() {
     }
   })
   try {
-    const result = await api.DatabaseExportTable(id, props.table, method.value)
+    const result = table ? await api.DatabaseExportTable(id, table, method.value)
+      : await api.DatabaseExportTables(id, target.catalog, target.schema, method.value)
     if (!result) return
-    store.tell(method.value === 'tool' ? tool + ' 已导出整表数据' :
-      '已导出 ' + result.rows.toLocaleString() + ' 行 INSERT 语句' + (omitted ? '，已跳过 ' + omitted + ' 个自动生成列' : ''))
+    const count = result.tables === undefined ? '所有表' : result.tables.toLocaleString() + ' 张表'
+    const skipped = omitted ? '，已跳过' + (table ? ' ' + omitted + ' 个' : '') + '自动生成列' : ''
+    if (method.value === 'tool') store.tell(tool + ' 已导出' + (table ? '整表数据' : ` ${count}的数据`))
+    else store.tell('已导出 ' + (table ? '' : count + '，') + result.rows.toLocaleString() + ' 行 INSERT 语句' + skipped)
     emit('close')
   } catch (error) {
     issue.value = stopping.value ? '已停止导出，原文件未变更。' : errorText(error)
+    if (!active.value && !stopping.value) store.tell('导出失败 · ' + issue.value)
   } finally {
     offProgress()
     offPage()
     running.value = stopping.value = false
     emit('running', false)
-    if (!active.value) emit('close')
+    if (!active.value || props.session.connection.sessionId !== id) emit('close')
   }
 }
 </script>
 
 <template>
-  <Modal v-if="active" title="导出整表数据" :busy="running" @close="emit('close')">
+  <Modal v-if="active" :title="table ? '导出整表数据' : '导出所有表数据'" :busy="running" @close="emit('close')">
     <div class="export-panel">
-      <strong><Table2 :size="16" />{{ qualified(engine, table) }}</strong>
-      <p>导出全部行到本机 SQL 文件，忽略当前分页、筛选和排序。</p>
+      <strong><Table2 :size="16" />{{ table ? qualified(engine, table) : scope }}</strong>
+      <p v-if="table">导出全部行到本机 SQL 文件，忽略当前分页、筛选和排序。</p>
+      <p v-else>将此目录下所有表的全部数据保存到本机的一个 SQL 文件，不含视图。忽略当前搜索、筛选和分页。</p>
       <label :class="{ selected: method === 'tool' }">
         <input v-model="method" type="radio" value="tool" :disabled="disabled || !!unavailable" />
         <span>官方导出工具<small>{{ unavailable || '使用本机 PATH 中的 ' + tool + ' 独立连接，仅读取已提交的数据。' }}</small></span>
@@ -96,9 +118,7 @@ async function start() {
         <span>生成 INSERT 语句<small>通过当前共享连接逐页读取。每行生成一条语句，跳过生成列和 SQL Server 自增列。</small></span>
       </label>
       <p v-if="method === 'insert' && session.transaction" class="db-warning">共享连接正在事务中，导出内容可能包含未提交的修改。</p>
-      <p v-if="running" role="status"><LoaderCircle class="db-spin" :size="14" />{{ stopping ? '正在停止…' : '正在导出…' }}
-        <template v-if="progress">{{ progress.toLocaleString() }} 行</template>
-      </p>
+      <p v-if="running" role="status"><LoaderCircle class="db-spin" :size="14" />{{ status }}</p>
       <p v-if="issue" role="alert" class="db-warning">{{ issue }}</p>
     </div>
     <template #footer>

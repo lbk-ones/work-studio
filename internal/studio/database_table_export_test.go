@@ -1,6 +1,7 @@
 package studio
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -14,6 +15,160 @@ import (
 	"work-studio/internal/agentruntime"
 	p "work-studio/pkg/agentprotocol"
 )
+
+func TestListExportTablesUsesFolderAndAllPages(t *testing.T) {
+	var offsets []int
+	tables, err := listExportTables("doris", "db.one", "external", func(req p.DBRequest) (p.DBResponse, error) {
+		if req.Catalog != "db.one" || req.Schema != "external" || req.Search != "" || req.Table != "" ||
+			req.ObjectType != "TABLE" || req.Action != "tables" || req.Limit <= 0 {
+			t.Fatalf("unexpected listing request: %+v", req)
+		}
+		offsets = append(offsets, req.Offset)
+		switch req.Offset {
+		case 0:
+			return p.DBResponse{More: true, Objects: []p.DBObject{
+				{Type: "BASE TABLE", Name: "a.b"}, {Type: "VIEW", Name: "v"},
+			}}, nil
+		case 2:
+			return p.DBResponse{More: true, Objects: []p.DBObject{{Type: "MATERIALIZED VIEW", Name: "mv"}}}, nil
+		case 3:
+			return p.DBResponse{Objects: []p.DBObject{
+				{Type: "TABLE", Name: "A.B", Catalog: "db.one", Schema: "external"},
+				{Type: "FOREIGN TABLE", Name: "other"},
+			}}, nil
+		}
+		t.Fatalf("bad offset: %d", req.Offset)
+		return p.DBResponse{}, nil
+	})
+	if err != nil || len(offsets) != 3 || len(tables) != 2 || tables[0].Name != "a.b" || tables[1].Name != "A.B" {
+		t.Fatal(tables, offsets, err)
+	}
+	if got, _ := databaseTargetName("doris", "", tables[0]); got != "`external`.`db.one`.`a.b`" {
+		t.Fatal(got)
+	}
+}
+
+func TestListExportTablesRejectsIncompleteOrWrongScope(t *testing.T) {
+	for _, page := range []p.DBResponse{
+		{}, {More: true}, {Truncated: true},
+		{Objects: []p.DBObject{{Name: "v", Type: "VIEW"}}},
+		{Objects: []p.DBObject{{Name: "a", Type: "TABLE", Schema: "another"}}},
+		{Objects: []p.DBObject{{Name: "a", Type: "TABLE", Catalog: "elsewhere"}}},
+		{More: true, Objects: []p.DBObject{{Name: "a", Type: "TABLE"}}},
+		{More: true, Objects: []p.DBObject{{Name: "v", Type: "VIEW"}}},
+	} {
+		n := 0
+		_, err := listExportTables("postgresql", "app", "public", func(req p.DBRequest) (p.DBResponse, error) {
+			n++
+			if n > 2 {
+				t.Fatal("listing did not terminate")
+			}
+			return page, nil
+		})
+		if err == nil {
+			t.Fatal("invalid listing accepted", page)
+		}
+	}
+}
+
+func TestDatabaseExportTablesSQLite(t *testing.T) {
+	s, _ := localJDBCStudio(t)
+	ctx := t.Context()
+	_, opened := connectTestDatabase(t, s, agentruntime.LocalDatabaseID, databaseServerSpec{
+		Engine: "sqlite", DriverID: "sqlite@3.53.4.0", Database: "folder.sqlite",
+	})
+	id := opened.SessionID
+	run := func(sql string) {
+		t.Helper()
+		if _, err := s.DatabaseRun(ctx, id, p.DBRequest{Action: "query", SQL: sql}); err != nil {
+			t.Fatal(sql, err)
+		}
+	}
+	dir := t.TempDir()
+	path := filepath.Join(dir, "folder.sql")
+	if err := os.WriteFile(path, []byte("original"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	render := func(_ context.Context, out io.Writer, table p.DBObject, cols []p.DBColumn, rows [][]*string) error {
+		if table.Catalog != "main" || table.Schema != "" || len(rows) == 0 || len(rows) > p.DatabasePageLimit {
+			t.Fatal("wrong page", table, len(rows))
+		}
+		if table.Name == "a.items" && (len(cols) != 2 || !cols[1].Generated) ||
+			table.Name == "b" && (len(cols) != 1 || cols[0].Name != "other") {
+			t.Fatal("incorrect description", table, cols)
+		}
+		target, _ := databaseTargetName("sqlite", "", table)
+		for _, row := range rows {
+			if _, err := fmt.Fprintf(out, "INSERT INTO %s VALUES(%s);\n", target, *row[0]); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	checkOriginal := func() {
+		t.Helper()
+		if data, err := os.ReadFile(path); err != nil || string(data) != "original" {
+			t.Fatal("previous file changed", err)
+		}
+		if files, _ := filepath.Glob(filepath.Join(dir, ".database-export-*")); len(files) != 0 {
+			t.Fatal("temporary files leaked", files)
+		}
+	}
+	if _, err := s.DatabaseExportTables(ctx, path, id, "main", "", render, nil); err == nil {
+		t.Fatal("empty folder was accepted")
+	}
+	checkOriginal()
+	const first = `CREATE TABLE "a.items"(id INTEGER, doubled INT AS (id * 2));`
+	const second = `CREATE TABLE b(other INTEGER);`
+	run(first)
+	run(second)
+	run("CREATE TABLE empty_table(id INTEGER)")
+	run(`CREATE VIEW v AS SELECT * FROM "a.items"`)
+	run(`WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<1001) INSERT INTO "a.items" SELECT i FROM n`)
+	run("INSERT INTO b VALUES(1002)")
+	for _, stop := range []bool{false, true} {
+		fail := func(ctx context.Context, out io.Writer, table p.DBObject, cols []p.DBColumn, rows [][]*string) error {
+			if table.Name == "b" {
+				if stop {
+					s.DatabaseStopTransfer(id)
+				} else {
+					return errors.New("render failed")
+				}
+			}
+			return render(ctx, out, table, cols, rows)
+		}
+		_, err := s.DatabaseExportTables(ctx, path, id, "main", "", fail, nil)
+		if err == nil || (stop && !errors.Is(err, context.Canceled)) || (!stop && !strings.Contains(err.Error(), `"b"`)) {
+			t.Fatal("failure on second table", stop, err)
+		}
+		checkOriginal()
+	}
+	cli, _ := exec.LookPath("sqlite3")
+	for _, write := range []DatabaseInsertRenderer{render, nil} {
+		if write == nil && cli == "" {
+			t.Log("sqlite3 unavailable, checked INSERT mode only")
+			continue
+		}
+		var last DatabaseFileProgress
+		got, err := s.DatabaseExportTables(ctx, path, id, "main", "", write, func(p DatabaseFileProgress) { last = p })
+		if err != nil || got.TotalTables != 3 || got.Tables != 3 || last != got || write != nil && got.Rows != 1002 {
+			t.Fatal("folder export", got, last, err)
+		}
+		data, err := os.ReadFile(path)
+		if err != nil || bytes.Count(data, []byte("INSERT INTO")) != 1002 {
+			t.Fatal("unexpected row count", err)
+		}
+		if cli != "" {
+			cmd := exec.CommandContext(ctx, cli, "-batch", "-bail", "-init", os.DevNull, ":memory:")
+			cmd.Stdin = io.MultiReader(strings.NewReader(first+second+"\n"), bytes.NewReader(data),
+				strings.NewReader(`SELECT COUNT(*),MAX(doubled),(SELECT other FROM b) FROM "a.items";`))
+			out, err := cmd.CombinedOutput()
+			if err != nil || strings.TrimSpace(string(out)) != "1001|2002|1002" {
+				t.Fatalf("round trip failed: %s %v", out, err)
+			}
+		}
+	}
+}
 
 func TestDatabaseRenameLabels(t *testing.T) {
 	s, err := Open(t.TempDir(), nil)
@@ -83,9 +238,9 @@ func TestDatabaseTableExportSQLite(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "sales.sql")
 	pages := 0
-	write := func(_ context.Context, out io.Writer, cols []p.DBColumn, rows [][]*string) error {
+	write := func(_ context.Context, out io.Writer, table p.DBObject, cols []p.DBColumn, rows [][]*string) error {
 		pages++
-		if len(cols) != 3 || !cols[2].Generated || cols[0].Name != "id" || len(rows) > p.DatabasePageLimit {
+		if table != target || len(cols) != 3 || !cols[2].Generated || cols[0].Name != "id" || len(rows) > p.DatabasePageLimit {
 			t.Fatalf("unexpected page with %d rows and columns %+v", len(rows), cols)
 		}
 		for _, row := range rows {

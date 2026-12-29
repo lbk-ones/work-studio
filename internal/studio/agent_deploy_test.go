@@ -62,6 +62,7 @@ systemctl() {
   case "$*" in
     *is-active*) return 0 ;;
     *MainPID*) echo "$checks" ;;
+    *SubState*) echo running ;;
     *) exit 2 ;;
   esac
 }
@@ -78,6 +79,61 @@ systemctl() {
 			t.Fatalf("match=%t: %v %s", match, err, out)
 		}
 	}
+}
+
+func TestDeployLaunchDiagnostics(t *testing.T) {
+	sh := deployTestShell(t)
+	service := deployHost{dir: "/home/dev/workstudio-agent-7654", service: "workstudio-agent-7654.service"}
+	// No raw command output or journal entries should cross the SSH channel.
+	const stub = `date() { echo 12345; }
+timeout() { [ "$1" = 2s ] || exit 90; shift; "$@"; }
+journalctl() {
+  [ "$*" = "--user -u workstudio-agent-7654.service --no-pager -o cat -n 40 --since @12345" ] || exit 90
+  printf '%s\n' "$LOG"
+}
+`
+	for _, tc := range []struct {
+		log    string
+		status int
+	}{
+		{"neither $XDG_CONFIG_HOME nor $HOME are defined", 51},
+		{"listen for Agent connections: listen tcp :7654: bind: address already in use", 52},
+		{"read Agent configuration: open agent.json: permission denied", 53},
+		{"read Agent configuration: invalid JSON", 54},
+		{"tls: failed to find any PEM data in certificate input", 54},
+		{"Agent data directory already in use", 55},
+		{"unknown deployment failure", 1},
+	} {
+		t.Run(tc.log, func(t *testing.T) {
+			script := service.launchScript("echo 'sensitive status' >&2; exit 1", false)
+			cmd := exec.CommandContext(t.Context(), sh, "-c", stub+script)
+			cmd.Env = append(os.Environ(), "LOG="+tc.log+" sensitive details")
+			output, err := cmd.CombinedOutput()
+			exit, ok := errors.AsType[*exec.ExitError](err)
+			if !ok || exit.ExitCode() != tc.status || len(output) != 0 {
+				t.Fatalf("expected status %d without output, got %v (%d bytes)", tc.status, err, len(output))
+			}
+		})
+	}
+	directory := t.TempDir()
+	run := func(script string, status int) {
+		t.Helper()
+		cmd := exec.CommandContext(t.Context(), sh, "-c", script)
+		cmd.Dir = directory
+		output, err := cmd.CombinedOutput()
+		if cmd.ProcessState == nil || cmd.ProcessState.ExitCode() != status || len(output) != 0 {
+			t.Fatalf("expected status %d without output, got %v (%d bytes)", status, err, len(output))
+		}
+	}
+	run(stub+service.launchScript("echo 'Agent started'; exit 0", false), 0)
+	// Exit immediately on a crash loop instead of waiting out every retry.
+	run(`sleep() { exit 92; }
+systemctl() { case "$*" in *SubState*) echo auto-restart ;; *) return 1 ;; esac; }
+`+service.waitForService(), 1)
+	background := deployHost{}
+	run(background.launchScript("echo 'address already in use' >agent.log; exit 1", false), 52)
+	run(background.launchScript("echo 'unrecognized error with a secret' >>agent.log; exit 1", true), 1)
+	run(background.launchScript("echo 'read Agent configuration: invalid syntax' >>agent.log; exit 1", true), 54)
 }
 
 func TestDeployHost(t *testing.T) {
@@ -104,6 +160,12 @@ func TestDeployHost(t *testing.T) {
 	if err != nil || user.arch != "arm64" || !strings.Contains(user.systemctl(), "--user") ||
 		!strings.Contains(user.unit(), "WantedBy=default.target") || !strings.Contains(user.unit(), "WorkingDirectory=/home/dev/workstudio-agent-30000") {
 		t.Fatalf("user service: %+v, %v", user, err)
+	}
+	for _, target := range []deployHost{root, user} {
+		if !strings.Contains(target.unit(), "Environment=WORK_STUDIO_AGENT_HOME="+target.dir+"\n") ||
+			!strings.Contains(target.unit(), "ExecStart="+target.dir+"/workstudio-agent --home "+target.dir+"\n") {
+			t.Fatalf("unit must pass the same directory to old and new Agents: %s", target.unit())
+		}
 	}
 	background, err := parseDeployHost("Linux\narm64\n1001\n/home/dev\n", "30000", false)
 	if err != nil || background.service != "" {
@@ -329,7 +391,7 @@ func testAgentSSHDeployment(t *testing.T, shellEnabled *bool, replaceAutostart b
 			return nil
 		case strings.Contains(cmd, "[ -f agent.log ]") && strings.Contains(cmd, "command -v nohup"):
 			return nil
-		case strings.Contains(cmd, "old=./workstudio-agent\n") && strings.HasSuffix(cmd, restartBackground):
+		case strings.Contains(cmd, "old=./workstudio-agent\n") && strings.Contains(cmd, restartBackground):
 			restarts.Add(1)
 			return nil
 		case strings.Contains(cmd, "cd "+remote+"/"+updateDir+" && sha256sum --check"):
@@ -456,7 +518,12 @@ func testAgentSSHDeployment(t *testing.T, shellEnabled *bool, replaceAutostart b
 		t.Fatal("denied autostart left the configuration behind")
 	}
 	denyLinger.Store(false)
-	result, err := deploy()
+	var result AgentDeployResult
+	if wantShell && replaceAutostart {
+		result, err = testBackgroundDeployment(t, s, req, *cert, programs), nil
+	} else {
+		result, err = deploy()
+	}
 	if err != nil || result.TestError != "" || result.NodeID != node.ID || result.Directory != remote ||
 		result.Service != unit || !result.UserService || !s.agents.online(node.ID) {
 		t.Fatalf("deployment result: %+v, %v", result, err)
@@ -481,6 +548,24 @@ func testAgentSSHDeployment(t *testing.T, shellEnabled *bool, replaceAutostart b
 		}
 	}
 	checkShell(t, wantShell)
+	if replaceAutostart {
+		// Simulate an earlier installation that had only --home. The same
+		// ownership checks must still allow updates and explicit replacement.
+		current, err := read(unit)
+		line := []byte("Environment=WORK_STUDIO_AGENT_HOME=" + remote + "\n")
+		if err != nil || !bytes.Contains(current, line) {
+			t.Fatalf("missing Agent home in uploaded unit: %v", err)
+		}
+		put := sftp.NewRequest("Put", remote+"/"+unit)
+		put.Flags = 2 | 16 // SSH_FXF_WRITE | SSH_FXF_TRUNC
+		writer, err := files.FilePut.Filewrite(put)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := writer.WriteAt(bytes.Replace(current, line, nil, 1), 0); err != nil {
+			t.Fatal(err)
+		}
+	}
 	if wantShell {
 		t.Run("overwrite", func(t *testing.T) {
 			if err := files.FileCmd.Filecmd(sftp.NewRequest("Mkdir", remote+"/old-data")); err != nil {

@@ -38,26 +38,12 @@ test('connection properties save labels only and leave the live connection untou
   assert.equal(session.connection.sessionId, 'session')
 })
 
-test('table export uses the original table and one INSERT formatter per page, including on a read-only Agent', async t => {
-  const listeners = new Map(), written = [], notices = [], activity = []
-  const table = { catalog: 'db', schema: 'public', name: 'test.table', type: 'TABLE' }
+async function mountExport(t, target, api, agentId = 'agent') {
+  const listeners = new Map(), notices = [], activity = []
   globalThis.tableExportMock = {
     Events: { On(name, fn) { listeners.set(name, fn); return () => listeners.delete(name) } },
     store: { tell: message => notices.push(message) },
-    api: {
-      async DatabaseExportTable(id, target, method) {
-        assert.equal(id, 'session')
-        assert.deepEqual(target, table)
-        assert.equal(method, 'insert')
-        for (const key of ['first', 'second']) await listeners.get('database:insert:session')({ data: key })
-        return { rows: 2 }
-      },
-      async DatabaseReadInsertPage(token) {
-        return { columns: [{ name: 'msg', type: 'VARCHAR' }, { name: 'calc', generated: true }],
-          rows: [[token === 'first' ? "a'b" : null, 'ignored']] }
-      },
-      async DatabaseWriteInsertPage(...args) { written.push(args) },
-    },
+    api,
   }
   t.after(() => { delete globalThis.tableExportMock })
   const Dialog = await databaseComponent(t, 'TableExportDialog', {
@@ -67,12 +53,34 @@ test('table export uses the original table and one INSERT formatter per page, in
     '../studio': `export const { api } = globalThis.tableExportMock
       export const useStudio = () => globalThis.tableExportMock.store, errorText = e => e.message`,
   })
-  const session = { profile: { agentId: 'agent', readOnly: true }, connection: { sessionId: 'session' } }
-  const { all } = mountClient(t, () => h(Dialog, {
-    session, engine: 'postgresql', table, busy: false, onRunning: state => activity.push(state),
+  const session = { profile: { agentId, readOnly: true }, connection: { sessionId: 'session' } }
+  const { all, role } = mountClient(t, () => h(Dialog, {
+    session, engine: 'postgresql', target, busy: false, onRunning: state => activity.push(state),
   }), controls)
+  const content = el => all(el).map(node => node.text).join('').trim()
+  const button = type => all().find(el => el.type === 'button' && el.props.type === type)
+  return { all, role, content, button, listeners, notices, activity }
+}
+
+test('table export uses the original table and one INSERT formatter per page, including on a read-only Agent', async t => {
+  const written = []
+  const table = { catalog: 'db', schema: 'public', name: 'test.table', type: 'TABLE' }
+  const { all, button, listeners, notices, activity } = await mountExport(t, table, {
+    async DatabaseExportTable(id, target, method) {
+      assert.equal(id, 'session')
+      assert.deepEqual(target, table)
+      assert.equal(method, 'insert')
+      for (const key of ['first', 'second']) await listeners.get('database:insert:session')({ data: key })
+      return { rows: 2 }
+    },
+    async DatabaseReadInsertPage(token) {
+      return { table, columns: [{ name: 'msg', type: 'VARCHAR' }, { name: 'calc', generated: true }],
+        rows: [[token === 'first' ? "a'b" : null, 'ignored']] }
+    },
+    async DatabaseWriteInsertPage(...args) { written.push(args) },
+  })
   assert.equal(all().find(el => el.type === 'input' && el.props.value === 'tool').props.disabled, true)
-  await all().find(el => el.type === 'button' && el.props.type === 'primary').props.onClick()
+  await button('primary').props.onClick()
   assert.deepEqual(written, [
     ['first', `INSERT INTO public."test.table" (msg) VALUES ('a''b');\n`, false, ''],
     ['second', 'INSERT INTO public."test.table" (msg) VALUES (NULL);\n', false, ''],
@@ -80,4 +88,73 @@ test('table export uses the original table and one INSERT formatter per page, in
   assert.equal(listeners.size, 0)
   assert.deepEqual(activity, [true, false])
   assert.match(notices[0], /已导出 2 行.*跳过 1 个/)
+})
+
+test('a folder export opens one file and formats each page for its own table, without multiplying skipped columns', async t => {
+  const scope = { catalog: 'db', schema: 'sales.2026' }
+  const calls = [], written = []
+  const { all, content, button, listeners, notices, activity } = await mountExport(t, scope, {
+    async DatabaseExportTables(...args) {
+      calls.push(args)
+      for (const key of ['first', 'second', 'third']) await listeners.get('database:insert:session')({ data: key })
+      return { rows: 3, tables: 2 }
+    },
+    async DatabaseReadInsertPage(token) {
+      const table = { ...scope, type: 'TABLE', name: token === 'third' ? 'other' : 'test.table' }
+      const columns = [{ name: 'msg', type: 'TEXT' }]
+      if (token !== 'third') columns.push({ name: 'calc', generated: true })
+      return { table, columns, rows: [[token]] }
+    },
+    async DatabaseWriteInsertPage(token, sql) { written.push(sql) },
+  })
+  assert.equal(content(all().find(el => el.type === 'strong')), 'db / "sales.2026"')
+  assert.match(content(), /一个 SQL 文件，不含视图/)
+  await button('primary').props.onClick()
+  assert.deepEqual(calls, [['session', 'db', 'sales.2026', 'insert']])
+  assert.deepEqual(written, [
+    `INSERT INTO "sales.2026"."test.table" (msg) VALUES ('first');\n`,
+    `INSERT INTO "sales.2026"."test.table" (msg) VALUES ('second');\n`,
+    `INSERT INTO "sales.2026".other (msg) VALUES ('third');\n`,
+  ])
+  assert.equal(listeners.size, 0)
+  assert.deepEqual(activity, [true, false])
+  assert.match(notices[0], /2 张表.*3 行.*跳过自动生成列/)
+})
+
+test('official folder export reports only its own progress, supports stop and releases busy state for retry', async t => {
+  const pending = Promise.withResolvers(), calls = []
+  const { all, role, content, button, listeners, notices, activity } = await mountExport(t, { catalog: 'db', schema: 'ops' }, {
+    async DatabaseExportTables(...args) {
+      calls.push(args)
+      if (calls.length === 1) return pending.promise
+      if (calls.length === 2) throw Error('pg_dump failed')
+      return { tables: 2 }
+    },
+    async DatabaseStopTransfer(id) {
+      assert.equal(id, 'session')
+      pending.reject(Error('cancelled'))
+    },
+  }, 'local')
+  const tool = all().find(el => el.type === 'input' && el.props.value === 'tool')
+  assert.equal(tool.props.disabled, false)
+  tool.props['onUpdate:modelValue']('tool')
+  await nextTick()
+  const run = button('primary').props.onClick()
+  const progress = listeners.get('database:file')
+  progress({ data: { sessionId: 'session', table: 'books', tables: 1, totalTables: 2 } })
+  progress({ data: { sessionId: 'other', table: 'ignored' } })
+  await nextTick()
+  assert.deepEqual(calls, [['session', 'db', 'ops', 'tool']])
+  assert.match(content(role('status')[0]), /books.*1 \/ 2 张表/)
+  assert.equal(button('primary').props.disabled, true)
+  await button('danger').props.onClick()
+  await run
+  assert.match(content(role('alert')[0]), /已停止导出/)
+  assert.deepEqual(activity, [true, false])
+  assert.equal(listeners.size, 0)
+  await button('primary').props.onClick()
+  assert.match(content(role('alert')[0]), /pg_dump failed/)
+  await button('primary').props.onClick()
+  assert.match(notices[0], /pg_dump.*2 张表/)
+  assert.equal(listeners.size, 0)
 })

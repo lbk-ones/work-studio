@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, reactive, ref, shallowRef, watch } from 'vue'
 import {
-  Activity, Check, ChevronLeft, ChevronRight, Copy, DatabaseZap, FileCode2, Folder, FolderOpen, KeyRound, ListTree, LoaderCircle, Code2,
+  Activity, Check, ChevronLeft, ChevronRight, Copy, DatabaseZap, Download, FileCode2, Folder, FolderOpen, KeyRound, ListTree, LoaderCircle, Code2,
   FoldVertical, Info, LocateFixed, MousePointer2, Plus, RefreshCw, Search, Server, SquareSigma, Table2, TableProperties, View, X,
 } from 'lucide-vue-next'
 import { copyText, errorText } from '../studio'
@@ -35,6 +35,7 @@ const props = withDefaults(defineProps<{
   descriptionFor: (table: DBObject) => Response | undefined
   disabled: boolean
   busy: boolean
+  exportBlocked?: boolean
   canLocate?: boolean
 }>(), { visible: true })
 const emit = defineEmits<{
@@ -50,6 +51,7 @@ const emit = defineEmits<{
   insert: [text: string, relation?: DBObject]
   refresh: []
   refreshFolder: [kind: string, scope: Scope]
+  exportTables: [scope: Scope]
   mock: [table: DBObject]
   tableMenu: [event: MouseEvent | KeyboardEvent, table: DBObject]
   connectionMenu: [event: MouseEvent | KeyboardEvent, reference?: string]
@@ -162,6 +164,13 @@ const createKind = computed(() => {
 })
 const createLabel = engine === 'mongodb' ? '创建集合' : '创建索引'
 const createFolder = computed(() => folders.find(f => f.kind === createKind.value && f.owner === scope.value))
+
+function exportFolder(folder: FolderState) {
+  if (props.disabled || props.busy || props.exportBlocked || folder.loading || !folder.owner || !folders.includes(folder)) return
+  // The contextual menu may belong to a different branch than the active editor.
+  const { catalog, schema } = folder.owner
+  emit('exportTables', { catalog, schema })
+}
 
 function startCreate(folder: FolderState) {
   if (props.disabled || props.busy || folder.loading || folder.kind !== createKind.value ||
@@ -714,7 +723,7 @@ onBeforeUnmount(() => {
               <el-dropdown class="folder-menu" trigger="contextmenu" placement="bottom-start" :tabindex="-1">
                 <!-- The menu sets aria-expanded on its trigger. The folder has its own independent open state. -->
                 <div class="folder-trigger">
-                  <button class="folder" :aria-expanded="folder.open" title="单击展开或收起，右键新建查询或刷新" @click="toggle(folder)">
+                  <button class="folder" :aria-expanded="folder.open" title="单击展开或收起，右键查看更多操作" @click="toggle(folder)">
                     <ChevronRight :size="13" class="caret" /><component :is="folder.open ? FolderOpen : Folder" :size="15" />
                     {{ folder.label }}<span v-if="folder.global" class="folder-scope">{{ folder.global === 'server' ? '管理' : '存储' }}</span>
                     <small v-if="folder.loaded">{{ isKeyFolder(folder) ? folder.entries.length : folder.end }}{{ folder.more ? '+' : '' }}</small>
@@ -730,6 +739,10 @@ onBeforeUnmount(() => {
                 <template #dropdown>
                   <el-dropdown-menu>
                     <el-dropdown-item :disabled="disabled" @click="emit('query', '')"><Plus :size="14" /> 新建查询</el-dropdown-item>
+                    <el-dropdown-item v-if="!native && folder.kind === 'TABLE' && folder.owner"
+                      :disabled="disabled || busy || exportBlocked || folder.loading" @click="exportFolder(folder)">
+                      <Download :size="14" /> 导出所有表数据
+                    </el-dropdown-item>
                     <el-dropdown-item v-if="folder.kind === createKind" :disabled="disabled || busy || folder.loading" @click="startCreate(folder)">
                       <Plus :size="14" /> {{ createLabel }}
                     </el-dropdown-item>

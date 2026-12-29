@@ -117,6 +117,31 @@ export interface AgentSample {
     "diskIO"?: agentprotocol$0.Throughput | null;
 }
 
+export interface AgentSetupStep {
+    "stage": string;
+    "startedAt": number;
+}
+
+/**
+ * Only these display fields leave the worker. Never keep the request, node
+ * password, SSH secret, private key or generated configuration in history.
+ */
+export interface AgentSetupTask {
+    "id": string;
+    "name": string;
+    "address": string;
+    "sshHost": string;
+    "overwrite": boolean;
+    "status": string;
+    "stage": string;
+    "startedAt": number;
+    "finishedAt": number;
+    "steps": AgentSetupStep[] | null;
+    "problem": string;
+    "fingerprint": string;
+    "result": AgentDeployResult;
+}
+
 export interface AgentToolInstall {
     "update": boolean;
     "agentId": string;
@@ -327,6 +352,9 @@ export interface DatabaseExport {
 
 export interface DatabaseFileProgress {
     "sessionId": string;
+    "table"?: string;
+    "tables"?: number;
+    "totalTables"?: number;
     "rows": number;
     "protected": number;
     "elapsedMs": number;

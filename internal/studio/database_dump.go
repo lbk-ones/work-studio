@@ -25,9 +25,23 @@ import (
 // The caller holds the transfer slot and only publishes the file on success.
 // A dump opens an independent connection. Never forward an Agent credential
 // or a webview-supplied host, program, password or client option to a local CLI.
-func (s *Studio) dumpDatabaseTable(ctx context.Context, t *databaseTransfer, table p.DBObject, file *os.File) error {
+func (s *Studio) dumpDatabaseTables(ctx context.Context, t *databaseTransfer, tables []p.DBObject, folder bool, file *os.File) error {
 	if err := ctx.Err(); err != nil {
 		return err
+	}
+	if len(tables) == 0 || (!folder && len(tables) != 1) {
+		return errors.New("请选择要导出的表")
+	}
+	for _, table := range tables {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if table.Catalog != tables[0].Catalog || table.Schema != tables[0].Schema {
+			return errors.New("同一次导出的表必须属于同一数据库和模式")
+		}
+		if table.Name == "" || strings.ContainsAny(table.Name+table.Schema+table.Catalog, "\x00\r\n") {
+			return errors.New("官方导出工具不支持该对象名，请使用 INSERT 导出")
+		}
 	}
 	g := s.agents
 	g.mu.Lock()
@@ -65,30 +79,95 @@ func (s *Studio) dumpDatabaseTable(ctx context.Context, t *databaseTransfer, tab
 			return errors.New("写入导出工具的临时 CA 证书失败")
 		}
 	}
-	cmd, err := databaseDumpCommand(s.root, engine, profile, table, password, ca)
+	base, err := databaseDumpCommand(s.root, engine, profile, tables[0], password, ca)
 	if err != nil {
 		return err
 	}
-	path, err := exec.LookPath(cmd.name)
+	path, err := exec.LookPath(base.name)
 	if err != nil || !filepath.IsAbs(path) || (runtime.GOOS == "windows" && !strings.EqualFold(filepath.Ext(path), ".exe")) {
-		return fmt.Errorf("未找到 %s 可执行程序，请安装官方工具并加入本机 PATH，或使用 INSERT 导出", cmd.name)
+		return fmt.Errorf("未找到 %s 可执行程序，请安装官方工具并加入本机 PATH，或使用 INSERT 导出", base.name)
 	}
-	if engine == "sqlite" {
-		return dumpSQLite(ctx, path, cmd.args, table.Name, file)
+	for len(tables) != 0 {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		cmd, n := base.batch(path, tables, folder)
+		if n == 0 {
+			return fmt.Errorf("表 %q 的导出参数过长，请使用 INSERT 导出", tables[0].Name)
+		}
+		t.progress.Table = tables[0].Name
+		t.update(0, false)
+		if engine == "sqlite" {
+			err = dumpSQLite(ctx, path, cmd.args, tables[0].Name, file)
+		} else {
+			err = cmd.run(ctx, path, file)
+		}
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		if err != nil {
+			if n == 1 {
+				return fmt.Errorf("导出表 %q 失败，%w", tables[0].Name, err)
+			}
+			return fmt.Errorf("导出 %q 等 %d 张表失败，%w", tables[0].Name, n, err)
+		}
+		t.progress.Tables += n
+		t.progress.Table = tables[n-1].Name
+		tables = tables[n:]
+		if len(tables) > 0 {
+			if _, err := file.WriteString("\n"); err != nil {
+				return err
+			}
+		}
 	}
-	return cmd.run(ctx, path, file)
+	return nil
 }
 
 type dumpCommand struct {
-	name string
-	args []string
-	env  []string
+	name  string
+	args  []string
+	env   []string
+	input io.Reader
+}
+
+// Keep as many tables as possible in one transaction. A Windows command line
+// fits 32767 UTF-16 units including NUL. Twice the UTF-8 length plus quotes
+// and a space bounds the escaped size even for trailing slashes and quotes.
+func (cmd dumpCommand) batch(path string, tables []p.DBObject, folder bool) (dumpCommand, int) {
+	if cmd.name == "sqlite3" {
+		return cmd, 1
+	}
+	cost := func(arg string) int { return len(arg)*2 + 3 }
+	remaining := 32766 - cost(path)
+	for _, arg := range cmd.args {
+		remaining -= cost(arg)
+	}
+	for i, table := range tables {
+		arg := table.Name
+		if cmd.name == "pg_dump" {
+			// The folder already lists each inheritance child and partition in
+			// this schema. Expanding them here would duplicate data across
+			// batches and could include a child from an unselected schema.
+			pattern, _ := databaseTargetName("postgresql", "", table)
+			if folder {
+				arg = "--table=" + pattern
+			} else {
+				arg = "--table-and-children=" + pattern
+			}
+		}
+		if remaining < cost(arg) {
+			return cmd, i
+		}
+		remaining -= cost(arg)
+		cmd.args = append(cmd.args, arg)
+	}
+	return cmd, len(tables)
 }
 
 func (cmd dumpCommand) run(ctx context.Context, path string, out io.Writer) error {
 	// A CLI diagnostic can contain connection details or data. Do not include
 	// stderr, the environment or the command line in the desktop error.
-	err := process.Run(ctx, path, "", cmd.args, cmd.env, out, io.Discard)
+	err := process.RunWithInput(ctx, path, "", cmd.args, cmd.env, cmd.input, out, io.Discard)
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
@@ -103,9 +182,6 @@ func (cmd dumpCommand) run(ctx context.Context, path string, out io.Writer) erro
 
 func databaseDumpCommand(root, engine string, v DatabaseProfile, table p.DBObject, password, ca string) (dumpCommand, error) {
 	var cmd dumpCommand
-	if table.Name == "" || strings.ContainsAny(table.Name+table.Schema+table.Catalog, "\x00\r\n") {
-		return cmd, errors.New("官方导出工具不支持该对象名，请使用 INSERT 导出")
-	}
 	if engine == "sqlite" {
 		if v.Database == ":memory:" || (table.Catalog != "" && table.Catalog != "main") || table.Schema != "" || password != "" {
 			return cmd, errors.New("sqlite3 仅支持未加密文件的 main 库，请使用 INSERT 导出其他表")
@@ -133,11 +209,8 @@ func databaseDumpCommand(root, engine string, v DatabaseProfile, table p.DBObjec
 		if table.Schema == "" || v.Database == "" || (table.Catalog != "" && table.Catalog != v.Database) {
 			return cmd, errors.New("pg_dump 需要当前数据库中带模式名的表")
 		}
-		// Double-quoted psql patterns match literally, including dots, case,
-		// wildcards and embedded quotes. Include partitions as of pg_dump 16.
-		pattern, _ := databaseTargetName(engine, "", table)
 		cmd.name = "pg_dump"
-		cmd.args = []string{"--data-only", "--no-password", "--strict-names", "--table-and-children=" + pattern,
+		cmd.args = []string{"--data-only", "--no-password", "--strict-names",
 			"--host=" + host, "--port=" + port, "--username=" + v.User, "--dbname=" + v.Database}
 		// Service-file options take precedence over environment variables.
 		// Fail closed if a PGSERVICE inherited from the desktop would replace
@@ -184,7 +257,7 @@ func databaseDumpCommand(root, engine string, v DatabaseProfile, table p.DBObjec
 	if v.SSL && ca != "" {
 		cmd.args = append(cmd.args, "--ssl-ca="+ca)
 	}
-	cmd.args = append(cmd.args, "--", db, table.Name)
+	cmd.args = append(cmd.args, "--", db)
 	return cmd, nil
 }
 
@@ -218,7 +291,7 @@ func dumpSQLite(ctx context.Context, path string, args []string, name string, fi
 	_, quote := databaseTargetName("sqlite", "", p.DBObject{})
 	var schema bytes.Buffer
 	cmd := dumpCommand{name: "sqlite3", args: append([]string{"-json"}, args...)}
-	cmd.args = append(cmd.args, "PRAGMA main.table_xinfo("+quote(name)+");")
+	cmd.input = strings.NewReader("PRAGMA main.table_xinfo(" + quote(name) + ");\n")
 	if err := cmd.run(ctx, path, &schema); err != nil {
 		return err
 	}
@@ -232,6 +305,9 @@ func dumpSQLite(ctx context.Context, path string, args []string, name string, fi
 	var fields []string
 	for _, col := range columns {
 		if col.Hidden == 0 {
+			if strings.ContainsAny(col.Name, "\x00\r\n") {
+				return errors.New("sqlite3 不支持该列名，请使用 INSERT 导出")
+			}
 			fields = append(fields, quote(col.Name))
 		}
 	}
@@ -239,7 +315,14 @@ func dumpSQLite(ctx context.Context, path string, args []string, name string, fi
 		return errors.New("SQLite 表没有可导出的列")
 	}
 	// A dot-command quoted argument uses C escapes, unlike SQL identifiers.
-	dest := strings.NewReplacer(`\`, `\\`, `"`, `\"`).Replace(name)
-	cmd.args = append(args, `.mode insert "`+dest+`"`, "SELECT "+strings.Join(fields, ",")+" FROM main."+quote(name)+";")
+	dest := `"` + strings.NewReplacer(`\`, `\\`, `"`, `\"`).Replace(name) + `"`
+	if strings.HasPrefix(name, "-") {
+		dest = "--tablename " + dest
+	}
+	// The projection of a wide table may exceed the OS command-line limit.
+	// Each command occupies one line. Identifiers containing line breaks are
+	// rejected before writing them to the SQLite CLI's standard input.
+	cmd.args = args
+	cmd.input = strings.NewReader(".mode insert " + dest + "\nSELECT " + strings.Join(fields, ",") + " FROM main." + quote(name) + ";\n")
 	return cmd.run(ctx, path, file)
 }

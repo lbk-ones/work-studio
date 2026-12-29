@@ -1,14 +1,14 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue'
-import { Events } from '@wailsio/runtime'
+import { computed, onMounted, ref, shallowRef, watch } from 'vue'
 import { Check, Copy, FileKey2, FileJson, ShieldCheck, UploadCloud } from 'lucide-vue-next'
 import { agentConfigJSON, agentHTTPSAddress, agentPort, agentTags, databaseSetupIssue, type AgentTemplate } from '../agentSetup'
-import { api, copyText, errorText, useStudio, type AgentCertificate, type AgentDeployResult, type Credential } from '../studio'
+import { api, copyText, errorText, useStudio, type AgentCertificate, type AgentSetupTask, type Credential } from '../studio'
 import Modal from './Modal.vue'
 import AgentConfigHelp from './AgentConfigHelp.vue'
 import { defaultDatabaseConnections } from '../database/connectionPool'
 
-const emit = defineEmits<{ close: [addedID: string] }>()
+const props = defineProps<{ tasks: AgentSetupTask[] }>()
+const emit = defineEmits<{ close: [], started: [] }>()
 const store = useStudio()
 const target = ref('')
 const directory = ref('/etc/workstudio/tls')
@@ -16,9 +16,17 @@ const name = ref('')
 const tags = ref('')
 const max = ref(1)
 const enabled = ref(true)
-const busy = ref<'generate' | 'add' | 'deploy' | 'test'>()
+const busy = ref<'generate' | 'add'>()
 const problem = ref('')
-const addedID = ref('')
+const taskID = ref('')
+const task = computed(() => taskID.value ? props.tasks.find(item => item.id === taskID.value) : undefined)
+const stage = computed(() => task.value?.result.nodeId ? '节点已登记' : task.value?.stage || '已提交后台接入')
+watch(task, current => {
+  if (current?.status === 'FAILED' || current?.status === 'CANCELLED') {
+    problem.value = current.problem || '接入未完成，请检查配置后重试。'
+    taskID.value = ''
+  }
+})
 const copied = ref('')
 const generated = shallowRef<{ target: string; address: string; cert: AgentCertificate; template: AgentTemplate }>()
 const setup = computed(() => generated.value?.target === target.value.trim() ? generated.value : undefined)
@@ -44,31 +52,23 @@ const database = computed(() => ({
 const databaseIssue = computed(() => databaseSetupIssue(database.value))
 const overwrite = ref(false)
 const reviewingOverwrite = ref(false)
-const fingerprint = ref('')
-const progress = ref('')
-const deployment = ref<AgentDeployResult>()
 const json = computed(() => setup.value
   ? agentConfigJSON(setup.value.template, setup.value.address, ssh.value ? undefined : directory.value, shellEnabled.value, database.value)
   : '')
+const preview = computed(() => json.value && JSON.stringify({ ...JSON.parse(json.value), password: '••••••••' }, null, 2))
 const ready = computed(() => !databaseIssue.value && !!name.value.trim() && !!max.value && (ssh.value ? !!target.value.trim() : !!json.value))
 const port = computed(() => agentPort(target.value) || '443')
 const remoteDirectory = computed(() => '~/workstudio-agent-' + port.value)
 
-let unsubscribe: (() => void) | undefined
 onMounted(async () => {
-  unsubscribe = Events.On('agent:deploy', ({ data }) => {
-    if (busy.value === 'deploy' && data?.id === setup.value?.template.agentId) progress.value = data.stage
-  })
   try {
     credentials.value = (await api.Credentials() ?? []).filter(item => item.kind === 'ssh')
   } catch (error) { problem.value = errorText(error) }
 })
-onUnmounted(() => unsubscribe?.())
 // 覆盖确认只对选定的主机、账户和端口有效。
 watch([target, credentialID], () => { overwrite.value = false })
 watch([target, credentialID, autostart, shellEnabled, database, overwrite, name, tags, max], () => {
   reviewingOverwrite.value = false
-  fingerprint.value = ''
   problem.value = ''
 })
 watch(ssh, (item, previous) => {
@@ -84,7 +84,7 @@ watch(ssh, (item, previous) => {
 
 async function generate() {
   const host = target.value.trim()
-  if (!host || busy.value || addedID.value || setup.value) return
+  if (!host || busy.value || taskID.value || setup.value) return
   busy.value = 'generate'
   problem.value = ''
   try {
@@ -106,67 +106,47 @@ async function copy(value: string, config = false) {
   } catch (error) { problem.value = errorText(error) }
 }
 
-async function add(step: 'start' | 'overwrite' | 'fingerprint' = 'start') {
-  if (!ready.value || busy.value || addedID.value) return
-  if (step === 'overwrite' && !reviewingOverwrite.value || step === 'fingerprint' && !fingerprint.value) return
+async function add(step: 'start' | 'overwrite' = 'start') {
+  if (!ready.value || busy.value || taskID.value) return
+  if (step === 'overwrite' && !reviewingOverwrite.value) return
   if (ssh.value && !setup.value) await generate()
   const current = setup.value
-  if (!current || !ready.value || busy.value || addedID.value) return
+  if (!current || !ready.value || busy.value || taskID.value) return
   const credential = ssh.value
-  // 核对 SSH 指纹后继续当前已确认的请求。
   if (credential && overwrite.value && step === 'start') {
     problem.value = ''
     reviewingOverwrite.value = true
     return
   }
-  const confirmed = step === 'fingerprint' ? fingerprint.value : ''
   reviewingOverwrite.value = false
-  busy.value = credential ? 'deploy' : 'add'
+  busy.value = 'add'
   problem.value = ''
-  progress.value = ''
-  fingerprint.value = ''
   try {
     const node = {
       name: name.value.trim(), tags: agentTags(tags.value), maxConcurrency: max.value, enabled: !!credential || enabled.value,
       address: current.address, tlsCertificate: current.cert.pem,
       id: current.template.agentId, password: current.template.password,
     }
-    if (!credential) {
-      addedID.value = (await api.AddAgent(node)).id
-      return
-    }
-    const result = await api.DeployAgent({
-      node, credentialId: credential.id, revision: credential.revision,
-      confirmedFingerprint: confirmed, autostart: autostart.value, shellEnabled: shellEnabled.value, overwrite: overwrite.value,
-      database: databaseEnabled.value ? database.value : undefined,
+    taskID.value = await api.StartAgentSetup({
+      node, credentialId: credential?.id ?? '', revision: credential?.revision ?? '', confirmedFingerprint: '',
+      autostart: !!credential && autostart.value, overwrite: !!credential && overwrite.value,
+      shellEnabled: credential ? shellEnabled.value : undefined,
+      database: credential && databaseEnabled.value ? database.value : undefined,
     })
-    if (result.fingerprint) {
-      fingerprint.value = result.fingerprint
-      return
-    }
-    deployment.value = result
-    addedID.value = result.nodeId
+    emit('started')
+    // Manual installs still need the original agent.json before closing.
+    if (credential) emit('close')
   } catch (error) { problem.value = errorText(error) }
-  finally { busy.value = undefined }
-}
-
-async function retryTest() {
-  if (!deployment.value || busy.value) return
-  busy.value = 'test'
-  try {
-    await api.TestAgent(addedID.value)
-    deployment.value.testError = ''
-  } catch (error) { deployment.value.testError = errorText(error) }
   finally { busy.value = undefined }
 }
 </script>
 
 <template>
-  <Modal title="新建并接入节点" width="min(940px, calc(100vw - 40px))" :busy="!!busy" @close="emit('close', '')">
+  <Modal title="新建并接入节点" width="min(940px, calc(100vw - 40px))" :busy="!!busy" @close="emit('close')">
     <div class="setup">
       <section class="certificate">
         <h3><span>1</span>生成证书</h3>
-        <el-form label-position="top" class="form-stack" :disabled="!!busy || !!addedID" @submit.prevent="generate">
+        <el-form label-position="top" class="form-stack" :disabled="!!busy || !!taskID" @submit.prevent="generate">
           <el-form-item label="部署方式 / SSH 凭证">
             <el-select v-model="credentialID" filterable placeholder="手动部署" :empty-values="[null, undefined]">
               <el-option label="手动部署" value="" />
@@ -203,11 +183,11 @@ async function retryTest() {
           <strong>Linux x64 / ARM64 · 自动匹配内置 Agent</strong>
           <div>部署到 <code>{{ ssh.username }}@{{ ssh.host }}</code> 的 <code>{{ remoteDirectory }}</code></div>
           <div class="deploy-options">
-            <el-checkbox v-model="autostart" :disabled="!!busy || !!addedID">开机自启（systemd）</el-checkbox>
-            <el-checkbox v-model="shellEnabled" :disabled="!!busy || !!addedID">开启 Agent Shell</el-checkbox>
-            <el-checkbox v-model="overwrite" :disabled="!!busy || !!addedID">覆盖已有服务</el-checkbox>
+            <el-checkbox v-model="autostart" :disabled="!!busy || !!taskID">开机自启（systemd）</el-checkbox>
+            <el-checkbox v-model="shellEnabled" :disabled="!!busy || !!taskID">开启 Agent Shell</el-checkbox>
+            <el-checkbox v-model="overwrite" :disabled="!!busy || !!taskID">覆盖已有服务</el-checkbox>
           </div>
-          <div v-if="overwrite && !addedID" class="overwrite-warning" role="alert">
+          <div v-if="overwrite && !taskID" class="overwrite-warning" role="alert">
             将停止旧 Agent，移除其 systemd 服务和自启链接，清空 <code>{{ remoteDirectory }}</code> 下的配置、证书、日志及全部工作数据。
           </div>
           <p v-if="autostart">普通账户使用用户服务并启用 linger，root 使用系统服务。</p>
@@ -216,24 +196,24 @@ async function retryTest() {
           <p v-else>关闭 Agent Shell 后仍可执行远程构建。</p>
           <p v-if="ssh.username === 'root'" class="warning">构建{{ shellEnabled ? '和终端命令' : '任务' }}将以 root 权限执行，建议使用专用普通账户。</p>
         </div>
-        <el-form v-else label-position="top" :disabled="!!busy || !!addedID" @submit.prevent>
+        <el-form v-else label-position="top" :disabled="!!busy || !!taskID" @submit.prevent>
           <el-form-item label="服务器上的证书目录">
             <el-input v-model="directory" placeholder="/etc/workstudio/tls 或 D:\Agent\tls" />
             <small v-if="setup && !json && !databaseIssue" class="warning" role="alert">请填写服务器上的绝对路径。</small>
           </el-form-item>
         </el-form>
         <div class="deploy-options">
-          <el-checkbox v-model="databaseEnabled" :disabled="!!busy || !!addedID">开启数据库中转</el-checkbox>
-          <el-checkbox v-if="databaseEnabled" v-model="databaseReadOnly" :disabled="!!busy || !!addedID">强制只读</el-checkbox>
-          <el-checkbox v-if="databaseEnabled" v-model="databaseFileAccess" :disabled="!!busy || !!addedID">允许 H2、SQLite 和 DuckDB</el-checkbox>
+          <el-checkbox v-model="databaseEnabled" :disabled="!!busy || !!taskID">开启数据库中转</el-checkbox>
+          <el-checkbox v-if="databaseEnabled" v-model="databaseReadOnly" :disabled="!!busy || !!taskID">强制只读</el-checkbox>
+          <el-checkbox v-if="databaseEnabled" v-model="databaseFileAccess" :disabled="!!busy || !!taskID">允许 H2、SQLite 和 DuckDB</el-checkbox>
         </div>
         <div v-if="databaseEnabled" class="db-policy">
           <p>使用 JDBC 时，Agent 需安装 JDK 17+。目标列表留空时，所有已授权控制端可连接 Agent 能访问的数据库。</p>
-          <el-input v-model="databaseHosts" :disabled="!!busy || !!addedID" aria-label="允许的数据库目标"
+          <el-input v-model="databaseHosts" :disabled="!!busy || !!taskID" aria-label="允许的数据库目标"
             placeholder="限制目标，如 db:3306, pg:5432" clearable />
           <div class="form-grid">
-            <label>物理连接上限 <el-input-number v-model="databaseMaxSessions" :min="1" :max="32" :precision="0" :disabled="!!busy || !!addedID" size="small" /></label>
-            <label>空闲分钟 <el-input-number v-model="databaseIdleMinutes" :min="1" :max="1440" :precision="0" :disabled="!!busy || !!addedID" size="small" /></label>
+            <label>物理连接上限 <el-input-number v-model="databaseMaxSessions" :min="1" :max="32" :precision="0" :disabled="!!busy || !!taskID" size="small" /></label>
+            <label>空闲分钟 <el-input-number v-model="databaseIdleMinutes" :min="1" :max="1440" :precision="0" :disabled="!!busy || !!taskID" size="small" /></label>
           </div>
           <small v-if="databaseIssue" class="warning" role="alert">{{ databaseIssue }}</small>
         </div>
@@ -241,11 +221,12 @@ async function retryTest() {
         <div class="preview">
           <header>
             <strong><FileJson :size="15" />agent.json</strong>
+            <small v-if="json">口令已隐藏，请使用「复制配置」</small>
             <el-button size="small" :disabled="!json" @click="copy(json, true)">
               <Check v-if="json && copied === json" :size="14" /><Copy v-else :size="14" />{{ json && copied === json ? '已复制' : '复制配置' }}
             </el-button>
           </header>
-          <pre v-if="json" tabindex="0" aria-label="Agent JSON 配置">{{ json }}</pre>
+          <pre v-if="json" tabindex="0" aria-label="Agent JSON 配置">{{ preview }}</pre>
           <div v-else class="placeholder">{{ databaseIssue ? '请检查数据库中转参数' : setup ? '填写证书目录后预览配置' : '生成证书后将在这里显示配置' }}</div>
         </div>
         <p v-if="copied && json && copied !== json" class="warning" role="status">配置已更改，请重新复制。</p>
@@ -259,7 +240,7 @@ async function retryTest() {
 
       <section class="registration">
         <h3><span>3</span>添加节点</h3>
-        <el-form label-position="top" class="form-stack" :disabled="!!busy || !!addedID" @submit.prevent>
+        <el-form label-position="top" class="form-stack" :disabled="!!busy || !!taskID" @submit.prevent>
           <div class="form-grid">
             <el-form-item label="节点名称"><el-input v-model="name" maxlength="100" placeholder="默认使用主机名" /></el-form-item>
             <el-form-item label="标签"><el-input v-model="tags" placeholder="用逗号或空格分隔" /></el-form-item>
@@ -280,33 +261,20 @@ async function retryTest() {
         <div>将以 <code>{{ ssh.username }}@{{ ssh.host }}</code> 停止旧 Agent 并移除其 systemd 服务，清空 <code>{{ remoteDirectory }}</code> 的全部内容，再按当前表单部署。请先备份。</div>
         <div>该地址已有的本机接入信息将被替换。指定旧节点的流水线需重新选择节点。</div>
       </div>
-      <div v-if="fingerprint && ssh" class="info-line" role="alert">
-        <div>请通过服务器控制台或管理员核对 {{ ssh.host }} 的 SSH 主机指纹。确认仅对本次部署有效。<br /><code>{{ fingerprint }}</code></div>
-      </div>
-      <div v-if="deployment" class="deployment" role="status">
-        <div>Linux {{ deployment.arch }} · {{ deployment.directory }}
-          <span v-if="deployment.service"> · {{ deployment.userService ? '用户服务' : '系统服务' }} {{ deployment.service }}</span>
-        </div>
-        <div v-if="deployment.warning" class="warning" role="alert">{{ deployment.warning }}</div>
-        <div v-if="deployment.testError" class="inline-error">节点已登记，连接测试未通过。{{ deployment.testError }} 请检查服务状态与 Agent 端口是否可达。</div>
+      <div v-if="task?.status === 'UNREACHABLE'" class="inline-error" role="alert">
+        节点已登记，连接测试未通过。{{ task.result.testError || task.problem }} 部署配置并启动 Agent 后，可在接入任务中重新测试。
       </div>
       <div class="row-actions dialog-footer-actions">
-        <span v-if="busy === 'deploy'" class="stage" role="status">{{ progress || '正在连接 SSH…' }}</span>
-        <span v-else-if="addedID && !deployment?.testError" class="bound" role="status"><Check :size="16" />{{ deployment ? '部署完成，连接测试通过' : '节点已添加，请在关闭前保存配置。' }}</span>
+        <span v-if="taskID" class="stage" role="status">{{ stage }} · 关闭前请保存配置</span>
         <template v-if="reviewingOverwrite">
           <el-button type="danger" @click="add('overwrite')">确认清空并部署</el-button>
           <el-button @click="reviewingOverwrite = false">返回修改</el-button>
         </template>
-        <template v-else-if="fingerprint">
-          <el-button @click="fingerprint = ''">取消部署</el-button>
-          <el-button :type="overwrite ? 'danger' : 'primary'" @click="add('fingerprint')">{{ overwrite ? '指纹一致，继续覆盖部署' : '指纹一致，继续部署' }}</el-button>
-        </template>
         <template v-else>
-          <el-button :disabled="!!busy" @click="emit('close', '')">{{ addedID ? '关闭' : '取消' }}</el-button>
-          <el-button v-if="deployment?.testError" :loading="busy === 'test'" @click="retryTest">重新测试</el-button>
-          <el-button v-if="addedID" type="primary" :disabled="!!busy" @click="emit('close', addedID)">查看节点</el-button>
-          <el-button v-else :type="ssh && overwrite ? 'danger' : 'primary'" :disabled="!ready || !!busy" :loading="busy === 'add' || busy === 'deploy'" @click="add()">
-            <UploadCloud v-if="ssh && !busy" :size="15" />{{ !ssh ? '添加节点' : overwrite ? '核对覆盖部署' : '一键部署并测试' }}
+          <el-button :disabled="!!busy" @click="emit('close')">{{ taskID ? '关闭并查看接入任务' : '取消' }}</el-button>
+          <el-button v-if="taskID" type="primary" @click="copy(json, true)">{{ copied === json ? '已复制配置' : '复制配置' }}</el-button>
+          <el-button v-else :type="ssh && overwrite ? 'danger' : 'primary'" :disabled="!ready || !!busy" :loading="busy === 'add'" @click="add()">
+            <UploadCloud v-if="ssh && !busy" :size="15" />{{ !ssh ? '后台添加节点' : overwrite ? '核对覆盖部署' : '后台部署并测试' }}
           </el-button>
         </template>
       </div>
@@ -347,10 +315,8 @@ details :deep(.agent-controllers-hint) { margin-top: 10px; }
 .db-policy label { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; font-size: 12px; }
 .db-policy .ep-input-number { flex: 1; min-width: 85px; max-width: 120px; }
 .deploy-info strong { color: var(--accent-dark); }
-.deployment, .info-line, .inline-error { margin-bottom: 10px; text-align: left; overflow-wrap: anywhere; }
-.deployment { display: grid; gap: 6px; font-size: 12px; }
+.inline-error { margin-bottom: 10px; text-align: left; overflow-wrap: anywhere; }
 .stage { margin-right: auto; font-size: 13px; color: var(--accent-dark); }
-.dialog-footer-actions .bound { font-size: 13px; margin-right: auto; }
 @media (max-width: 800px) {
   .setup { grid-template-columns: minmax(0, 1fr); }
   .config { grid-area: auto; padding-left: 0; border: 0; }

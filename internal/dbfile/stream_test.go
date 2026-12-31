@@ -2,6 +2,8 @@ package dbfile
 
 import (
 	"bytes"
+	"context"
+	"errors"
 	"io"
 	"reflect"
 	"strings"
@@ -115,6 +117,69 @@ func TestJSONUnexpectedEndDuringLaterRow(t *testing.T) {
 	}
 }
 
+func TestJSONRecordSizeDoesNotDependOnDecoderReadAhead(t *testing.T) {
+	for _, prefix := range []string{"", "{\"x\":1},"} {
+		for _, extra := range []int{0, 1} {
+			size := maxRecord + extra - len("{\"x\":\"\"}")
+			data := "[" + prefix + "{\"x\":\"" + strings.Repeat("x", size) + "\"},{\"x\":\"" + strings.Repeat("y", 8192) + "\"}]"
+			r, err := NewReader(strings.NewReader(data), Options{Format: "json"})
+			for err == nil {
+				_, err = r.Read()
+			}
+			if extra == 0 && err != io.EOF || extra != 0 && (err == io.EOF || !strings.Contains(err.Error(), "3 MiB")) {
+				t.Fatal("unexpected object size result", prefix, extra, err)
+			}
+		}
+	}
+}
+
+func TestJSONUTF16Escapes(t *testing.T) {
+	for _, raw := range []string{`[{"x":"\uD800"}]`, `[{"\uDC00":"value"}]`, `[{"x":1},{"x":"\udccc"}]`, `[{"x":"\uD83D\u0041"}]`} {
+		for _, input := range []io.Reader{strings.NewReader(raw), iotest.OneByteReader(strings.NewReader(raw))} {
+			r, err := NewReader(input, Options{Format: "json"})
+			for err == nil {
+				_, err = r.Read()
+			}
+			if err == io.EOF {
+				t.Fatalf("unpaired surrogate silently replaced: %s", raw)
+			}
+		}
+	}
+	for _, pad := range []int{0, 4084, 4085, 4086, 4090, 65522} {
+		prefix := strings.Repeat("a", pad)
+		input := `[{"x":"` + prefix + `\ud83D\uDE03\\uD800\uFFFD"}]`
+		r, err := NewReader(iotest.OneByteReader(strings.NewReader(input)), Options{Format: "json"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		row, err := r.Read()
+		if err != nil || *row[0] != prefix+"😃\\uD800\uFFFD" {
+			t.Fatal("valid surrogate or escaped text changed", pad, err)
+		}
+	}
+}
+
+func TestReaderHonorsCancellation(t *testing.T) {
+	for _, format := range []string{"csv", "json"} {
+		input := "1,2\n3,4\n"
+		if format == "json" {
+			input = `[{"a":1},{"a":2}]`
+		}
+		ctx, cancel := context.WithCancel(t.Context())
+		r, err := NewReaderContext(ctx, strings.NewReader(input), Options{Format: format})
+		cancel()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err = r.Read(); !errors.Is(err, context.Canceled) {
+			t.Fatal("buffered row ignored cancellation", format, err)
+		}
+		if _, err = NewReaderContext(ctx, strings.NewReader(input), Options{Format: format}); !errors.Is(err, context.Canceled) {
+			t.Fatal("cancelled preview opened", format, err)
+		}
+	}
+}
+
 func TestCSVLimitsBeforeUnboundedInput(t *testing.T) {
 	for _, input := range []string{
 		strings.Repeat(",", maxRecord*2),
@@ -141,7 +206,7 @@ func TestCSVLimitsBeforeUnboundedInput(t *testing.T) {
 }
 
 func TestWriterRejectsInvalidUTF8(t *testing.T) {
-	for _, format := range []string{"csv", "json"} {
+	for _, format := range []string{"csv", "json", "xlsx"} {
 		opt := Options{Format: format, Header: true}
 		if _, err := NewWriter(io.Discard, []string{"bad\xff"}, opt); err == nil {
 			t.Fatal("invalid column name accepted")

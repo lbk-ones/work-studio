@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"maps"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -123,12 +124,33 @@ func (h *databaseHub) reply(id string, result agentwire.DatabaseResult, err erro
 	return agentwire.Write(h.ctx, h.ws, msg)
 }
 
+// Desktops predating catalog negotiation render unknown products as generic
+// SQL connections. Freeze that desktop's engine set, not the driver versions:
+// its existing custom drivers (including generic JDBC) remain discoverable.
+const legacyCatalogEngines = "generic,mysql,mariadb,postgresql,duckdb,trino,mongodb,redis,influxdb,elasticsearch,h2,sqlite,oracle,db2,sqlserver,doris,starrocks,opengauss,clickhouse,hive,iris,dm,kingbase,gbase,shenzhou,vastbase,oceanbase,gaussdb,tidb"
+
 func (h *DatabaseExecutor) Execute(ctx context.Context, req agentwire.DatabaseRequest, progress func(agentwire.DatabaseDownload)) (agentwire.DatabaseResult, error) {
 	var result agentwire.DatabaseResult
 	var err error
 	switch req.Operation {
 	case "drivers":
+		if len(req.CatalogEngines) > 8<<10 {
+			return result, errors.New("数据库产品目录请求过长")
+		}
 		result.Drivers = h.drivers.List()
+		if h.owner != LocalDatabaseID {
+			engines := req.CatalogEngines
+			if engines == "" {
+				engines = legacyCatalogEngines
+			}
+			supported := make(map[string]bool)
+			for engine := range strings.SplitSeq(engines, ",") {
+				supported[engine] = true
+			}
+			result.Drivers = slices.DeleteFunc(result.Drivers, func(d dbdrivers.Driver) bool {
+				return !supported[d.Engine]
+			})
+		}
 		if h.jdks != nil {
 			result.JDKs = h.jdks()
 		}
@@ -240,6 +262,13 @@ func (h *DatabaseExecutor) reserveSlot(ctx context.Context) error {
 // physical connection, including replacements after a worker exits.
 func (h *DatabaseExecutor) dial(ctx context.Context, e agentwire.DatabaseEndpoint) (*physicalConnection, p.DBResponse, error) {
 	var empty p.DBResponse
+	if dbdrivers.DedicatedNative(e.Engine) {
+		host, err := agentwire.MiddlewareHost(e.Host)
+		if err != nil {
+			return nil, empty, err
+		}
+		e.Host = host
+	}
 	if len(e.User) > 512 || len(e.Password) > 8192 || strings.ContainsRune(e.User, 0) || len(e.Database) > 1024 {
 		return nil, empty, errors.New("数据库、账号或密码格式无效")
 	}
@@ -313,6 +342,12 @@ func (h *DatabaseExecutor) dial(ctx context.Context, e agentwire.DatabaseEndpoin
 		}
 	}
 	fileOptions := databaseFileOptions(e.Engine, database, readOnly)
+	if e.LocalQueryFile != "" {
+		fileOptions, err = localQueryOptions(h.owner, e)
+		if err != nil {
+			return nil, empty, err
+		}
+	}
 	if properties == nil {
 		properties = fileOptions
 	} else {
@@ -320,7 +355,7 @@ func (h *DatabaseExecutor) dial(ctx context.Context, e agentwire.DatabaseEndpoin
 	}
 	worker, res, err := dbworker.Open(ctx, dbworker.Config{
 		Java: java, CacheDir: filepath.Join(h.root, "database", "worker"), Jars: driver.Jars,
-		Engine: dbdrivers.WorkerEngine(e.Engine), URL: url, Database: e.Database, Class: driver.Class, User: e.User, Password: e.Password, ReadOnly: readOnly,
+		Engine: e.Engine, URL: url, Database: e.Database, Class: driver.Class, User: e.User, Password: e.Password, ReadOnly: readOnly,
 		TrustedCertificate: cert, Properties: properties, CancelGrace: time.Duration(e.Pool.CancelSeconds) * time.Second,
 	})
 	res.ReadOnly = readOnly

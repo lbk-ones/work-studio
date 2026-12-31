@@ -20,6 +20,24 @@ final class SqlText {
     private static final Set<String> PLAN = Set.of("SELECT","WITH","VALUES","TABLE");
     private static final Set<String> SHOW_CREATE = Set.of("TABLE","VIEW","DATABASE","SCHEMA");
 
+    static boolean returnsRows(String verb) { return PLAN.contains(verb); }
+
+    // These can affect another session or leave state on a pooled reader.
+    // Match calls only. A column, alias or string with the same name is safe.
+    private static boolean sessionFunction(String name, boolean pg, boolean mysql) {
+        if (mysql && (name.equals("GET_LOCK") || name.equals("RELEASE_LOCK") || name.equals("RELEASE_ALL_LOCKS")))
+            return true;
+        if (pg) return switch (name) {
+            case "SET_CONFIG","PG_NOTIFY","PG_CANCEL_BACKEND","PG_TERMINATE_BACKEND","NEXTVAL","SETVAL",
+                 "PG_ADVISORY_LOCK","PG_ADVISORY_LOCK_SHARED","PG_TRY_ADVISORY_LOCK","PG_TRY_ADVISORY_LOCK_SHARED",
+                 "PG_ADVISORY_XACT_LOCK","PG_ADVISORY_XACT_LOCK_SHARED","PG_TRY_ADVISORY_XACT_LOCK",
+                 "PG_TRY_ADVISORY_XACT_LOCK_SHARED","PG_ADVISORY_UNLOCK","PG_ADVISORY_UNLOCK_SHARED",
+                 "PG_ADVISORY_UNLOCK_ALL" -> true;
+            default -> false;
+        };
+        return false;
+    }
+
     record Parsed(String sql, String verb, List<Integer> planMarkers, boolean ordered) {}
 
     static Parsed single(String raw, String engine, boolean readOnly, boolean explain, boolean batch)
@@ -34,13 +52,19 @@ final class SqlText {
 
     static Parsed single(String raw, String engine, String compatibility, boolean readOnly, boolean explain, boolean batch,
             boolean oracleAutoCommit) throws SQLException {
+        return single(raw,engine,compatibility,readOnly,explain,batch,oracleAutoCommit,false);
+    }
+
+    static Parsed single(String raw, String engine, String compatibility, boolean readOnly, boolean explain, boolean batch,
+            boolean oracleAutoCommit, boolean escapePgOperators) throws SQLException {
         String sql = raw.strip();
         if (sql.isEmpty() || sql.indexOf(0) >= 0) throw new SQLException("请输入有效的 SQL 语句");
-        boolean pg = DbSession.isPg(engine) || engine.equals("duckdb");
+        boolean pgServer = DbSession.isPg(engine);
+        boolean pg = pgServer || engine.equals("duckdb");
         boolean mysql = DbSession.isMySQL(engine);
         boolean tsql = engine.equals("sqlserver");
         boolean sqlite = engine.equals("sqlite");
-        boolean plsql = engine.equals("oracle") || engine.equals("dm");
+        boolean plsql = engine.equals("oracle") || engine.equals("dm") || engine.equals("yashandb");
         boolean gauss = engine.equals("opengauss") || engine.equals("gaussdb");
         boolean dolphin = gauss && compatibility.equals("B");
         boolean clickhouse = engine.equals("clickhouse");
@@ -65,6 +89,8 @@ final class SqlText {
         boolean afterFetch = false, expectParen = false, expectCount = false, unsafeFunction = false;
         ShowPrefix show = ShowPrefix.NONE;
         List<Integer> planMarkers = null;
+        StringBuilder pgSql = null;
+        int copied = 0;
         int end = -1;
         int depth = 0;
         boolean ordered = false, dmExplain = false;
@@ -148,6 +174,8 @@ final class SqlText {
                 // column named e.g. `reflect` readable when it isn't a call.
                 if (hive && restricted && c == 96)
                     unsafeFunction = Hive.unsafe(sql.substring(from,i-1).toUpperCase(Locale.ROOT));
+                else if (restricted && c != '\'' && (pgServer || mysql || dolphin) && i-from <= 40)
+                    unsafeFunction = sessionFunction(sql.substring(from,i-1).toUpperCase(Locale.ROOT),pgServer,mysql || dolphin);
                 backslash = false;
                 continue;
             }
@@ -163,6 +191,16 @@ final class SqlText {
                 }
             }
             backslash = false;
+            // A CockroachDB streaming read uses a PreparedStatement even
+            // without bindings. Escape only actual PG operators. Leave
+            // literals and comments intact and preserve existing ?? pairs.
+            if (escapePgOperators && c == '?' && first != null && PLAN.contains(first)) {
+                if (sql.startsWith("??",i)) { i+=2; continue; }
+                if (pgSql == null) pgSql = new StringBuilder(sql.length()+4);
+                pgSql.append(sql,copied,i).append("??");
+                copied = ++i;
+                continue;
+            }
             // The SQL Server plan path must distinguish JDBC markers from
             // '?' within literals, comments, and delimited identifiers.
             if (c == '?' && explain && tsql) {
@@ -193,7 +231,8 @@ final class SqlText {
                 if (first == null && (tsql || plsql || engine.equals("db2"))
                         && (word.equals("BEGIN") || word.equals("DECLARE"))) throw denied();
                 if (hive && Hive.unsafe(word)) throw denied();
-                if ((mysql || hive || clickhouse || dolphin) && first == null && word.equals("SHOW")) show = ShowPrefix.SHOW;
+                unsafeFunction = sessionFunction(word,pgServer,mysql || dolphin);
+                if ((mysql || hive || clickhouse || dolphin || engine.equals("iotdb")) && first == null && word.equals("SHOW")) show = ShowPrefix.SHOW;
                 else if ((tidb || olap) && first == null && word.equals("ADMIN")) show = ShowPrefix.ADMIN;
                 else if (prefix != ShowPrefix.NONE) show = prefix.next(word,engine,olap,tidb);
                 else if (WRITE.contains(word)) {
@@ -231,6 +270,7 @@ final class SqlText {
         if (explain && !PLAN.contains(first)) throw new SQLException("执行计划仅支持查询语句");
         if (batch && !BATCH.contains(first)) throw new SQLException("批量执行仅支持参数化 DML 语句");
         String statement = end < 0 ? sql : sql.substring(0,end).stripTrailing();
+        if (pgSql != null) statement = pgSql.append(statement,copied,statement.length()).toString();
         return new Parsed(compound == null ? statement : compound.finish(statement),first,planMarkers,ordered);
     }
 
@@ -414,6 +454,19 @@ final class SqlText {
     private static void set(PreparedStatement stmt, int i, String type, String value, String engine)
             throws SQLException {
         if (engine.equals("postgresql") && Postgres.bind(stmt,i,type,value)) return;
+        // Local-time-zone values are presented as wall time in the SQL session.
+        if (engine.equals("yashandb") && type.equals("TIMESTAMP WITH LOCAL TIME ZONE"))
+            type = "TIMESTAMP";
+        if (engine.equals("yashandb") && type.equals("TIMESTAMP WITH TIME ZONE") && value == null) {
+            stmt.setNull(i,Types.TIMESTAMP_WITH_TIMEZONE);
+            return;
+        }
+        if (engine.equals("yashandb") && type.equals("DATE")) {
+            if (value != null && value.length() > 10 &&
+                    LocalDateTime.parse(value.replace(' ','T')).getNano() != 0)
+                throw new IllegalArgumentException();
+            type = "TIMESTAMP";
+        }
         if ((engine.equals("gaussdb") || engine.equals("opengauss"))
                 && GaussDB.bind(stmt,i,type,value,engine.equals("opengauss"))) return;
         if (value == null) {
@@ -427,7 +480,7 @@ final class SqlText {
             case "INTEGER", "INT", "INT2", "INT4", "INT8", "SMALLINT", "TINYINT", "MEDIUMINT",
                  "BIGINT", "INT16", "INT32", "INT64", "SERIAL", "BIGSERIAL" ->
                 stmt.setLong(i,Long.parseLong(value));
-            case "NUMERIC", "DECIMAL", "NUMBER", "MONEY", "BIGINT UNSIGNED", "INTEGER UNSIGNED",
+            case "NUMERIC", "DECIMAL", "DECIMAL UNSIGNED", "NUMBER", "MONEY", "BIGINT UNSIGNED", "INTEGER UNSIGNED",
                  "DEC", "FIXED", "DECIMALV2", "DECIMALV3", "LARGEINT", "MEDIUMINT UNSIGNED",
                  "INT UNSIGNED", "SMALLINT UNSIGNED", "TINYINT UNSIGNED", "UINT8", "UINT16",
                  "UINT32", "UINT64", "UINT128", "UINT256", "INT128", "INT256", "DECFLOAT" ->

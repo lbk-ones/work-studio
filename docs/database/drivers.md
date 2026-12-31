@@ -11,7 +11,12 @@
 | MySQL | [MySQL Connector/J](https://central.sonatype.com/artifact/com.mysql/mysql-connector-j) | 9.7.0、8.4.0、26.10.0 | 3306 |
 | MariaDB | [MariaDB Connector/J](https://central.sonatype.com/artifact/org.mariadb.jdbc/mariadb-java-client) | 3.5.11、4.0.0 | 3306 |
 | PostgreSQL | [pgJDBC](https://central.sonatype.com/artifact/org.postgresql/postgresql) | 42.7.15、42.5.7 | 5432，原生 `org.postgresql.Driver` |
-| DuckDB | [DuckDB JDBC](https://central.sonatype.com/artifact/org.duckdb/duckdb_jdbc) | 1.5.6.0、1.4.5.0 | 本地文件或 `:memory:` |
+| 瀚高 HighGo | [HgdbJdbc](https://central.sonatype.com/artifact/com.highgo/HgdbJdbc) | 6.2.5、6.2.4 | 5866，`jdbc:highgo://主机:端口/数据库`，以 PostgreSQL 兼容模式验证。见[厂商实测](phase-5.md) |
+| 崖山 YashanDB | [YashanDB JDBC](https://central.sonatype.com/artifact/com.yashandb/yashandb-jdbc) | 1.10.19、1.9.27 | 1688，`jdbc:yasdb://主机:端口/`，单库可留空。`DATE` 保留到秒。见[厂商实测](phase-5.md) |
+| CockroachDB | [pgJDBC](https://central.sonatype.com/artifact/org.postgresql/postgresql) | 42.7.15、42.5.7 | 26257，独立产品与原生 SHOW 元数据，见[兼容范围](phase-2.md) |
+| TDengine | [TDengine JDBC](https://central.sonatype.com/artifact/com.taosdata.jdbc/taos-jdbcdriver) | 3.10.1、3.8.5 | 6041，taosAdapter WebSocket，使用 `dist`，见[时序连接](timeseries.md) |
+| Apache IoTDB | [IoTDB JDBC](https://central.sonatype.com/artifact/org.apache.iotdb/iotdb-jdbc) | 2.0.12、2.0.11 | 6667，DataNode RPC，表模型，使用 `jar-with-dependencies`，见[时序连接](timeseries.md) |
+| DuckDB | [DuckDB JDBC](https://central.sonatype.com/artifact/org.duckdb/duckdb_jdbc) | 1.5.6.0、1.4.5.0 | 本地文件或 `:memory:`，另可使用[文件快查](file-query.md) |
 | Trino | [Trino JDBC](https://central.sonatype.com/artifact/io.trino/trino-jdbc) | 484、476 | 8080，填写 Coordinator 地址 |
 | H2 | [H2 JDBC](https://central.sonatype.com/artifact/com.h2database/h2) | 2.5.252、2.4.240、2.3.232 | 本地文件或 `:memory:` |
 | SQLite | [Xerial SQLite JDBC](https://central.sonatype.com/artifact/org.xerial/sqlite-jdbc) | 3.55.0.0、3.53.4.0 | 社区驱动，含平台原生库 |
@@ -19,6 +24,7 @@
 | Db2 | [IBM JCC](https://central.sonatype.com/artifact/com.ibm.db2/jcc) | 12.1.5.0、11.5.9.0 | 50000，Db2 LUW |
 | SQL Server | [Microsoft JDBC](https://central.sonatype.com/artifact/com.microsoft.sqlserver/mssql-jdbc) | 13.6.3.jre11、12.10.2.jre11 | 1433，填写实例的 TCP 端口 |
 | Doris | [MySQL Connector/J](https://central.sonatype.com/artifact/com.mysql/mysql-connector-j) | 9.7.0、8.4.0 | 9030，官方推荐的 FE MySQL 兼容协议 |
+| SelectDB | [MySQL Connector/J](https://central.sonatype.com/artifact/com.mysql/mysql-connector-j) | 9.7.0、8.4.0 | 9030，按实际查询端口填写，见[兼容范围](phase-2.md) |
 | Doris | [Apache Arrow Flight SQL JDBC](https://central.sonatype.com/artifact/org.apache.arrow/flight-sql-jdbc-driver) | 20.0.0、18.3.0 | FE Flight 端口示例为 8070 |
 | StarRocks | [StarRocks Connector/J](https://central.sonatype.com/artifact/com.starrocks/starrocks-connector-j) | 1.1.2、1.1.1 | 9030，原生 `jdbc:starrocks` |
 | openGauss | [openGauss JDBC](https://central.sonatype.com/artifact/org.opengauss/opengauss-jdbc) | 7.0.0-og、6.0.6-og | 5432，原生 `org.opengauss.Driver` |
@@ -45,7 +51,7 @@
 - [达梦](https://eco.dameng.com/document/dm/zh-cn/faq/faq-java-new.html)的数据库字段通过 `schema` 选择当前模式，注意模式名大小写，省略时使用实例指定的默认模式。[神通](https://www.o2oa.net/cms/issue/349.html)的该字段填写数据库名，例如 `OSRDB`，模式由 JDBC 元数据提供。[GaussDB](https://support.huaweicloud.com/intl/zh-cn/centralized-devg-v8-gaussdb/gaussdb-40-0359.html)按当前连接的搜索路径解析模式。
 - H2、SQLite 和 [DuckDB](https://duckdb.org/docs/stable/clients/java) 支持本地文件和 `:memory:`。直连时可以选择本机文件或填写独立文件名。Agent 中转时须开启 `database.fileAccess`，文件名仅在控制端的专属目录中解析，不接受控制端指定的绝对路径。H2 自动去掉 `.mv.db` 后缀。DuckDB 的内存库与 `ATTACH` 目录随会话关闭而释放。文件库可用只读模式打开。
 - [Trino](https://trino.io/docs/current/client/jdbc.html) 的数据库字段可填 `catalog`、`catalog/schema` 或留空。启用密码认证时需开启 TLS。建立会话会执行 `SELECT version()` 检查服务连通性。表和视图按目录及模式浏览，建表、修改数据和查看定义还取决于目标连接器。
-- `ssl=true` 用于 JDBC 到数据库之间的连接。MySQL 系使用主机身份校验，SQL Server 和 OceanBase 关闭无条件信任，[openGauss](https://docs.opengauss.org/en/docs/latest/developer_guide/connecting_to_a_database_using_ssl_jdbc.html) 等使用 `verify-full`，Oracle 使用 TCPS，Db2 启用 [BASIC 主机名校验](https://www.ibm.com/docs/en/db2/11.5.x?topic=validation-configuring-db2-clients)。应在运行 JDBC 的主机按驱动要求安装受信任的 CA 并选用证书中的主机名。达梦、GBase 8s、神通未在本目录实现可验证的 TLS 参数，勾选时明确报错。文件库没有网络 TLS 选项。
+- `ssl=true` 用于 JDBC 到数据库之间的连接。MySQL 系使用主机身份校验，SQL Server 和 OceanBase 关闭无条件信任，[openGauss](https://docs.opengauss.org/en/docs/latest/developer_guide/connecting_to_a_database_using_ssl_jdbc.html) 等使用 `verify-full`，Oracle 使用 TCPS，Db2 启用 [BASIC 主机名校验](https://www.ibm.com/docs/en/db2/11.5.x?topic=validation-configuring-db2-clients)。应在运行 JDBC 的主机按驱动要求安装受信任的 CA 并选用证书中的主机名。达梦、GBase 8s、神通、TDengine、IoTDB、崖山未在本目录实现可验证的 TLS 参数，勾选时明确报错。文件库没有网络 TLS 选项。
 
 ## 安装、校验与离线扩展
 
@@ -104,7 +110,7 @@
 
 `generic` 是标准 SQL 模板，本身不含 JAR，不能直接用作驱动。每项必须提供 `class`、`urlPrefix`、`port`、`version` 和 `jars`。上例注册后的驱动 ID 为 `generic@demo.1`。在“标准通用 JDBC”下选择该驱动，可填写 `jdbc:demo://db.example:5432/books`，账号和密码单独填写。通过 Agent 连接时，主机和端口仍受该 Agent 的访问策略限制。
 
-`urlPrefix` 仅填 `jdbc:协议名://`，不得包含主机、路径、参数或控制字符。协议名以英文字母开头，最多 64 个字符，可包含英文字母、数字、点、加号和短横线。文件库和内置协议保留给专用驱动。通用网络驱动仅构建 `jdbc:协议名://主机:端口/数据库名`，不支持 TLS 开关和额外参数。在“标准通用 JDBC”下选择已有内置驱动时，仍应用该驱动原有的地址、TLS、参数和文件访问规则。
+`urlPrefix` 仅填 `jdbc:协议名://`，不得包含主机、路径、参数或控制字符。协议名以英文字母开头，最多 64 个字符，可包含英文字母、数字、点、加号和短横线。文件库、MySQL、PostgreSQL 等原有内置协议保留给专用驱动。升级前已允许的网络前缀（例如 `jdbc:highgo://`、`jdbc:yasdb://`、`jdbc:iotdb://`）仍可在通用驱动中使用。具有同名前缀的内置产品不会替换 `generic@` 指定的本地 JAR。若要使用新产品的专用功能，请另建对应产品的连接。通用网络驱动仅构建 `jdbc:协议名://主机:端口/数据库名`，不支持 TLS 开关和额外参数。在“标准通用 JDBC”下选择已有内置驱动时，仍应用该驱动原有的地址、TLS、参数和文件访问规则。
 
 ### 清单限制
 

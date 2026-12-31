@@ -26,7 +26,11 @@ test('every shared template has valid editor, driver, snippet and folder referen
       assert.deepEqual(groups.map(g => g.kind), kinds, key)
       assert.ok(groups.every(g => g.label && !(g.global && g.relation)), key)
       assert.ok(objectFolders(key).every(f => f.label), key)
-      assert.ok(templatesFor(key).length > 5, key)
+      if (preset.workspace) {
+        assert.ok(['middleware','graph','vector'].includes(preset.workspace), key)
+        assert.equal(preset.protocol, 'builtin', key)
+        assert.deepEqual(templatesFor(key), [], key)
+      } else assert.ok(templatesFor(key).length > 5, key)
     }
   }
   for (const d of known) {
@@ -39,6 +43,19 @@ test('every shared template has valid editor, driver, snippet and folder referen
     const profile = { host: d.port ? 'db' : '', port: d.port, ssl: !!template.tls, database: d.port ? 'test' : ':memory:', options: undefined }
     assert.deepEqual(parseJdbc(formatJdbc(profile, d), catalog, d), { ...profile, driver: d }, d.id)
   }
+})
+
+test('CockroachDB and SelectDB keep independent profile IDs and compatible scopes', () => {
+  const cr = connectionTemplate('cockroachdb')
+  const sd = connectionTemplate('selectdb')
+  assert.equal(cr.port, 26257)
+  assert.equal(cr.database, 'defaultdb')
+  assert.equal(cr.dialect, 'postgresql')
+  assert.equal(sd.port, 9030)
+  assert.equal(sd.analytical, true)
+  assert.equal(sd.dialect, 'doris')
+  assert.equal(sqlEngine('selectdb'), 'selectdb')
+  assert.equal(sqlEngine('cockroachdb'), 'cockroachdb')
 })
 
 test('DuckDB and Trino retain qualified catalogs, schemas and JDBC connection modes', () => {

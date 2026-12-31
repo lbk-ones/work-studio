@@ -136,10 +136,14 @@ async function start() {
             <div class="preview-step-heading">
               <el-tag v-if="remote" size="small" :type="step.local ? 'warning' : 'primary'">{{ step.local ? '本机准备' : 'Agent' }}</el-tag>
               <strong>{{ step.stage }} / {{ step.name }}</strong>
+              <el-tag v-if="step.component === 'database-check'" size="small" :type="step.settings?.production === 'true' ? 'danger' : 'success'">
+                {{ step.settings?.production === 'true' ? '生产环境 · ' : '' }}数据库只读校验
+              </el-tag>
               <el-tag v-if="step.tool" size="small" type="info">{{ step.tool }}{{ step.toolVersion ? ' · ' + step.toolVersion : '' }}</el-tag>
             </div>
             <code v-if="step.path">{{ [step.path, ...(step.args ?? [])].map(value => JSON.stringify(previewValue(value))).join(' ') }}</code>
             <code v-if="!step.path || step.component === 'act'" class="delivery-detail">{{ previewValue(step.detail || step.pattern || '') }}</code>
+            <small v-if="step.component === 'database-check'">独立只读连接。校验不通过时步骤失败，变更建议仅供人工审核，不自动执行。</small>
             <small v-if="step.workDir">工作目录 · {{ step.workDir === '.' ? '项目工作目录' : step.workDir }}</small>
             <details v-if="step.settings?.source === 'inline' && step.settings?.script" class="script-preview">
               <summary>查看内联脚本</summary>

@@ -150,15 +150,20 @@ final class Postgres {
         for (Column col : m.out.columns) {
             if (col.generated) col.defaultValue = null;
         }
-        if (!identity || m.db.conn.getMetaData().getDatabaseMajorVersion() < 10) return;
+        // HgdbJdbc 6.2 omits IS_GENERATEDCOLUMN for computed columns. Check
+        // the catalog even on tables without an identity. Reuse the same
+        // round trip and leave the pgJDBC fast path unchanged.
+        if ((!identity && !m.db.highgo) || m.db.conn.getMetaData().getDatabaseMajorVersion() < 10) return;
+        String generated = m.db.highgo ? "(a.attidentity='a' OR pg_catalog.to_jsonb(a)->>'attgenerated' IN ('s','v'))"
+                                      : "a.attidentity='a'";
         Set<String> always = new HashSet<>();
         m.select("""
             SELECT a.attname FROM pg_catalog.pg_attribute a
               JOIN pg_catalog.pg_class c ON c.oid=a.attrelid
               JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace
              WHERE n.nspname=? AND c.relname=? AND a.attnum>0 AND NOT a.attisdropped
-               AND a.attidentity='a'
-            """, row -> { always.add(row.getString(1)); return true; },m.schema,m.req.table);
+               AND %s
+            """.formatted(generated), row -> { always.add(row.getString(1)); return true; },m.schema,m.req.table);
         for (Column col : m.out.columns) {
             if (always.contains(col.name)) {
                 col.generated = true;

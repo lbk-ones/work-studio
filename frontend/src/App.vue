@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, watch } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { Events } from '@wailsio/runtime'
+import { Events, Window } from '@wailsio/runtime'
+import { flushRecoveries, onRecoveryActive } from './database/recoveryLifecycle'
 import zhCn from 'element-plus/es/locale/lang/zh-cn'
 import { Activity, CheckCircle2, ChevronRight, CircleAlert } from 'lucide-vue-next'
 import { activeNavigation } from './navigation'
@@ -41,6 +42,9 @@ function terminalShortcut(event: KeyboardEvent) {
   else void cycle(event.key === 'PageUp' ? -1 : 1)
 }
 const explicitQuit = computed(() => store.closeRequest === 'quit')
+const quitting = ref(false)
+const recoveryFailure = ref('')
+watch(() => store.closeRequest, () => { if (!store.closeRequest) recoveryFailure.value = '' })
 const emptyValues = [undefined, null]
 const mac = computed(() => store.info ? store.info.platform === 'darwin' : /Mac/.test(navigator.userAgent))
 const closeToTray = computed(() => store.info?.tray && !store.info.quitOnClose)
@@ -61,6 +65,8 @@ onMounted(() => {
     refreshTimer = setTimeout(() => { void store.refresh() }, 150)
   }))
   off.push(Events.On('studio:close-request', () => { store.closeRequest ??= 'window' }))
+  off.push(Events.On('studio:flush-quit', () => { void quit('quit') }))
+  onRecoveryActive(enabled => { void Events.Emit('studio:recovery-active', enabled).catch(() => {}) })
   void api.Info().then(info => {
     store.info = info
     if (info.updatesEnabled && update.stage === 'idle') void update.check(false)
@@ -68,6 +74,7 @@ onMounted(() => {
   void store.refresh()
 })
 onUnmounted(() => {
+  onRecoveryActive()
   for (const unsubscribe of off) unsubscribe()
   window.removeEventListener('resize', windowState)
   window.removeEventListener('focus', windowState)
@@ -76,13 +83,28 @@ onUnmounted(() => {
   clearTimeout(refreshTimer)
 })
 
-async function quit(action: 'tray' | 'exit' | 'quit') {
+async function quit(action: 'tray' | 'exit' | 'quit', discard = false) {
+  if (quitting.value) return
+  quitting.value = true
   try {
+    if (action !== 'tray' && !discard) {
+      try { await flushRecoveries() }
+      catch (reason) {
+        recoveryFailure.value = errorText(reason)
+        store.closeRequest = 'quit'
+        // Like the native tray's Open command, bring the prompt back even
+        // when the user requested Quit while the window was minimised.
+        await Window.Show()
+        if (await Window.IsMinimised()) await Window.UnMinimise()
+        await Window.Focus()
+        return
+      }
+    }
     await api.Quit(action)
     store.closeRequest = undefined
   } catch (reason) {
     store.tell(errorText(reason))
-  }
+  } finally { quitting.value = false }
 }
 </script>
 
@@ -131,14 +153,16 @@ async function quit(action: 'tray' | 'exit' | 'quit') {
     <ImportDialog v-if="store.importOpen" />
     <RunDialog v-if="store.runRequest" />
     <UpdateDialog />
-    <Modal v-if="store.closeRequest" :title="explicitQuit ? '退出 Work Studio' : '仍有任务在运行'" @close="store.closeRequest = undefined">
+    <Modal v-if="store.closeRequest" :busy="quitting" :title="explicitQuit ? '退出 Work Studio' : '仍有任务在运行'" @close="store.closeRequest = undefined">
       <p v-if="closeToTray && !explicitQuit" class="muted">隐藏到托盘后，构建、工具安装和远程会话会继续运行。</p>
       <template v-else>
-        <p>未保存的 SQL 脚本（含已关闭的草稿）将丢失，未提交的事务可能回滚。</p>
+        <p>未开启恢复或未能保存的 SQL 草稿将丢失，未提交的事务可能回滚。</p>
+        <p v-if="recoveryFailure" role="alert">查询记录未能完整保存 · {{ recoveryFailure }}</p>
         <p class="muted">退出会中断 Agent 接入和更新，取消本机构建和工具安装，停止白名单命令，并断开终端、文件传输和数据库会话。远程构建会继续执行，Agent 重连后会同步日志与状态。</p>
       </template>
       <div class="dialog-actions">
-        <el-button @click="store.closeRequest = undefined">返回</el-button>
+        <el-button :disabled="quitting" @click="store.closeRequest = undefined">返回</el-button>
+        <el-button v-if="recoveryFailure" :disabled="quitting" @click="quit('quit', true)">放弃本次保存并退出</el-button>
         <el-button v-if="store.info?.tray" :type="closeToTray && !explicitQuit ? 'primary' : 'default'" @click="quit('tray')">隐藏到托盘</el-button>
         <el-button v-if="explicitQuit" type="danger" @click="quit('quit')">退出程序</el-button>
         <el-button v-else-if="!closeToTray" type="danger" plain @click="quit('exit')">取消任务并退出</el-button>

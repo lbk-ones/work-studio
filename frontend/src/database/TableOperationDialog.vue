@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import ProductionCheck from './ProductionCheck.vue'
+import { useProductionCheck } from './useProductionCheck'
 import { computed, nextTick, ref } from 'vue'
 import type { InputInstance } from 'element-plus'
 import { CopyPlus, Database, TriangleAlert } from 'lucide-vue-next'
@@ -34,7 +36,8 @@ const preview = computed(() => {
   try { return { sql: tableCommand(operation.value), issue: '' } }
   catch (error) { return { sql: '', issue: errorText(error) } }
 })
-const ready = computed(() => !props.disabled && !running.value && !!preview.value.sql &&
+const { productionName, typedName, verified } = useProductionCheck(operation)
+const ready = computed(() => verified.value && !props.disabled && !running.value && !!preview.value.sql &&
   (copying || (secondStep.value && confirmation.value === confirmationText)))
 const warning = computed(() => {
   if (kind === 'dropView') return table.type.toUpperCase() === 'MATERIALIZED VIEW'
@@ -64,7 +67,7 @@ async function execute() {
     problem.value = errorText(error) + '。请核对数据库实际状态后再操作。'
     secondStep.value = false
   } finally {
-    confirmation.value = ''
+    confirmation.value = typedName.value = ''
     running.value = false
     stopping.value = false
   }
@@ -91,6 +94,7 @@ async function execute() {
         <el-input ref="input" v-model="confirmation" autocomplete="off" spellcheck="false" aria-label="手动输入我确认"
           placeholder="我确认" @paste.prevent @drop.prevent @keydown.enter.stop />
       </label>
+      <ProductionCheck v-if="productionName && (copying || secondStep)" v-model="typedName" :name="productionName" :disabled="running" />
       <p v-if="preview.issue || problem" role="alert" class="risk">{{ preview.issue || problem }}</p>
     </div>
     <template #footer>

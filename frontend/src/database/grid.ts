@@ -1,4 +1,5 @@
 import type { Cell, Column } from './api'
+import { yashanLob, yashanTypedLiteral } from './yashan.ts'
 
 export type Point = { row: number; col: number }
 export type Rect = { top: number; left: number; bottom: number; right: number }
@@ -136,16 +137,33 @@ export function sortedPage(rows: Cell[][], columns: Column[], sort?: GridSort | 
   return items.map(item => item.row)
 }
 
-export function searchRows(rows: Cell[][], fields: LayoutColumn[], keyword: string) {
+// A dense page can match hundreds of thousands of cells. Store only a
+// linear offset per match and materialize a Point when navigating to it.
+export function searchIndex(rows: Cell[][], fields: LayoutColumn[], keyword: string) {
   const q = keyword.toLowerCase()
-  const matches: Point[] = []
+  const width = fields.length
+  const blockSize = 1024
+  const blocks: Uint32Array[] = []
+  let length = 0
   if (q) rows.forEach((row, r) => {
-    for (const f of fields) {
-      const text = row[f.index] ?? 'NULL'
-      if (text.toLowerCase().includes(q)) matches.push({ row: r, col: f.order })
+    for (let i = 0; i < width; i++) {
+      const text = row[fields[i].index] ?? 'NULL'
+      if (!text.toLowerCase().includes(q)) continue
+      const slot = length % blockSize
+      if (!slot) blocks.push(new Uint32Array(blockSize))
+      blocks[blocks.length - 1][slot] = r * width + i
+      length++
     }
   })
-  return matches
+  return { length, at(index: number): Point {
+    const offset = blocks[Math.floor(index / blockSize)][index % blockSize]
+    return { row: Math.floor(offset / width), col: fields[offset % width].order }
+  } }
+}
+
+export function searchRows(rows: Cell[][], fields: LayoutColumn[], keyword: string) {
+  const hits = searchIndex(rows, fields, keyword)
+  return Array.from({ length: hits.length }, (_, i) => hits.at(i))
 }
 
 function separated(values: Cell[], sep: string) {
@@ -257,11 +275,16 @@ export function filterDraft(engine: string, name: string, column: Column, cells:
   const values: string[] = []
   for (const cell of unique) {
     const raw = cell!
-    if (binary || raw.length > 512 || /[\x00-\x1f\\]/.test(raw))
+    if ((binary && engine !== 'yashandb') || raw.length > 512 || /[\x00-\x1f\\]/.test(raw))
       throw new Error('长文本、二进制或含换行及反斜杠的值请手动填写条件')
-    if (numeric && /^[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?$/.test(raw)) values.push(raw)
+    const typed = engine === 'yashandb' ? yashanTypedLiteral(column, raw) : undefined
+    if (typed) values.push(typed)
+    else if (engine === 'highgo' && /^(?:BIT|VARBIT)\b/i.test(column.type) && /^[01]+$/.test(raw)) values.push("B'" + raw + "'")
+    else if (numeric && /^[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?$/.test(raw)) values.push(raw)
     else values.push((engine === 'sqlserver' ? "N'" : "'") + raw.replaceAll("'", "''") + "'")
   }
-  const match = name + (values.length === 1 ? ' = ' + values[0] : ' IN (' + values.join(', ') + ')')
+  const match = engine === 'yashandb' && yashanLob(column)
+    ? values.map(value => 'DBMS_LOB.COMPARE(' + name + ', ' + value + ') = 0').join(' OR ')
+    : name + (values.length === 1 ? ' = ' + values[0] : ' IN (' + values.join(', ') + ')')
   return includeNull ? '(' + match + ' OR ' + name + ' IS NULL)' : match
 }

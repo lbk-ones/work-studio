@@ -33,8 +33,8 @@ function note(engine: string, value = '') {
 }
 
 function commentKind(engine: string) {
-  if (['postgres', 'postgresql', 'opengauss', 'gaussdb'].includes(engine)) return 'VIEW'
-  if (['h2', 'oracle', 'db2'].includes(engine)) return 'TABLE'
+  if (['postgres', 'postgresql', 'highgo', 'opengauss', 'gaussdb'].includes(engine)) return 'VIEW'
+  if (['h2', 'oracle', 'yashandb', 'db2'].includes(engine)) return 'TABLE'
   return ''
 }
 
@@ -77,7 +77,7 @@ export function buildViewDDL(engine: string, table: DBObject, columns: readonly 
     sql.push('  NULL AS ' + alias + comma + (description ? ' -- ' + description : ''))
     comment('COLUMN ' + target + '.' + alias, description)
   })
-  if (engine === 'oracle' || engine === 'dm') sql.push('FROM DUAL')
+  if (engine === 'oracle' || engine === 'dm' || engine === 'yashandb') sql.push('FROM DUAL')
   if (engine === 'db2') sql.push('FROM SYSIBM.SYSDUMMY1')
   if (engine === 'gbase') sql.push('FROM systables')
   sql.push('WHERE 1 = 0;')

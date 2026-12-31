@@ -64,6 +64,15 @@ func ValidateFilePath(database string) error {
 	return nil
 }
 
+// ValidateQueryFile also excludes glob character classes and brace expansion.
+// The caller must resolve links and revalidate the resolved local path.
+func ValidateQueryFile(name string) error {
+	if ValidateFilePath(name) != nil || strings.ContainsAny(name, "[]{}") || len(name) > 4096 {
+		return errors.New("请选择路径不含通配符及特殊字符的本机数据文件")
+	}
+	return nil
+}
+
 func fileURL(engine, database string) (string, error) {
 	if database == ":memory:" {
 		if engine == "h2" {
@@ -156,6 +165,11 @@ func JDBCURL(driver Driver, host string, port int, database string, ssl bool) (s
 	case "flight":
 		// Flight SQL selects the database using USE on the worker connection.
 		return base + "?useEncryption=" + strconv.FormatBool(ssl) + "&disableCertificateVerification=false", nil
+	case "iotdb":
+		if database != "" {
+			base += "/" + database
+		}
+		return base + "?sql_dialect=table", nil
 	case "mysql":
 		if WorkerEngine(driver.Engine) == "starrocks" && database != "" {
 			if !strings.Contains(database, ".") {

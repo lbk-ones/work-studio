@@ -103,6 +103,52 @@ func TestDatabaseWorkspacePressure(t *testing.T) {
 	}
 }
 
+func TestDatabaseTransferPreemptsOnlyAutomaticSamples(t *testing.T) {
+	ctx, sid := t.Context(), p.ID()
+	h := &databaseHandle{engine: "mysql", pooled: true, active: make(map[string]*databasePending)}
+	link := &agentSession{ctx: ctx, databases: map[string]*databaseHandle{sid: h}}
+	s := &Studio{agents: &agentConnections{localDB: link}}
+	register := func(req p.DBRequest) (context.Context, string) {
+		t.Helper()
+		child, cancel := context.WithCancel(ctx)
+		t.Cleanup(cancel)
+		work := &databasePending{cancel: cancel}
+		if err := h.reserveRun(&req, work); err != nil {
+			t.Fatal(err)
+		}
+		h.active[req.OperationID] = work
+		return child, req.OperationID
+	}
+	sample, _ := register(p.DBRequest{Action: "instanceMonitor", Lane: "read:sample", ObjectType: "summary", OperationID: p.ID()})
+	for _, q := range []p.DBRequest{
+		{Action: "query", Lane: "read:sample", OperationID: p.ID()},
+		{Action: "instanceMonitor", Lane: "read:monitor", ObjectType: "summary", OperationID: p.ID()},
+		{Action: "instanceMonitor", Lane: "read:sample", ObjectType: "locks", OperationID: p.ID()},
+	} {
+		active, key := register(q)
+		if _, _, err := s.beginDatabaseTransfer(ctx, sid, nil); err == nil || active.Err() != nil || sample.Err() != nil {
+			t.Fatalf("transfer interrupted active %s/%s", q.Action, q.ObjectType)
+		}
+		delete(h.active, key)
+	}
+	foreground, key := register(p.DBRequest{Action: "query", OperationID: p.ID()})
+	if err := s.DatabaseCancel(sid); err != nil || foreground.Err() == nil || sample.Err() != nil {
+		t.Fatal("timer interfered with foreground cancellation", err)
+	}
+	delete(h.active, key)
+	child, transfer, err := s.beginDatabaseTransfer(ctx, sid, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer transfer.finish()
+	if sample.Err() != context.Canceled || child.Err() != nil || h.transfer != transfer {
+		t.Fatal("transfer did not take priority over the timer")
+	}
+	if _, _, err := s.beginDatabaseTransfer(ctx, sid, nil); err == nil {
+		t.Fatal("second transfer admitted")
+	}
+}
+
 func TestDatabaseOperationCancellation(t *testing.T) {
 	ctx, sid := t.Context(), p.ID()
 	h := &databaseHandle{pooled: true, active: make(map[string]*databasePending)}

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"work-studio/internal/agentruntime"
@@ -16,18 +17,24 @@ import (
 // All fields are protected by agentConnections.mu. A workspace can own several
 // JDBC connections. Each pending call keeps its own wire ID and cancellation.
 type databaseHandle struct {
-	background bool
-	profileID  string
-	active     map[string]*databasePending
-	engine     string
-	transfer   *databaseTransfer
-	closing    bool
-	pooled     bool
-	pool       p.DBPoolSettings
+	background  bool
+	inspection  bool
+	inspected   *databaseInspectionProfile
+	environment *databaseEnvironmentLease
+	migration   *databaseMigrationGrant
+	profileID   string
+	active      map[string]*databasePending
+	engine      string
+	transfer    *databaseTransfer
+	closing     bool
+	pooled      bool
+	pool        p.DBPoolSettings
 }
 
 type databasePending struct {
 	background  bool
+	sample      bool
+	environment *databaseEnvironmentLease
 	local       *agentruntime.DatabaseExecutor
 	cancel      context.CancelFunc
 	transfer    *databaseTransfer
@@ -48,15 +55,18 @@ func (h *databaseHandle) reserveRun(req *p.DBRequest, work *databasePending) err
 		return errors.New("缺少数据库请求")
 	}
 	switch req.Action {
+	case "instanceMonitor":
+		work.sample = h.pooled && dbdrivers.InstanceMonitorEngine(h.engine) &&
+			req.Lane == p.DatabaseSampleLane && req.ObjectType == "summary"
 	case "redisMonitor":
-		if h.engine != "redis" || len(h.active) != 0 {
+		if dbdrivers.ClientEngine(h.engine) != "redis" || len(h.active) != 0 {
 			return errors.New("Redis 连接忙或已断开")
 		}
 		work.background, work.control = true, true
 	case "forceOperation", "connections", "closeWorker", "resetLane", "releaseLane":
 		work.control = true
 	}
-	work.pooled, work.pool = h.pooled, h.pool
+	work.pooled, work.pool, work.environment = h.pooled, h.pool, h.environment
 	work.legacy = !work.control && req.Lane == "" && req.OperationID == ""
 	if !work.control {
 		work.operationID = req.OperationID
@@ -237,6 +247,8 @@ func (s *Studio) reserveDatabase(agentID, profileID, binding, id string, req age
 			return nil, errors.New("此 Agent 版本不支持数据库中转，请先升级")
 		case !link.dbPolicy.Enabled:
 			return nil, errors.New("请在 Agent 配置中开启 database.enabled 并重启 Agent")
+		case req.Endpoint != nil && dbdrivers.NativeEngine(req.Endpoint.Engine) && !link.dbPolicy.SupportsNative(req.Endpoint.Engine):
+			return nil, errors.New("当前 Agent 未声明支持此内置客户端，请先升级 Agent")
 		case req.Endpoint != nil && req.Endpoint.JDKVersion != "" && !link.dbPolicy.ManagedJDK:
 			return nil, errors.New("当前 Agent 不支持指定 JDK，请升级 Agent 或编辑连接改用自动选择")
 		case req.Endpoint != nil && len(req.Endpoint.Options) > 0 && !link.dbPolicy.JDBCOptions:
@@ -330,6 +342,13 @@ func (s *Studio) databaseCall(ctx context.Context, agentID, profileID, binding s
 			expired(req.SessionID)
 		}
 	}()
+	// The reservation pins the handle. Check the lease outside both locks,
+	// before sending any request to the local executor or the Agent.
+	if work.environment != nil {
+		if err := s.checkEnvironmentRequest(ctx, work.environment, req.Request); err != nil {
+			return result, err
+		}
+	}
 	// Encode after capability negotiation, including legacy field removal.
 	msg, err := p.Message(p.DatabaseCall, id, req)
 	if err != nil {
@@ -437,11 +456,25 @@ type DatabaseCatalog struct {
 	JDKs    []p.DatabaseJDK    `json:"jdks"`
 }
 
+// Builtins contains one row per driver version. Generic JDBC is an abstract
+// template with no built-in row, but local manifests can supply its drivers.
+var databaseCatalogEngines = func() string {
+	ids := []string{"generic"}
+	seen := map[string]bool{"generic": true}
+	for _, d := range dbdrivers.Builtins() {
+		if !seen[d.Engine] {
+			ids = append(ids, d.Engine)
+			seen[d.Engine] = true
+		}
+	}
+	return strings.Join(ids, ",")
+}()
+
 func (s *Studio) DatabaseCatalog(ctx context.Context, agentID string) (DatabaseCatalog, error) {
 	if agentID == "" {
 		return DatabaseCatalog{Drivers: dbdrivers.Builtins()}, nil
 	}
-	result, err := s.databaseCall(ctx, agentID, "", "", agentwire.DatabaseRequest{Operation: "drivers"}, nil)
+	result, err := s.databaseCall(ctx, agentID, "", "", agentwire.DatabaseRequest{Operation: "drivers", CatalogEngines: databaseCatalogEngines}, nil)
 	return DatabaseCatalog{Drivers: result.Drivers, JDKs: result.JDKs}, err
 }
 
@@ -492,7 +525,7 @@ func (s *Studio) cancelDatabaseOperation(id, operationID string) error {
 	}
 	var target *databasePending
 	for _, call := range session.active {
-		if call.control || operationID != "" && call.operationID != operationID {
+		if call.control || operationID == "" && call.sample || operationID != "" && call.operationID != operationID {
 			continue
 		}
 		if target != nil {

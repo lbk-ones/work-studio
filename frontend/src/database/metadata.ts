@@ -52,6 +52,7 @@ export function relationKind(table: Pick<DBObject, 'type'>, kinds?: readonly str
   // MongoDB views are read with find, never with JDBC table operations.
   if (kind === 'MONGO VIEW') return
   if (kind === 'FOREIGN TABLE' && (!kinds || kinds.includes(kind))) return kind
+  if (kind === 'SUPER TABLE' && (!kinds || kinds.includes(kind))) return kind
   if (kind === 'MATERIALIZED VIEW') return kind
   if (kind === 'VIEW' || kind.endsWith(' VIEW')) return 'VIEW'
   if (kind === 'TABLE' || kind.endsWith(' TABLE') ||

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref, watch, nextTick } from 'vue'
+import { assistantSelection } from './assistantSelection'
 import { acceptCompletion, autocompletion, closeBrackets, closeBracketsKeymap, completionKeymap, snippetCompletion, startCompletion, type CompletionContext } from '@codemirror/autocomplete'
 import { defaultKeymap, historyKeymap, indentWithTab } from '@codemirror/commands'
 import { bracketMatching, foldGutter, foldKeymap, indentOnInput } from '@codemirror/language'
@@ -26,13 +27,15 @@ import { commandHint, nativeStatement } from './nativeCommands'
 import { nativeCommandText, nativeCompletion, nativeLanguage } from './nativeEditor'
 import { nativeEngine } from './engineTemplate'
 import { selectSQL, type RunMode, type Statement } from './sqlScript'
+import type { DraftView } from './recovery'
 
-type Document = { sql: string, successOffsets?: number[], failureOffset?: number }
+type Document = { sql: string, successOffsets?: number[], failureOffset?: number, viewState?: DraftView }
 const props = defineProps<{
   doc: Document
   engine: string
   version?: string
   split?: boolean
+  remember?: boolean
   connection?: { catalog: string, schema: string }
   readonly?: boolean
   tables?: DBObject[]
@@ -65,6 +68,55 @@ let primary: EditorView
 let secondary: EditorView | undefined
 // All toolbar actions and emitted positions follow the last active pane.
 let view: EditorView | undefined
+let restoring = false
+// Keep only numbers for the two panes. EditorState, undo transactions and
+// result data are strictly in-memory and must not cross the desktop bridge.
+function rememberPosition() {
+  if (!props.remember || !view || !primary || restoring || props.readonly) return
+  const capture = (pane: EditorView | undefined, last?: DraftView['left']) => {
+    const selection = pane?.state.selection.main
+    return {
+      head: selection?.head ?? 0, anchor: selection?.anchor ?? 0,
+      top: last?.top ?? 0, left: last?.left ?? 0,
+    }
+  }
+  const previous = props.doc.viewState
+  props.doc.viewState = {
+    ratio: Math.round(ratio.value), activeRight: view === secondary,
+    left: capture(primary, previous?.left), right: capture(secondary, previous?.right),
+  }
+}
+function rememberScroll(target: EditorView) {
+  if (!props.remember || restoring || !view) return
+  if (!props.doc.viewState) rememberPosition()
+  const state = props.doc.viewState
+  if (!state) return
+  const side = target === secondary ? 'right' : 'left'
+  props.doc.viewState = { ...state, [side]: { ...state[side],
+    top: Math.round(target.scrollDOM.scrollTop), left: Math.round(target.scrollDOM.scrollLeft) } }
+}
+function restorePosition(doc: Document) {
+  const remembered = props.remember && doc.viewState
+  if (!remembered || !view) return false
+  restoring = true
+  try {
+    ratio.value = Math.max(20, Math.min(80, remembered.ratio || 50))
+    view = remembered.activeRight && secondary ? secondary : primary
+    const apply = (pane: EditorView, pos: DraftView['left']) => {
+      const clamp = (value: number) => Math.max(0, Math.min(pane.state.doc.length, value))
+      pane.dispatch({ selection: EditorSelection.range(clamp(pos.anchor), clamp(pos.head)) })
+      pane.requestMeasure({ read: () => null, write: () => {
+        if (!view || props.doc !== doc || (pane !== primary && pane !== secondary)) return
+        pane.scrollDOM.scrollTop = pos.top
+        pane.scrollDOM.scrollLeft = pos.left
+      } })
+    }
+    apply(primary, remembered.left)
+    if (secondary) apply(secondary, remembered.right)
+  } finally { restoring = false }
+  return true
+}
+watch([ratio, () => props.remember], rememberPosition)
 const snippets = (native ? [] : templatesFor(props.engine)).map(({ label, text, detail }) =>
   snippetCompletion(text, { label, detail, type: 'text' }))
 function snippetSource(context: CompletionContext) {
@@ -98,7 +150,10 @@ async function expand(target: EditorView) {
 let jumpRequest = 0
 const sqlMouse = EditorView.domEventHandlers({
   scroll(_, target) {
-    if (target.dom.getClientRects().length) lastScroll.set(target, target.scrollSnapshot())
+    if (target.dom.getClientRects().length) {
+      lastScroll.set(target, target.scrollSnapshot())
+      rememberScroll(target)
+    }
   },
   focus(_, target) {
     view = target
@@ -153,6 +208,8 @@ function selected() {
   return from === to ? view.state.doc.toString() : view.state.sliceDoc(from, to)
 }
 
+function selectionOnly() { return assistantSelection(view?.state) }
+
 async function format() {
   if (native) return
   const target = view
@@ -202,6 +259,7 @@ function insertQuery(input: string | SQLTemplate) {
 function find() { if (view) openSearchPanel(view) }
 
 function position(state: EditorState) {
+  rememberPosition()
   const { head, from, to } = state.selection.main
   const line = state.doc.lineAt(head)
   emit('position', line.number, head - line.from + 1, to - from)
@@ -296,6 +354,7 @@ function syncExecution() {
 onMounted(() => {
   primary = view = new EditorView({ state: createState(props.doc.sql), parent: host.value, dispatchTransactions })
   if (props.split) openPeer()
+  restorePosition(props.doc)
   syncExecution()
   position(view.state)
 })
@@ -312,7 +371,7 @@ watch([() => props.doc, () => props.split], ([doc, split], [old]) => {
     if (split) openPeer(saved?.right)
     else closePeer()
     view = saved?.activeRight && secondary ? secondary : primary
-    void nextTick(() => {
+    if (saved || !restorePosition(doc)) void nextTick(() => {
       if (!view || props.doc !== doc) return
       restore(primary, saved?.left)
       if (secondary) restore(secondary, saved?.right)
@@ -340,7 +399,7 @@ watch(sqlFontSize, () => {
   secondary?.requestMeasure()
 }, { flush: 'post' })
 onBeforeUnmount(() => { secondary?.destroy(); primary?.destroy(); view = undefined })
-defineExpose({ run, insert, insertQuery, selected, format, cleanup, clear, find, focus })
+defineExpose({ run, insert, insertQuery, selected, selectionOnly, format, cleanup, clear, find, focus })
 </script>
 
 <template>

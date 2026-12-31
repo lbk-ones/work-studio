@@ -270,6 +270,9 @@ func (s *Studio) addPipelineProject(ctx context.Context, p Project, pipelineID s
 			return err
 		}
 		if draft != nil {
+			if err := checkPipelineEnvironments(tx, &pipeline, p.ID); err != nil {
+				return err
+			}
 			if pipeline.Name == p.Name {
 				pipeline.Name = name
 			}

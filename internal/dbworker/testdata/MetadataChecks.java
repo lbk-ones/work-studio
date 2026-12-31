@@ -4,6 +4,49 @@ import java.util.*;
 
 // Test both sides of release boundaries without requiring a server per release.
 final class MetadataChecks {
+    private static void mysqlTime() {
+        for (String type : List.of("TIME","DATETIME","TIMESTAMP")) {
+            for (int precision = 0; precision <= 6; precision++) {
+                Column col = new Column();
+                col.type = type;
+                col.jdbcType = type.equals("TIME") ? Types.TIME : Types.TIMESTAMP;
+                col.size = (type.equals("TIME") ? 8 : 19) + (precision == 0 ? 0 : precision + 1);
+                Metadata.mysqlTime(col);
+                if (!Integer.valueOf(precision).equals(col.scale))
+                    throw new AssertionError("MySQL "+type+"("+precision+")");
+            }
+        }
+        for (int size : new int[]{0,8,18,20,27}) {
+            Column col = new Column();
+            col.type = "TIMESTAMP";
+            col.jdbcType = Types.TIMESTAMP;
+            col.size = size;
+            Metadata.mysqlTime(col);
+            if (col.scale != null) throw new AssertionError("unexpected MySQL display width "+size);
+        }
+    }
+
+    private static void yashanTimestamp() {
+        Column col = new Column();
+        col.jdbcType = Types.OTHER;
+        col.type = "TIMESTAMP(3) WITH TIME ZONE";
+        Metadata.yashanTime(col,false);
+        if (col.jdbcType != Types.TIMESTAMP_WITH_TIMEZONE || !Integer.valueOf(3).equals(col.scale))
+            throw new AssertionError("YashanDB zoned timestamp metadata");
+        col.type = "TIMESTAMP(0) WITH LOCAL TIME ZONE";
+        Metadata.yashanTime(col,false);
+        if (col.jdbcType != Types.TIMESTAMP || !Integer.valueOf(0).equals(col.scale))
+            throw new AssertionError("YashanDB explicit TIMESTAMP(0)");
+        col.type = "TIMESTAMP_TZ";
+        Metadata.yashanTime(col,true);
+        if (col.scale != null || col.jdbcType != Types.TIMESTAMP_WITH_TIMEZONE)
+            throw new AssertionError("YashanDB query scale cannot be inferred");
+        col.type = "TIMESTAMP(7)";
+        Metadata.yashanTime(col,false);
+        if (col.jdbcType != Types.TIMESTAMP || !Integer.valueOf(7).equals(col.scale))
+            throw new AssertionError("YashanDB timestamp precision");
+    }
+
     private static void check(String engine, int major, int minor, String kind, boolean expected) {
         Set<String> kinds = new LinkedHashSet<>(List.of("TABLE","VIEW",kind));
         MetadataAdapter.forEngine(engine).filterVersion(kinds,major,minor);
@@ -113,6 +156,8 @@ final class MetadataChecks {
         check("sqlserver",11,0,"SEQUENCE",true);
         check("hive",2,3,"MATERIALIZED VIEW",false);
         check("hive",3,0,"MATERIALIZED VIEW",true);
+        mysqlTime();
+        yashanTimestamp();
         partialDriver();
         optionalCatalogs();
         relationKinds();

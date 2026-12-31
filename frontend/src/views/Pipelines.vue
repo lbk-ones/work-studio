@@ -3,7 +3,7 @@ import { computed, nextTick, onMounted, ref, shallowRef, toRaw } from 'vue'
 import { storeToRefs } from 'pinia'
 import { useRoute, useRouter } from 'vue-router'
 import type { FormInstance } from 'element-plus'
-import { Archive, ArrowDown, ArrowUp, Bell, Container, Copy, FileTerminal, GitBranch, GripVertical, Plus, Search, Server, Tags, Terminal, Trash2, Upload } from 'lucide-vue-next'
+import { Archive, ArrowDown, ArrowUp, Bell, Container, Copy, Database, FileTerminal, GitBranch, GripVertical, Plus, Search, Server, Tags, Terminal, Trash2, Upload } from 'lucide-vue-next'
 import Modal from '../components/Modal.vue'
 import PipelineStepFields from '../components/PipelineStepFields.vue'
 import StepWorkDir from '../components/StepWorkDir.vue'
@@ -15,6 +15,7 @@ import PipelineHistoryDialog from '../components/PipelineHistoryDialog.vue'
 import ReferenceInput from '../components/ReferenceInput.vue'
 import { globalParameterReferences } from '../parameterReferences'
 import { savedStep, stepDraft, type StepDraft } from '../pipelineSteps'
+import { databaseCheckID, databaseCheckProject, prepareDatabaseCheck } from '../databaseCheck'
 import { useTagGroups } from '../tagGroups'
 import { api, defaultTagID, errorText, pairText, parameterLines, parsePairs, requiredField, scriptTools, useStudio, type AgentNode, type Component, type Credential, type GlobalVariable, type Pipeline, type PipelineTag, type Project, type Stage, type Tool, type WorkerSelection } from '../studio'
 
@@ -108,7 +109,7 @@ function refreshSelectedAgentTools() {
 }
 const credentials = ref<Credential[]>([])
 const components = ref<Component[]>([])
-const shortcutIcons = { 'git-vcs': GitBranch, ssh: Server, 'shell-script': FileTerminal, process: Terminal, archive: Archive }
+const shortcutIcons = { 'git-vcs': GitBranch, ssh: Server, 'shell-script': FileTerminal, process: Terminal, archive: Archive, [databaseCheckID]: Database }
 const stepShortcuts = computed(() => Object.entries(shortcutIcons).flatMap(([id, icon]) => {
   const component = components.value.find(item => item.id === id)
   return component ? [{ component, icon, label: id === 'git-vcs' ? 'Git 代码拉取' : component.name }] : []
@@ -129,6 +130,9 @@ const visiblePipelines = computed(() => {
     (!query || p.name.toLowerCase().includes(query) || p.description.toLowerCase().includes(query)))
 })
 const custom = computed(() => visiblePipelines.value.filter(p => !p.builtin))
+const checkProjects = computed(() => new Map(custom.value.map(p => [p.id, databaseCheckProject(p)])))
+const editorProject = computed(() => projectSource.value?.id || draft.value?.projectId)
+const canCheckDatabase = computed(() => !newProjectName.value && draft.value?.worker.mode === 'local')
 const templates = computed(() => visiblePipelines.value.filter(p => p.builtin))
 const fileDeployment = computed(() => items.value.find(p => p.id === 'file-deploy' && p.builtin))
 const imageDeployment = computed(() => items.value.find(p => p.id === 'image-deploy' && p.builtin))
@@ -162,6 +166,10 @@ const remoteBundle = computed(() => {
 
 function chooseComponent(step: StepDraft, component: string) {
   if (step.component === component) return
+  if (component === databaseCheckID) {
+    prepareDatabaseCheck(step, editorProject.value)
+    return
+  }
   step.component = component
   step.credentialId = ''
   step.toolVersion = ''
@@ -399,6 +407,8 @@ function addQuickStep(component: Component, label: string) {
     step.post = { ...emptyStep('清理工作目录'), component: 'file-operation', settings: {
       operation: 'delete', source: '${runtime.workspacePath}',
     } }
+  }
+  if (component.id === 'git-vcs' || component.id === databaseCheckID) {
     const [first] = stage.steps
     if (stage.steps.length === 1 && first.name === firstStepName && first.component === 'process' &&
         !first.command && !first.argsText && !first.workDir && !first.post && !first.timeout && !first.always && !first.toolVersion) {
@@ -504,6 +514,7 @@ async function save() {
       steps: stage.steps.map(savedStep),
     }))
     const pipeline = { ...draft.value, stages, params: parsePairs(params.value) }
+    const needsGrant = !!databaseCheckProject(pipeline)
     if (newProjectName.value) {
       const project = await api.Import({ source: 'pipeline', name: newProjectName.value, value: '', pipeline })
       await store.refresh()
@@ -515,13 +526,13 @@ async function save() {
       await api.CreateProjectPipeline(projectSource.value.id, pipeline)
       await store.refresh()
       closeEditor()
-      store.tell('已创建并关联到项目')
+      store.tell(needsGrant ? '已关联流水线，请在项目数据库环境中授权此版本' : '已创建并关联到项目')
       return
     }
     await api.SavePipeline(pipeline)
     closeEditor()
     await load()
-    store.tell('已保存流水线版本')
+    store.tell(needsGrant ? '已保存，请在项目数据库环境中授权新版本' : '已保存流水线版本')
   } catch (reason) {
     editorProblem.value = errorText(reason)
   } finally {
@@ -578,7 +589,9 @@ async function remove() {
               <el-button @click="edit(p)">编辑</el-button><el-button text @click="historyPipeline = p">版本</el-button>
               <el-button class="icon-button" text title="复制流水线" aria-label="复制流水线" @click="edit(p, true)"><Copy :size="16" /></el-button>
               <el-button class="icon-button destructive" type="danger" text title="删除流水线" aria-label="删除流水线" @click="removal = p"><Trash2 :size="16" /></el-button>
-              <el-button class="pipeline-run-button" type="primary" link @click="store.runPipeline(p.id)">执行</el-button>
+              <el-button v-if="checkProjects.get(p.id)" class="pipeline-run-button" type="primary" link
+                title="使用数据库校验步骤指定的项目预览" @click="store.run(checkProjects.get(p.id)!, '', p.id)">项目执行</el-button>
+              <el-button v-else class="pipeline-run-button" type="primary" link @click="store.runPipeline(p.id)">执行</el-button>
             </div>
           </article></div>
         </section>
@@ -686,23 +699,25 @@ async function remove() {
             <el-form-item class="editor-name" :prop="`stages.${si}.steps.${i}.name`" :rules="requiredField('步骤名称')">
               <el-input v-model="step.name" aria-label="步骤名称" placeholder="步骤名称" />
             </el-form-item>
-            <el-form-item class="editor-workdir"><StepWorkDir v-model="step.workDir" /></el-form-item>
+            <el-form-item v-if="step.component !== databaseCheckID" class="editor-workdir"><StepWorkDir v-model="step.workDir" /></el-form-item>
             <el-form-item class="editor-component">
               <el-select :model-value="step.component" filterable placeholder="搜索组件" aria-label="组件" @update:model-value="chooseComponent(step, $event)">
-                <el-option v-for="component in components" :key="component.id" :value="component.id" :label="component.name" />
+                <el-option v-for="component in components" :key="component.id" :value="component.id" :label="component.name"
+                  :disabled="component.id === databaseCheckID && !canCheckDatabase" />
               </el-select>
             </el-form-item>
             <el-button class="icon-button" text title="上移步骤" aria-label="上移步骤" :disabled="i === 0" @click="move(stage.steps, i, i - 1)"><ArrowUp :size="16" /></el-button>
             <el-button class="icon-button" text title="下移步骤" aria-label="下移步骤" :disabled="i === stage.steps.length - 1" @click="move(stage.steps, i, i + 1)"><ArrowDown :size="16" /></el-button>
             <el-button class="icon-button destructive" type="danger" text title="删除步骤" aria-label="删除步骤" @click="removeStep(stage, i)"><Trash2 :size="16" /></el-button>
           </div>
-          <div class="row-actions">
+          <div v-if="step.component !== databaseCheckID" class="row-actions">
             <el-checkbox v-model="step.local">上传前在本机执行</el-checkbox>
             <small v-if="step.local" class="muted">远程构建时，本机步骤及其 Post 全部成功后上传。<template v-if="step.component === 'git-vcs'">已有项目选 Pull，空目录选 Clone 到「.」。</template></small>
             <small v-else-if="draft.worker.mode !== 'local'" class="muted">跟随流水线，在 Agent 执行</small>
           </div>
           <PipelineStepFields :step="step" :path="`stages.${si}.steps.${i}`" :tools="step.local ? tools : executionTools"
-            :local-build="!!step.local || draft.worker.mode === 'local'" :local-tool-names="localToolNames" :agent-tool-names="step.local ? undefined : agentToolNames" :credentials="credentials"
+            :project-id="editorProject" :pipeline-id="draft.id" :pipeline-version="draft.version"
+            :local-build="step.component === databaseCheckID ? canCheckDatabase : !!step.local || draft.worker.mode === 'local'" :local-tool-names="localToolNames" :agent-tool-names="step.local ? undefined : agentToolNames" :credentials="credentials"
             :tools-loading="toolsLoading" :tools-problem="toolsProblem" @tool-menu-open="refreshSelectedAgentTools" />
           <details class="step-post">
             <summary>{{ step.post ? 'Post · ' + step.post.name : 'Post' }}</summary>
@@ -711,18 +726,20 @@ async function remove() {
                 <el-form-item class="editor-name" :prop="`stages.${si}.steps.${i}.post.name`" :rules="requiredField('Post 名称')">
                   <el-input v-model="step.post.name" aria-label="Post 名称" placeholder="Post 名称" />
                 </el-form-item>
-                <el-form-item class="editor-workdir">
+                <el-form-item v-if="step.post.component !== databaseCheckID" class="editor-workdir">
                   <StepWorkDir v-model="step.post.workDir" />
                 </el-form-item>
                 <el-form-item class="editor-component">
                   <el-select :model-value="step.post.component" filterable aria-label="Post 组件" @update:model-value="chooseComponent(step.post, $event)">
-                    <el-option v-for="component in components" :key="component.id" :value="component.id" :label="component.name" />
+                    <el-option v-for="component in components" :key="component.id" :value="component.id" :label="component.name"
+                      :disabled="component.id === databaseCheckID && (!canCheckDatabase || step.local)" />
                   </el-select>
                 </el-form-item>
                 <el-button class="icon-button destructive" type="danger" text title="移除 Post" aria-label="移除 Post" @click="step.post = undefined"><Trash2 :size="16" /></el-button>
               </div>
               <PipelineStepFields :key="outlineKey(step.post)" :step="step.post" :path="`stages.${si}.steps.${i}.post`" :tools="step.local ? tools : executionTools"
-                :local-build="!!step.local || draft.worker.mode === 'local'" :local-tool-names="localToolNames" :agent-tool-names="step.local ? undefined : agentToolNames" :credentials="credentials"
+                :project-id="editorProject" :pipeline-id="draft.id" :pipeline-version="draft.version"
+                :local-build="step.post.component === databaseCheckID ? canCheckDatabase && !step.local : !!step.local || draft.worker.mode === 'local'" :local-tool-names="localToolNames" :agent-tool-names="step.local ? undefined : agentToolNames" :credentials="credentials"
                 :tools-loading="toolsLoading" :tools-problem="toolsProblem" post @tool-menu-open="refreshSelectedAgentTools" />
             </div>
             <div v-else class="post-empty">
@@ -755,7 +772,7 @@ async function remove() {
       <div v-if="editorProblem" class="inline-error pipeline-error" role="alert">{{ editorProblem }}</div>
       <div v-if="stepShortcuts.length" class="row-actions pipeline-step-shortcuts" role="group" aria-label="快捷添加步骤">
         <span class="muted truncate" :title="shortcutStageName">添加到「{{ shortcutStageName }}」</span>
-        <el-button v-for="{ component, icon, label } in stepShortcuts" :key="component.id" :disabled="busy"
+        <el-button v-for="{ component, icon, label } in stepShortcuts" :key="component.id" :disabled="busy || component.id === databaseCheckID && !canCheckDatabase"
           :title="component.description" @click="addQuickStep(component, label)">
           <component :is="icon" :size="16" />{{ label }}
         </el-button>

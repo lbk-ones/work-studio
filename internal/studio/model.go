@@ -303,9 +303,26 @@ type Plan struct {
 	Approval string `json:"approval"`
 }
 
+// DatabaseCheckResult 只记录声明的要求及结论。没有业务行、实际行数、
+// 凭据或驱动报错。Suggestions 是注释形式的人工审核草案。
+type DatabaseCheckResult struct {
+	Environment string   `json:"environment"`
+	Stage       string   `json:"stage"`
+	Production  bool     `json:"production"`
+	Engine      string   `json:"engine"`
+	Scope       string   `json:"scope"`
+	Table       string   `json:"table"`
+	Summary     string   `json:"summary"`
+	Review      string   `json:"review"`
+	Missing     []string `json:"missing,omitempty"`
+	Mismatched  []string `json:"mismatched,omitempty"`
+	Suggestions []string `json:"suggestions,omitempty"`
+}
+
 // StepResult 记录一次执行中单个步骤的状态、时间和进程退出结果。
 type StepResult struct {
-	Local bool `json:"local,omitempty"`
+	DatabaseCheck *DatabaseCheckResult `json:"databaseCheck,omitempty"`
+	Local         bool                 `json:"local,omitempty"`
 	// Stage 是该步骤所属阶段的名称快照。
 	Stage string `json:"stage"`
 	// Name 是该步骤的名称快照。

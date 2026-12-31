@@ -1,7 +1,9 @@
 <script lang="ts">
 const vectors = new Set([
-  'db2', 'doris', 'duckdb', 'elasticsearch', 'influxdb', 'mariadb', 'mongodb', 'opengauss',
-  'redis', 'shenzhou', 'starrocks', 'trino', 'vastbase',
+  'cockroachdb', 'db2', 'doris', 'duckdb', 'elasticsearch', 'influxdb', 'mariadb', 'mongodb', 'opengauss', 'selectdb',
+  'redis', 'shenzhou', 'starrocks', 'tdengine', 'iotdb', 'trino', 'vastbase', 'valkey', 'opensearch',
+  'kafka', 'nacos', 'rabbitmq', 'rocketmq',
+  'neo4j', 'milvus', 'qdrant', 'highgo', 'yashandb',
 ])
 </script>
 

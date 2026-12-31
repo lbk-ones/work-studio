@@ -11,14 +11,14 @@ import (
 // PostgreSQL functions and a MySQL SHOW CREATE header with a DEFINER.
 func TestDatabaseRoutineDefinitions(t *testing.T) {
 	cfg := databaseServerFixture(t, "")
-	if cfg.ReadOnly || cfg.Probe != "" || cfg.Engine != "postgresql" && cfg.Engine != "mysql" && cfg.Engine != "mariadb" {
-		t.Skip("requires writable MySQL, MariaDB or PostgreSQL")
+	if cfg.ReadOnly || cfg.Probe != "" || cfg.Engine != "postgresql" && cfg.Engine != "mysql" && cfg.Engine != "mariadb" && cfg.Engine != "highgo" {
+		t.Skip("requires writable MySQL, MariaDB, PostgreSQL or HighGo")
 	}
 	d, _ := openNativeDatabase(t, cfg.Engine)
 	table := "ws_ddl_" + p.ID()[:8]
 	d.create("CREATE TABLE "+table+" (v INTEGER)", "DROP TABLE "+table)
 	fn, proc, trg := table+"_f", table+"_p", table+"_tr"
-	pg := cfg.Engine == "postgresql"
+	pg := cfg.Engine == "postgresql" || cfg.Engine == "highgo"
 	if pg {
 		d.create("CREATE FUNCTION "+fn+"(v INTEGER) RETURNS INTEGER LANGUAGE plpgsql AS $f$ BEGIN IF v=0 THEN RETURN 10; END IF; RETURN v+1; END; $f$", "DROP FUNCTION "+fn+"(integer)")
 		d.create("CREATE FUNCTION "+fn+"(v TEXT) RETURNS TEXT LANGUAGE sql AS $$ SELECT v || ';ok' $$", "DROP FUNCTION "+fn+"(text)")

@@ -12,7 +12,7 @@ final class ObjectDefinition {
         if (!db.objectKinds.contains(kind) || !db.metadata.definitionKinds().contains(kind))
             throw new SQLException("当前驱动不支持此类对象的创建语句","0A000");
         String sql = switch (db.engine) {
-            case "oracle","dm" -> oracle(m,kind);
+            case "oracle","dm","yashandb" -> oracle(m,kind);
             case "postgresql","opengauss","gaussdb","vastbase","kingbase" -> postgres(m,kind);
             case "mysql","mariadb","oceanbase","tidb" -> {
                 if (kind.equals("INDEX")) yield mysqlIndex(m);

@@ -10,10 +10,11 @@ import (
 	"unicode/utf8"
 )
 
-// Writer emits UTF-8 CSV (with a BOM for spreadsheet tools) or a JSON array.
-// JSON cells are strings or null to keep decimal and BIGINT values lossless.
+// Writer emits UTF-8 CSV (with a BOM), a JSON array or an Excel workbook.
+// JSON and XLSX preserve text values, including long decimals and BIGINT.
 type Writer struct {
 	out       *bufio.Writer
+	xlsx      *xlsxWriter
 	csv       bool
 	delimiter rune
 	protect   bool
@@ -30,6 +31,13 @@ func NewWriter(dest io.Writer, names []string, options Options) (*Writer, error)
 		if !utf8.ValidString(name) {
 			return nil, errors.New("导出列名必须为有效的 UTF-8 文本")
 		}
+	}
+	if options.Format == "xlsx" {
+		book, err := newXLSXWriter(dest, names, options.Header)
+		if err != nil {
+			return nil, err
+		}
+		return &Writer{xlsx: book, names: names}, nil
 	}
 	w := &Writer{out: bufio.NewWriterSize(dest, 64<<10), names: make([]string, len(names)), protect: options.Protect}
 	switch options.Format {
@@ -91,6 +99,13 @@ func (w *Writer) Write(row []*string) error {
 			return errors.New("导出值必须为有效的 UTF-8 文本")
 		}
 	}
+	if w.xlsx != nil {
+		w.rows++
+		if err := w.xlsx.write(row); err != nil {
+			return fmt.Errorf("数据第 %d 行: %w", w.rows, err)
+		}
+		return nil
+	}
 	if !w.csv {
 		if w.rows > 0 {
 			w.out.WriteByte(',')
@@ -131,6 +146,9 @@ func (w *Writer) Write(row []*string) error {
 	return w.out.WriteByte('}')
 }
 func (w *Writer) Finish() error {
+	if w.xlsx != nil {
+		return w.xlsx.finish()
+	}
 	if !w.csv {
 		w.out.WriteString("\n]\n")
 	}

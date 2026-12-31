@@ -6,6 +6,7 @@ export type {
     DBColumn,
     DBConnectionInfo,
     DBForeignKey,
+    DBGridEdit,
     DBIndex,
     DBMetadata,
     DBNamespace,

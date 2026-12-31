@@ -39,6 +39,7 @@ export function mountClient(t, render, configure) {
     type, props: {}, childNodes: [], clientWidth: 800, scrollWidth: 800, scrollLeft: 0, scrolled: false,
     get children() { return this.childNodes.filter(el => !el.type.startsWith('#')) },
     get options() { return this.children.filter(el => el.type === 'option') },
+    getRootNode() { return { activeElement: focus } },
     focus() { focus = this }, scrollIntoView() { this.scrolled = true },
     addEventListener() {}, contains(el) { return el === this || this.children.some(child => child.contains(el)) },
     querySelector(selector) {

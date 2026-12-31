@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onUnmounted, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, onUnmounted, ref, watch } from 'vue'
 import { storeToRefs } from 'pinia'
 import { useRoute, useRouter } from 'vue-router'
 import { ArrowLeft, ArrowDownToLine, ChevronsDown, Copy, History, Package, Pause, Play, RotateCcw, Search, Square, TerminalSquare } from 'lucide-vue-next'
@@ -56,6 +56,9 @@ const scrollLabel = computed(() => {
   return paused.value ? '继续滚动' : '暂停滚动'
 })
 const steps = computed(() => run.value?.steps ?? [])
+const DatabaseCheckReport = defineAsyncComponent(() => import('../components/DatabaseCheckReport.vue'))
+const checks = computed(() => steps.value.flatMap((step, index) => step.databaseCheck
+  ? [{ index, name: step.name, check: step.databaseCheck }] : []))
 const source = computed(() => run.value?.phase ? sourceProgress(run.value) : undefined)
 const completed = computed(() => steps.value.filter(step => !activeStatus.includes(step.status)).length)
 const cleanLog = computed(() => logs.value.replace(/\x1B\[[0-?]*[ -/]*[@-~]/g, ''))
@@ -198,6 +201,7 @@ async function action(task: () => Promise<unknown>, success = '') {
         <ul class="step-list">
           <li v-for="(step, i) in steps" :key="i"><span class="step-index">{{ i + 1 }}</span><strong>{{ step.name }}</strong><span class="muted">{{ run.agentId ? (step.local ? '本机 · ' : 'Agent · ') : '' }}{{ step.stage }}</span><Status :status="step.status" /><span class="muted">{{ duration(step.startedAt, step.finishedAt) }}</span><code v-if="step.exitCode != null">退出 {{ step.exitCode }}</code></li>
         </ul>
+        <DatabaseCheckReport v-for="result in checks" :key="result.index" :name="result.name" :check="result.check" />
       </section>
       <section class="card console-card">
         <div class="card-heading"><div><h2>构建日志</h2><p v-if="truncated">当前显示最近日志，导出可查看完整内容。</p></div><div class="row-actions">

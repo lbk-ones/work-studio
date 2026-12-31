@@ -36,7 +36,7 @@ async function pane(t, entry, table = false, props = {}) {
     './workspace': 'export {completeColumns} from "/src/database/descriptionCache.ts"',
     '../components/Modal.vue': 'export default (_, {slots}) => [slots.default?.(), slots.footer?.()]',
     './GridRowEditor.vue': 'export default () => null',
-    './TransferDialog.vue': 'export default () => null',
+    './TransferDialog.vue': "import {h} from 'vue'; export default {render: () => h('transfer')}",
     './PageSizeSelect.vue': 'export default () => null',
     '@wailsio/runtime': 'export const Events = { On: () => () => {} }',
     'element-plus': 'export const ElDropdown = () => null, ElDropdownItem = ElDropdown, ElDropdownMenu = ElDropdown',
@@ -65,6 +65,30 @@ async function pane(t, entry, table = false, props = {}) {
   await nextTick()
   return { ...ui, tab, button, click, toggle, key, copied, orders, flips, values, selected }
 }
+
+test('result export tracks the original catalog, schema and independent connection across tab context changes', async t => {
+  const entry = result([['1', 'sample']])
+  entry.scope = { catalog: 'sales', schema: 'public' }
+  const context = reactive({ ...entry.scope })
+  const ui = await pane(t, entry, false, { executionContext: context })
+  await ui.click(ui.all().find(el => el.props.title === '导出 CSV、JSON 或 XLSX'))
+  const blocked = () => ui.all().find(el => el.type === 'transfer')?.props['replay-blocked']
+  for (let i = 0; i < 100 && blocked() === undefined; i++) await new Promise(resolve => setTimeout(resolve, 5))
+  assert.equal(blocked(), false)
+  context.catalog = 'other'
+  await nextTick()
+  assert.equal(blocked(), true)
+  Object.assign(context, { catalog: 'sales', schema: 'other' })
+  await nextTick()
+  assert.equal(blocked(), true)
+  context.schema = 'public'
+  ui.tab.mode = 'independent'
+  await nextTick()
+  assert.equal(blocked(), true)
+  ui.tab.results[0].lane = 'pin:3'
+  await nextTick()
+  assert.equal(blocked(), false)
+})
 
 test('50-row refresh reuses untouched rows, updates visible values and keeps keyboard selection and scrolling live', async t => {
   const rows = Array.from({ length: 50 }, (_, i) => [String(i), 'book ' + i])
@@ -207,6 +231,37 @@ test('sort, navigation and result tabs use the original page and keep orientatio
   await nextTick()
   assert.equal(ui.button('转置结果').props['aria-pressed'], true)
   assert.deepEqual(ui.values(), ['2', '10', 'two', 'ten'])
+})
+
+test('only upgraded remote Agents and direct sessions expose batch edits for eligible tables', async t => {
+  const fields = [{ ...columns[0], primaryKey: true }, columns[1]]
+  const entry = result([['5', 'five']], fields)
+  entry.pages[0].response.readOnly = false
+  const session = reactive({ profile: { engine: 'mysql', agentId: 'old' }, connection: { sessionId: 'old' } })
+  const ui = await pane(t, entry, true, { session })
+  ui.tab.description = { columns: fields }
+  await nextTick()
+  const button = () => ui.button('批量编辑').props
+  assert.equal(button().disabled, true)
+  assert.match(button().title, /升级 Agent/)
+  assert.equal(ui.button('编辑行').props.disabled, false)
+  session.connection.metadata = { gridEdits: true }
+  await nextTick()
+  assert.equal(button().disabled, false)
+  session.connection.metadata.gridEdits = false
+  await nextTick()
+  assert.equal(button().disabled, true)
+  for (const engine of ['doris', 'selectdb', 'starrocks', 'trino', 'clickhouse']) {
+    session.profile.engine = engine
+    await nextTick()
+    assert.equal(button().disabled, true)
+    assert.match(button().title, /不保证事务回滚/)
+    assert.doesNotMatch(button().title, /升级 Agent/)
+  }
+  session.profile.engine = 'mysql'
+  session.profile.agentId = 'local'
+  await nextTick()
+  assert.equal(button().disabled, false)
 })
 
 test('table sorting emits the original field and replacement data keeps transpose even with zero rows', async t => {

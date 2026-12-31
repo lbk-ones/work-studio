@@ -35,6 +35,7 @@ function matches({ profile: p }: Session, needle: string) {
         <CircleAlert v-else-if="item.expired" :size="14" class="expired" aria-label="已断开" />
         <i v-else class="session-dot" :style="{ backgroundColor: item.profile.color || '#159469' }" />
         <DbEngineIcon :engine="profileEngine(item.profile)" :size="15" />
+        <span v-if="item.profile.production" style="color:#b93619;font-weight:600;font-size:11px">生产</span>
         <span class="truncate">{{ item.profile.name }}</span>
         <GitBranch v-if="(item.transaction || item.independentTransaction) && !item.expired" class="transaction" :size="13" aria-label="事务中" />
         <button class="db-btn" :disabled="!!item.busy || item.closing" :tabindex="item.profile.id === tabStop ? 0 : -1"

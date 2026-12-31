@@ -14,6 +14,9 @@ import (
 // DatabaseEndpoint is deliberately narrower than a JDBC URL. The Agent
 // constructs the URL and resolves the class path using its own catalog.
 type DatabaseEndpoint struct {
+	// A native file picker may grant the local in-memory DuckDB worker access
+	// to exactly one source. A remote peer can neither supply nor receive it.
+	LocalQueryFile     string            `json:"-"`
 	Background         bool              `json:"background,omitempty"`
 	Pool               p.DBPoolSettings  `json:"pool,omitzero"`
 	Engine             string            `json:"engine"`
@@ -59,11 +62,14 @@ func DatabaseCertificate(value string, ssl bool, host string) (string, error) {
 }
 
 type DatabaseRequest struct {
-	Operation string            `json:"operation"`
-	SessionID string            `json:"sessionId,omitempty"`
-	DriverID  string            `json:"driverId,omitempty"`
-	Endpoint  *DatabaseEndpoint `json:"endpoint,omitempty"`
-	Request   *p.DBRequest      `json:"request,omitempty"`
+	// CatalogEngines is the desktop's comma-separated product list for
+	// "drivers" only. It never grants permission to install or open a driver.
+	CatalogEngines string            `json:"catalogEngines,omitempty"`
+	Operation      string            `json:"operation"`
+	SessionID      string            `json:"sessionId,omitempty"`
+	DriverID       string            `json:"driverId,omitempty"`
+	Endpoint       *DatabaseEndpoint `json:"endpoint,omitempty"`
+	Request        *p.DBRequest      `json:"request,omitempty"`
 }
 
 type DatabaseResult struct {

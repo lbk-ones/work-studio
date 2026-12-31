@@ -1,16 +1,22 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, defineAsyncComponent } from 'vue'
 import DeliveryFields from './DeliveryFields.vue'
 import RepositoryFields from './RepositoryFields.vue'
 import ReferenceInput from './ReferenceInput.vue'
 import { requiredField, scriptTools, type Credential, type Tool, type ToolVersion } from '../studio'
 import type { StepDraft } from '../pipelineSteps'
+import { databaseCheckID } from '../databaseCheck'
+
+const DatabaseCheckFields = defineAsyncComponent(() => import('./DatabaseCheckFields.vue'))
 
 const props = defineProps<{
   step: StepDraft
   path: string
   tools: Tool[]
   localBuild: boolean
+  projectId?: string
+  pipelineId?: string
+  pipelineVersion?: number
   localToolNames: ReadonlySet<string>
   agentToolNames?: ReadonlySet<string> | null
   credentials: Credential[]
@@ -144,9 +150,11 @@ function updateStepSetting(key: string, value: string) {
     </el-form-item>
   </template>
 
+  <DatabaseCheckFields v-else-if="step.component === databaseCheckID" :step="step" :path="path" :project-id="projectId"
+    :pipeline-id="pipelineId" :pipeline-version="pipelineVersion" :local-build="localBuild" />
   <DeliveryFields v-else :step="step" :credentials="credentials" />
   <div class="editor-row editor-options">
-    <el-form-item label="超时秒数"><el-input-number v-model="step.timeout" :min="0" :max="3600" :precision="0" :value-on-clear="0" /></el-form-item>
+    <el-form-item label="超时秒数"><el-input-number v-model="step.timeout" :min="0" :max="step.component === databaseCheckID ? 120 : 3600" :precision="0" :value-on-clear="0" /></el-form-item>
     <el-form-item v-if="!post"><el-checkbox v-model="step.always">前序失败后仍执行</el-checkbox></el-form-item>
   </div>
 </template>

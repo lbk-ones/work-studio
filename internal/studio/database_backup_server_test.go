@@ -1,0 +1,268 @@
+package studio
+
+import (
+	"fmt"
+	"net"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+
+	"work-studio/internal/agentruntime"
+	p "work-studio/pkg/agentprotocol"
+)
+
+func awaitBackup(t *testing.T, s *Studio, id string) DatabaseBackupRecord {
+	t.Helper()
+	deadline := time.Now().Add(90 * time.Second)
+	for time.Now().Before(deadline) {
+		for _, r := range s.DatabaseBackups().Records {
+			if r.ID == id && r.Status != "running" {
+				return r
+			}
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	_ = s.DatabaseBackupCancel(id)
+	t.Fatal("backup task timeout")
+	return DatabaseBackupRecord{}
+}
+
+// Only exercise explicitly supplied disposable SQL servers. Both writer
+// fixtures and restore targets are newly generated names in the same scope.
+func TestDatabaseBackupServer(t *testing.T) {
+	cfg := databaseServerFixture(t, "")
+	if cfg.Probe != "" || cfg.ReadOnly || cfg.Engine != "mysql" && cfg.Engine != "postgresql" {
+		t.Skip("requires disposable MySQL or PostgreSQL")
+	}
+	host := net.JoinHostPort(cfg.Host, strconv.Itoa(cfg.Port))
+	s, node, _ := databaseTestAgent(t, agentruntime.DatabaseConfig{Enabled: true, MaxSessions: 4, AllowedHosts: []string{host}})
+	fresh, freshNode, _ := databaseTestAgent(t, agentruntime.DatabaseConfig{Enabled: true, MaxSessions: 4, AllowedHosts: []string{host}})
+	for _, route := range []string{agentruntime.LocalDatabaseID, node} {
+		t.Run(route, func(t *testing.T) {
+			ctx := t.Context()
+			profile, writer := connectTestDatabase(t, s, route, cfg)
+			run := func(q p.DBRequest) p.DBResponse {
+				t.Helper()
+				result, err := s.DatabaseRun(ctx, writer.SessionID, q)
+				if err != nil || result.Error != "" {
+					t.Fatal(q.Action, err, result.Error)
+				}
+				return result
+			}
+			query := func(sql string) p.DBResponse { t.Helper(); return run(backupQuery(sql)) }
+			scope, idType, binaryType, binaryValue := writer.Catalog, "BIGINT AUTO_INCREMENT", "VARBINARY(30)", "UNHEX('00ABFF')"
+			if scope == "" {
+				scope = cfg.Database
+			}
+			if cfg.Engine == "postgresql" {
+				scope = writer.Schema
+				if scope == "" {
+					scope = "public"
+				}
+				idType, binaryType, binaryValue = "BIGSERIAL", "BYTEA", "decode('00abff','hex')"
+			}
+			suffix := strings.ToLower(p.ID()[:10])
+			parent, child := "ws_zparent_"+suffix, "ws_achild_"+suffix
+			optionalStamp := ""
+			if cfg.Engine == "mysql" {
+				optionalStamp = ", event_time TIMESTAMP(6) NULL"
+			}
+			query("CREATE TABLE " + parent + " (id " + idType + " PRIMARY KEY, code VARCHAR(36) NOT NULL DEFAULT 'example', amount DECIMAL(22,6), raw_data " + binaryType + optionalStamp + ")")
+			defer query("DROP TABLE IF EXISTS " + parent)
+			query("CREATE TABLE " + child + " (id INT PRIMARY KEY, pid BIGINT NOT NULL, note TEXT, flags BIT(3), CONSTRAINT fk_" + suffix + " FOREIGN KEY (pid) REFERENCES " + parent + "(id) ON DELETE CASCADE)")
+			defer query("DROP TABLE IF EXISTS " + child)
+			query("CREATE INDEX ix_" + suffix + " ON " + parent + "(code DESC)")
+			for offset := 0; offset < 1001; offset += 250 {
+				q := p.DBRequest{Action: "batch", SQL: "INSERT INTO " + parent + "(id,code,amount) VALUES (?,?,?)", ParamTypes: []string{"BIGINT", "VARCHAR", "DECIMAL"}}
+				for i := offset + 1; i <= min(1001, offset+250); i++ {
+					id, code, amount := strconv.Itoa(i), fmt.Sprintf("name-'-%d", i), "9007199254740993.120013"
+					q.Batch = append(q.Batch, []*string{&id, &code, &amount})
+				}
+				run(q)
+			}
+			query("UPDATE " + parent + " SET raw_data=" + binaryValue + " WHERE id=1")
+			query("INSERT INTO " + child + " (id,pid,note,flags) VALUES (1,1,NULL,b'101'),(2,1001,'中文',b'001'),(3,1,'',NULL)")
+			nextID := "1002"
+			if cfg.Engine == "mysql" {
+				query("SET SESSION time_zone = '+00:00'")
+				query("UPDATE " + parent + " SET event_time=FROM_UNIXTIME(1793511000.123456) WHERE id=1")
+				query("UPDATE " + parent + " SET event_time=FROM_UNIXTIME(1793514600.123456) WHERE id=2")
+				query("SET SESSION time_zone = '+04:30'")
+				query("ALTER TABLE " + parent + " AUTO_INCREMENT=2500")
+				nextID = "2500"
+			}
+			task := func(req DatabaseBackupRequest, success bool) DatabaseBackupRecord {
+				t.Helper()
+				id, err := s.DatabaseBackupStart(ctx, req)
+				if err != nil {
+					t.Fatal(req.Action, err)
+				}
+				r := awaitBackup(t, s, id)
+				if (r.Status == "success") != success {
+					t.Fatalf("%s status=%s phase=%s table=%s message=%s", req.Action, r.Status, r.Phase, r.Table, r.Message)
+				}
+				t.Logf("%s %s rows=%d bytes=%d elapsed=%dms", req.Action, r.Status, r.Rows, r.Bytes, r.Finished-r.Started)
+				return r
+			}
+			base := DatabaseBackupRequest{Action: "backup", ProfileID: profile.ID, Scope: scope, Tables: []string{child, parent}}
+			if cfg.Engine == "postgresql" {
+				// A custom maximum or a widened sequence would otherwise
+				// silently become the column type's default on restore.
+				limited := "ws_limit_" + suffix
+				query("CREATE TABLE " + limited + " (id integer GENERATED BY DEFAULT AS IDENTITY (MAXVALUE 10), small_no smallserial)")
+				defer query("DROP TABLE IF EXISTS " + limited)
+				check := base
+				check.Tables = []string{limited}
+				if r := task(check, false); !strings.Contains(r.Message, "序列") {
+					t.Fatal("custom maximum", r.Message)
+				}
+				query("ALTER TABLE " + limited + " ALTER COLUMN id SET NO MAXVALUE")
+				good := task(check, true)
+				query("ALTER TABLE " + limited + " ALTER COLUMN id SET MAXVALUE 100")
+				if r := task(DatabaseBackupRequest{Action: "preview", ProfileID: profile.ID, Scope: scope, ArchiveID: good.ID}, false); !strings.Contains(r.Message, "序列") {
+					t.Fatal("custom target maximum", r.Message)
+				}
+				query("ALTER TABLE " + limited + " ALTER COLUMN id SET NO MAXVALUE")
+				other := limited + "_other"
+				query("CREATE TABLE " + other + " (n integer DEFAULT nextval('" + limited + "_small_no_seq'))")
+				defer query("DROP TABLE IF EXISTS " + other)
+				if r := task(check, false); !strings.Contains(r.Message, "序列") {
+					t.Fatal("shared default sequence", r.Message)
+				}
+				query("DROP TABLE " + other)
+				query("ALTER SEQUENCE " + limited + "_small_no_seq AS bigint MAXVALUE 32767")
+				if r := task(check, false); !strings.Contains(r.Message, "序列") {
+					t.Fatal("wider sequence type", r.Message)
+				}
+			}
+			archived := task(base, true)
+			if !archived.Available || archived.Rows != 1004 || archived.Total != 2 || len(archived.SHA256) != 64 {
+				t.Fatal("archive metadata")
+			}
+			task(DatabaseBackupRequest{Action: "verify", ArchiveID: archived.ID}, true)
+			req := DatabaseBackupRequest{Action: "preview", ProfileID: profile.ID, Scope: scope, ArchiveID: archived.ID, CreateMissing: true}
+			if r := task(req, false); !strings.Contains(r.Message, "已有记录") {
+				t.Fatal("unexpected protection", r.Message)
+			}
+			query("DROP TABLE " + child)
+			query("DROP TABLE " + parent)
+			preview := task(req, true)
+			review := s.DatabaseBackups().Review
+			if review == nil || review.PreviewID != preview.ID || review.ID == preview.ID ||
+				len(review.DDL) < 2 || review.Tables[0] != parent || review.Rows != 1004 {
+				t.Fatal("incomplete preview")
+			}
+			if cfg.Engine == "mysql" && !strings.Contains(review.Warning, "UTC") {
+				t.Fatal("missing UTC restore warning")
+			}
+			req.Action = "restore"
+			req.ReviewID = review.ID
+			req.Confirmation = "wrong"
+			if _, err := s.DatabaseBackupStart(ctx, req); err == nil {
+				t.Fatal("wrong confirmation accepted")
+			}
+			req.Confirmation = review.Confirmation
+			task(req, true)
+			checkStamp := func() {
+				t.Helper()
+				if cfg.Engine != "mysql" {
+					return
+				}
+				if cellAt(query("SELECT @@SESSION.time_zone"), 0, 0) != "+04:30" ||
+					cellAt(query("SELECT COUNT(*) FROM "+parent+" WHERE (id=1 AND UNIX_TIMESTAMP(event_time)=1793511000.123456) OR (id=2 AND UNIX_TIMESTAMP(event_time)=1793514600.123456)"), 0, 0) != "2" {
+					t.Fatal("editor time zone or distinct instants changed")
+				}
+			}
+			checkStamp()
+			if cellAt(query("SELECT COUNT(*) FROM "+parent+" WHERE amount=9007199254740993.120013"), 0, 0) != "1001" ||
+				cellAt(query("SELECT COUNT(*) FROM "+parent+" WHERE raw_data="+binaryValue), 0, 0) != "1" ||
+				cellAt(query("SELECT COUNT(*) FROM "+child+" WHERE flags=b'101'"), 0, 0) != "1" ||
+				cellAt(query("SELECT COUNT(*) FROM "+child+" WHERE note IS NULL"), 0, 0) != "1" ||
+				cellAt(query("SELECT COUNT(*) FROM "+child+" WHERE note=''"), 0, 0) != "1" {
+				t.Fatal("restored data mismatch")
+			}
+			query("INSERT INTO " + parent + " (code) VALUES ('generated')")
+			if cellAt(query("SELECT MAX(id) FROM "+parent), 0, 0) != nextID {
+				t.Fatal("sequence not advanced")
+			}
+			if _, err := s.DatabaseBackupStart(ctx, req); err == nil {
+				t.Fatal("confirmation replay")
+			}
+			query("DELETE FROM " + child)
+			query("DELETE FROM " + parent)
+			req.Action, req.CreateMissing = "preview", false
+			task(req, true)
+			review = s.DatabaseBackups().Review
+			if review == nil || len(review.DDL) != 0 {
+				t.Fatal("precreated table review")
+			}
+			// A second writer can commit after our initial preflight SELECT.
+			// The final locked read must use the current row set, not the old snapshot.
+			_, binding, err := s.backupProfile(ctx, profile.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			other := &backupTask{request: req, binding: binding, ctx: ctx}
+			// Keep this standalone connection's progress out of the task history.
+			other.manager = &databaseBackups{studio: s, data: backupData{Records: []DatabaseBackupRecord{{}}}}
+			c, err := other.connect(false)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer c.close()
+			if _, err = c.run(p.DBRequest{Action: "beginRestore"}); err != nil {
+				t.Fatal(err)
+			}
+			if err = c.empty(parent, false); err != nil {
+				t.Fatal(err)
+			}
+			query("INSERT INTO " + parent + " (id,code) VALUES (1,'external')")
+			if err = c.empty(parent, true); err == nil || !strings.Contains(err.Error(), "已有记录") {
+				t.Fatal("locked read missed external commit", err)
+			}
+			c.close()
+			req.Action, req.ReviewID, req.Confirmation = "restore", review.ID, review.Confirmation
+			task(req, false)
+			if cellAt(query("SELECT code FROM "+parent+" WHERE id=1"), 0, 0) != "external" {
+				t.Fatal("concurrent target mutation overwritten")
+			}
+			query("DELETE FROM " + parent)
+			portable := testPortableTransfer(t, s, fresh, archived)
+			if err := s.DatabaseBackupDelete(archived.ID); err != nil {
+				t.Fatal(err)
+			}
+			route2 := freshNode
+			if route == agentruntime.LocalDatabaseID {
+				route2 = agentruntime.LocalDatabaseID
+			}
+			receiver, _ := connectTestDatabase(t, fresh, route2, cfg)
+			portableReq := DatabaseBackupRequest{Action: "preview", ProfileID: receiver.ID, Scope: scope, ArchiveID: portable.ID}
+			portableID, err := fresh.DatabaseBackupStart(ctx, portableReq)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if result := awaitBackup(t, fresh, portableID); result.Status != "success" {
+				t.Fatal("portable preview", result.Message)
+			}
+			portableReview := fresh.DatabaseBackups().Review
+			if portableReview == nil || len(portableReview.DDL) != 0 || portableReview.Rows != 1004 {
+				t.Fatal("portable review includes untrusted DDL or invalid rows")
+			}
+			portableReq.Action, portableReq.ReviewID, portableReq.Confirmation = "restore", portableReview.ID, portableReview.Confirmation
+			portableID, err = fresh.DatabaseBackupStart(ctx, portableReq)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if restored := awaitBackup(t, fresh, portableID); restored.Status != "success" || restored.Rows != 1004 {
+				t.Fatal("portable restore", restored.Message)
+			}
+			checkStamp()
+			if cellAt(query("SELECT COUNT(*) FROM "+parent+" WHERE amount=9007199254740993.120013"), 0, 0) != "1001" ||
+				cellAt(query("SELECT COUNT(*) FROM "+child+" WHERE note='中文'"), 0, 0) != "1" {
+				t.Fatal("portable data mismatch")
+			}
+			t.Log("independent workspace restored portable archive, correlated rows=1004")
+		})
+	}
+}

@@ -6,4 +6,5 @@ export interface Options {
     "delimiter": string;
     "header": boolean;
     "protect": boolean;
+    "sheet"?: string;
 }

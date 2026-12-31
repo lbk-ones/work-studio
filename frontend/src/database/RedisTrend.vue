@@ -1,16 +1,17 @@
-<script setup lang="ts">
+<script setup lang="ts" generic="Key extends string">
 import { computed, ref, useId, watch } from 'vue'
-import { trend, type Reading, type TrendKey } from './redisMonitor'
+import { trend } from './redisMonitor'
 
 const props = defineProps<{
   title: string
   minutes: number
-  samples: Reading[]
-  lines: { key: TrendKey, label: string, color: string }[]
+  samples: (Record<Key, number> & { time: number })[]
+  lines: { key: Key, label: string, color: string }[]
+  interval?: number
   format: (value: number) => string
 }>()
 const id = useId()
-const plot = computed(() => trend(props.samples, props.lines.map(line => line.key), props.minutes))
+const plot = computed(() => trend(props.samples, props.lines.map(line => line.key), props.minutes, props.interval))
 const cursor = ref<number>()
 const sample = computed(() => props.samples[cursor.value ?? props.samples.length - 1])
 function clock(time: number) {

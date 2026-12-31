@@ -50,9 +50,10 @@ export type TrendKey = 'ops' | 'clients' | 'memory' | 'input' | 'output'
 
 // Preserve gaps in time and missing node readings instead of drawing a line
 // across a pause or interpreting a missing value as zero.
-export function trend(samples: Reading[], keys: TrendKey[], minutes = 5) {
+export function trend<Key extends string>(samples: (Record<Key, number> & { time: number })[], keys: Key[],
+  minutes = 5, interval = sampleInterval) {
   const end = samples.at(-1)?.time ?? 0
-  const start = Math.min(samples[0]?.time ?? end, end - 6 * sampleInterval)
+  const start = Math.min(samples[0]?.time ?? end, end - 6 * interval)
   const peak = Math.max(0, ...samples.flatMap(sample => keys.map(key => sample[key]).filter(Number.isFinite)))
   const scale = 10 ** Math.floor(Math.log10(peak || 1))
   const ceiling = Math.ceil((peak || 1) / scale * 1.1) * scale
@@ -64,7 +65,7 @@ export function trend(samples: Reading[], keys: TrendKey[], minutes = 5) {
     for (const sample of samples) {
       const value = sample[key]
       if (!Number.isFinite(value)) { last = -Infinity; continue }
-      if (sample.time - last > Math.max(3 * sampleInterval, bucketSize(minutes) + 2 * sampleInterval)) segments.push([])
+      if (sample.time - last > Math.max(3 * interval, bucketSize(minutes) + 2 * interval)) segments.push([])
       segments.at(-1)!.push({ x: x(sample.time), y: y(value) })
       last = sample.time
     }

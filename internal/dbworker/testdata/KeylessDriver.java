@@ -13,8 +13,13 @@ public final class KeylessDriver implements Driver {
             if (method.getName().equals("getImportedKeys")) throw new SQLFeatureNotSupportedException();
             return method.invoke(md,args);
         });
-        return proxy(Connection.class,(method,args) ->
-            method.getName().equals("getMetaData") ? limited : method.invoke(conn,args));
+        return proxy(Connection.class,(method,args) -> {
+            // A savepoint may disappear even on a driver which advertises
+            // support. Full rollback continues to use the real database.
+            if (method.getName().equals("rollback") && method.getParameterCount() == 1)
+                throw new SQLException("savepoint lost", "3B001");
+            return method.getName().equals("getMetaData") ? limited : method.invoke(conn,args);
+        });
     }
 
     interface Delegate { Object invoke(Method method, Object[] args) throws Exception; }

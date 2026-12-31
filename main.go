@@ -54,6 +54,16 @@ func main() {
 	var window *application.WebviewWindow
 	var core *studio.Studio
 	var quitting atomic.Bool
+	// Only opted-in, open editors need a final save before a native quit.
+	// The renderer calls Service.Quit after the local writes complete.
+	var hasRecovery atomic.Bool
+	flushEditors := func() bool {
+		if window == nil || !hasRecovery.Load() {
+			return false
+		}
+		window.EmitEvent("studio:flush-quit")
+		return true
+	}
 	instanceID := "com.workstudio.desktop"
 	if os.Getenv("WORK_STUDIO_DEV") == "1" {
 		instanceID = "com.workstudio.desktop.dev"
@@ -81,8 +91,11 @@ func main() {
 			},
 		},
 		ShouldQuit: func() bool {
-			if quitting.Load() || core == nil || !core.Busy() {
+			if quitting.Load() || core == nil {
 				return true
+			}
+			if !core.Busy() {
+				return !flushEditors()
 			}
 			window.Show()
 			appEventClose(window)
@@ -115,6 +128,11 @@ func main() {
 			TitleBar: application.MacTitleBarHiddenInset,
 		},
 	})
+	app.Event.On("studio:recovery-active", func(event *application.CustomEvent) {
+		if enabled, ok := event.Data.(bool); ok {
+			hasRecovery.Store(enabled)
+		}
+	})
 	window.RegisterHook(events.Common.WindowClosing, func(event *application.WindowEvent) {
 		if quitting.Load() {
 			return
@@ -125,6 +143,8 @@ func main() {
 		} else if core.Busy() {
 			event.Cancel()
 			appEventClose(window)
+		} else if flushEditors() {
+			event.Cancel()
 		}
 	})
 
@@ -142,7 +162,11 @@ func main() {
 		}
 		menu := app.NewMenu()
 		menu.Add("打开 Work Studio").OnClick(func(*application.Context) { showWindow() })
-		menu.Add("退出").OnClick(func(*application.Context) { quit() })
+		menu.Add("退出").OnClick(func(*application.Context) {
+			if !flushEditors() {
+				quit()
+			}
+		})
 		app.SystemTray.New().SetIcon(icon).SetMenu(menu).OnClick(showWindow)
 	}
 	service := desktop.New(core, app, window, traySupported, quit)

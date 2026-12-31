@@ -19,6 +19,13 @@ func validGenericPrefix(prefix string) bool {
 	switch protocol {
 	case "file", "mem", "memory", "resource", "zip", "jar", "duckdb":
 		return false
+	// These network-only names were valid in local.json before the
+	// corresponding products were added. Existing generic@ IDs must keep
+	// using the explicitly pinned local JAR and generic endpoint policy.
+	// Shared prefixes such as mysql and postgresql remain reserved.
+	case "cockroachdb", "selectdb", "highgo", "yashandb", "yasdb", "taos-ws", "taosws", "tdengine", "iotdb",
+		"qdrant", "milvus", "neo4j", "kafka", "nacos", "rabbitmq", "rocketmq", "valkey", "opensearch":
+		return true
 	}
 	// Compare subprotocols, not just full prefixes. For example, Oracle
 	// reserves jdbc:oracle: even though its network prefix also contains thin.

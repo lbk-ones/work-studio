@@ -22,6 +22,7 @@ import (
 )
 
 type redisAdapter struct {
+	engine string
 	opts   redis.UniversalOptions
 	client redis.UniversalClient
 }
@@ -71,7 +72,7 @@ func newRedis(addr string, e agentwire.DatabaseEndpoint, cfg *tls.Config, checkT
 			return (&tls.Dialer{NetDialer: dialer, Config: local}).DialContext(ctx, "tcp", address)
 		},
 	}
-	return &redisAdapter{opts: opt, client: redis.NewUniversalClient(&opt)}, nil
+	return &redisAdapter{engine: e.Engine, opts: opt, client: redis.NewUniversalClient(&opt)}, nil
 }
 
 func (r *redisAdapter) close() { _ = r.client.Close() }
@@ -81,18 +82,34 @@ func (r *redisAdapter) open(ctx context.Context) (p.DBResponse, error) {
 		return p.DBResponse{}, err
 	}
 	info, _ := r.client.Info(ctx, "server").Result()
-	version := ""
-	for line := range strings.SplitSeq(info, "\r\n") {
-		if v, ok := strings.CutPrefix(line, "redis_version:"); ok {
-			version = v
-		}
-	}
-	result := information("Redis", version, strconv.Itoa(r.opts.DB), "KEY", "REDIS INFO")
+	product, version := redisProduct(info, r.engine)
+	result := information(product, version, strconv.Itoa(r.opts.DB), "KEY", "REDIS INFO")
 	if r.opts.IsClusterMode {
 		result.Metadata.Namespaces[0].Selectable = false
 	}
 	result.Metadata.Globals = map[string]string{"REDIS INFO": "server"}
 	return result, nil
+}
+
+func redisProduct(info, engine string) (string, string) {
+	var name, redisVersion, valkeyVersion string
+	for line := range strings.SplitSeq(info, "\n") {
+		key, value, _ := strings.Cut(strings.TrimSpace(line), ":")
+		switch key {
+		case "server_name":
+			name = value
+		case "redis_version":
+			redisVersion = value
+		case "valkey_version":
+			valkeyVersion = value
+		}
+	}
+	// Valkey also publishes a compatibility redis_version. An ACL can
+	// allow PING while denying INFO, in which case the version is unknown.
+	if valkeyVersion != "" || strings.EqualFold(name, "valkey") || (engine == "valkey" && redisVersion == "" && name == "") {
+		return "Valkey", valkeyVersion
+	}
+	return "Redis", redisVersion
 }
 
 // A cluster SCAN or INFO sent to a random node only covers that node.

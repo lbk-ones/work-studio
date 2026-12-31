@@ -28,6 +28,30 @@ CREATE TABLE IF NOT EXISTS agent_database_profile (
 	notes TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS database_profiles_by_node ON agent_database_profile(agent_id);
+-- Only encrypted, local model configuration. No prompts, replies or history.
+CREATE TABLE IF NOT EXISTS database_assistant (
+	id INTEGER PRIMARY KEY CHECK(id=1),
+	revision TEXT NOT NULL,
+	secret TEXT NOT NULL
+);
+-- Database environments are project-owned. A removed connection must
+-- invalidate its environment without deleting that project's release log.
+CREATE TABLE IF NOT EXISTS database_environment (
+	id TEXT PRIMARY KEY,
+	project_id TEXT NOT NULL REFERENCES project(id) ON DELETE CASCADE,
+	name TEXT NOT NULL COLLATE NOCASE,
+	profile_id TEXT NOT NULL,
+	revision TEXT NOT NULL,
+	identity TEXT NOT NULL,
+	record TEXT NOT NULL,
+	UNIQUE(project_id, name)
+);
+CREATE TABLE IF NOT EXISTS database_release (
+	id INTEGER PRIMARY KEY,
+	environment_id TEXT NOT NULL REFERENCES database_environment(id) ON DELETE CASCADE,
+	record TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS database_release_recent ON database_release(environment_id, id DESC);
 CREATE TABLE IF NOT EXISTS database_script (
 	id TEXT PRIMARY KEY,
 	profile_id TEXT NOT NULL REFERENCES agent_database_profile(id) ON DELETE CASCADE,
@@ -39,6 +63,34 @@ CREATE TABLE IF NOT EXISTS database_script (
 	secret TEXT NOT NULL,
 	UNIQUE(profile_id,name)
 );
+-- Local to this desktop. Only explicit opt-in creates a recovery record.
+CREATE TABLE IF NOT EXISTS database_recovery (
+	profile_id TEXT PRIMARY KEY REFERENCES agent_database_profile(id) ON DELETE CASCADE,
+	revision TEXT NOT NULL,
+	draft_days INTEGER NOT NULL,
+	history_days INTEGER NOT NULL,
+	history_limit INTEGER NOT NULL,
+	draft_at INTEGER NOT NULL DEFAULT 0,
+	layout_secret TEXT NOT NULL DEFAULT ''
+);
+CREATE TABLE IF NOT EXISTS database_recovery_draft (
+	profile_id TEXT NOT NULL REFERENCES database_recovery(profile_id) ON DELETE CASCADE,
+	id TEXT NOT NULL,
+	bytes INTEGER NOT NULL,
+	secret TEXT NOT NULL,
+	PRIMARY KEY(profile_id,id)
+);
+CREATE TABLE IF NOT EXISTS database_recovery_history (
+	seq INTEGER PRIMARY KEY,
+	profile_id TEXT NOT NULL REFERENCES database_recovery(profile_id) ON DELETE CASCADE,
+	id TEXT NOT NULL,
+	at INTEGER NOT NULL,
+	bytes INTEGER NOT NULL,
+	secret TEXT NOT NULL,
+	UNIQUE(profile_id,id)
+);
+CREATE INDEX IF NOT EXISTS database_history_recent ON database_recovery_history(profile_id,seq DESC,bytes);
+CREATE INDEX IF NOT EXISTS database_history_expiry ON database_recovery_history(profile_id,at);
 CREATE TABLE IF NOT EXISTS agent_remote_task (
 	task_id TEXT PRIMARY KEY REFERENCES execution(id),
 	agent_id TEXT NOT NULL REFERENCES agent_node(id),

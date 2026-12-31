@@ -29,6 +29,7 @@ func testUnsupportedKeys(t *testing.T, cfg Config, classes string) {
 	if len(desc.Columns) != 2 || !desc.Columns[0].PrimaryKey || len(desc.Indexes) == 0 || len(desc.ForeignKeys) != 0 || !strings.Contains(desc.Message, "外键") {
 		t.Fatalf("optional FK support blocked other metadata: %+v", desc)
 	}
+	t.Run("savepoint-lost", func(t *testing.T) { testLostSavepoint(t, s) })
 }
 
 // Both constraints point to the same table, and the primary key is in the
@@ -83,6 +84,36 @@ func testForeignKeys(t *testing.T, s *Session, info p.DBResponse, engine string)
 		}
 	}
 	if engine == "h2" {
+		if info.Metadata == nil || !info.Metadata.ExportedKeys {
+			t.Fatal("H2 did not negotiate reverse foreign key lookup")
+		}
+		check := req
+		check.Action = "importedKeys"
+		if edges := run(t, s, check); len(edges.ForeignKeys) != 2 || len(edges.Columns)+len(edges.Indexes) != 0 {
+			t.Fatalf("expected a lightweight outgoing lookup: %+v", edges)
+		}
+		check.Action, check.Table, check.Schema = "exportedKeys", "parent", "ref"
+		inbound := run(t, s, check)
+		if len(inbound.ForeignKeys) != 2 || inbound.Truncated || inbound.DDL != "" {
+			t.Fatalf("reverse lookup: %+v", inbound)
+		}
+		for _, key := range inbound.ForeignKeys {
+			if key.Table != "child" || key.Schema != schema || key.Catalog != catalog ||
+				!slices.ContainsFunc(details.ForeignKeys, func(out p.DBForeignKey) bool {
+					return out.Name == key.Name && out.OnDelete == key.OnDelete && out.OnUpdate == key.OnUpdate &&
+						slices.Equal(out.Columns, key.Columns) && slices.Equal(out.ReferencedColumns, key.ReferencedColumns)
+				}) {
+				t.Fatalf("wrong reverse direction, column ordering or rules: %+v", key)
+			}
+		}
+		check.Schema = schema
+		if wrong := run(t, s, check); len(wrong.ForeignKeys) != 0 {
+			t.Fatalf("unexpected cross-schema matches: %+v", wrong)
+		}
+		check.Table = ""
+		if _, err := s.Call(t.Context(), check); err == nil {
+			t.Error("accepted an unscoped lookup")
+		}
 		run(t, s, p.DBRequest{Action: "begin"})
 		req.Action = "ddl"
 		ddl := run(t, s, req)
@@ -91,6 +122,14 @@ func testForeignKeys(t *testing.T, s *Session, info p.DBResponse, engine string)
 			t.Fatalf("missing foreign key in reconstructed DDL: %s", ddl.DDL)
 		}
 	} else {
+		if info.Metadata == nil || info.Metadata.ExportedKeys {
+			t.Error("SQLite must not trigger an unbounded reverse scan")
+		}
+		check := req
+		check.Action = "exportedKeys"
+		if _, err := s.Call(t.Context(), check); err == nil {
+			t.Error("accepted an unsupported lookup")
+		}
 		query("CREATE TABLE \"ref\".\"unresolved\" (\"value\" INT REFERENCES \"missing_parent\")")
 		req.Table = "unresolved"
 		details = run(t, s, req)

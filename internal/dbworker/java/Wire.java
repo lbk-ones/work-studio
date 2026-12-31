@@ -39,6 +39,7 @@ final class Wire {
     }
 
     String text() throws IOException { return string(false); }
+    boolean optionalFlag() throws IOException { return input.available() != 0 && count(1) == 1; }
 
     String[] row(boolean nullable) throws IOException {
         String[] values = new String[count(MAX_COLUMNS)];
@@ -195,11 +196,15 @@ final class Wire {
     }
 }
 
+record GridEdit(String sql, String[] types, String[][] rows) {}
+
 final class Request {
     final String action, sql, catalog, schema, table, objectType, cursor, search, ownerTable, specificName;
     final int limit, offset, timeout;
     final String[] types, params;
     final String[][] batch;
+    final List<GridEdit> edits;
+    final boolean expectTransaction, explainJSON;
 
     Request(Wire data) throws IOException {
         action = data.text();
@@ -227,6 +232,28 @@ final class Request {
             cells += batch[i].length;
             if (cells > Wire.MAX_CELLS) throw new IOException("Too many parameters");
         }
+        if (action.equals("editRows")) {
+            expectTransaction = data.count(1) != 0;
+            int groups = data.count(1000), remaining = 1000;
+            edits = new ArrayList<>(groups);
+            for (int i=0; i<groups; i++) {
+                String text = data.text();
+                String[] params = data.row(false);
+                for (int j=0; j<params.length; j++) params[j] = SqlText.baseType(params[j]);
+                String[][] rows = new String[data.count(remaining)][];
+                remaining -= rows.length;
+                for (int j=0; j<rows.length; j++) {
+                    rows[j] = data.row(true);
+                    cells += rows[j].length;
+                    if (cells > Wire.MAX_CELLS) throw new IOException("Too many parameters");
+                }
+                edits.add(new GridEdit(text,params,rows));
+            }
+        } else {
+            expectTransaction = false;
+            edits = List.of();
+        }
+        explainJSON = action.equals("explain") && data.optionalFlag();
         data.finish();
     }
 }

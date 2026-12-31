@@ -43,6 +43,8 @@ type Service struct {
 	generatedCert *studio.AgentCertificate
 	fileMu        sync.Mutex
 	dbSources     map[string]*studio.DatabaseSource
+	queryFiles    map[string]*studio.DatabaseQuerySource
+	scriptRuns    map[string]*scriptRunEntry
 	insertPages   map[string]*insertPage
 }
 

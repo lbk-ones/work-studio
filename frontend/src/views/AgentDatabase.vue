@@ -1,28 +1,31 @@
 <script setup lang="ts">
-import { computed, markRaw, onActivated, onBeforeUnmount, onDeactivated, onMounted, ref, shallowRef, watch } from 'vue'
+import { computed, defineAsyncComponent, markRaw, onActivated, onBeforeUnmount, onDeactivated, onMounted, ref, shallowReactive, shallowRef, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import {
   ArrowRight, Cable, ChevronRight, CircleAlert, Database, FileCode2, FolderOpen, Laptop, LoaderCircle,
-  LockKeyhole, Pencil, Plus, PlugZap, RefreshCw, Search, Server, ShieldCheck, Trash2, X,
+  LockKeyhole, Pencil, Plus, PlugZap, RefreshCw, Search, Server, ShieldCheck, Trash2, Wrench, X,
 } from 'lucide-vue-next'
 import { api, errorText, useStudio, type AgentNode } from '../studio'
 import { titleDoubleClick, workspaceExpanded } from '../windowControls'
 import WindowControls from '../components/WindowControls.vue'
 import { db, localDatabaseID, type Profile } from '../database/api'
-import ScriptLibrary from '../database/ScriptLibrary.vue'
 import { connectionMatches, connectionEngineName } from '../database/connection'
 import DbEngineIcon from '../database/DbEngineIcon.vue'
-import { profileEngine } from '../database/engineTemplate'
+import { middlewareEngine, modelWorkspace, profileEngine } from '../database/engineTemplate'
 import { clearScopeSelection } from '../database/scopeSelection'
 import { canAutoReconnect, type Session } from '../database/workspace'
 import Modal from '../components/Modal.vue'
 import ClientSignature from '../components/ClientSignature.vue'
-import ConnectionDialog from '../database/ConnectionDialog.vue'
-import SessionPanel from '../database/SessionPanel.vue'
 import SessionTabs from '../database/SessionTabs.vue'
 import RefreshTasks from '../database/RefreshTasks.vue'
 import '../database/workbench.css'
 
+const ScriptLibrary = defineAsyncComponent(() => import('../database/ScriptLibrary.vue'))
+const ConnectionDialog = defineAsyncComponent(() => import('../database/ConnectionDialog.vue'))
+const SessionPanel = defineAsyncComponent(() => import('../database/SessionPanel.vue'))
+const ModelWorkspace = defineAsyncComponent(() => import('../database/ModelWorkspace.vue'))
+const DatabaseTools = defineAsyncComponent(() => import('../database/DatabaseTools.vue'))
+const showTools = ref(false)
 const props = defineProps<{ local?: boolean }>()
 const library = shallowRef<Profile>()
 const store = useStudio()
@@ -33,7 +36,10 @@ const profiles = shallowRef<Profile[]>([])
 const agents = shallowRef<AgentNode[]>([])
 const sessions = ref<Session[]>([])
 const current = ref('')
-const opening = ref(new Set<string>())
+// Expiry notifications can arrive before the open reply or while local
+// drafts load. Keep each attempt independent, including parallel opens.
+type Opening = { id?: string, expired: Set<string> }
+const opening = shallowReactive(new Map<string, Opening>())
 const error = ref('')
 const search = ref('')
 const selectedAgent = ref('')
@@ -41,7 +47,7 @@ const editing = shallowRef<Profile>()
 const dialog = ref(false)
 const loading = ref(false)
 const removing = ref(false)
-const confirm = shallowRef<{ profile: Profile, session?: Session }>()
+const confirm = shallowRef<{ profile: Profile, session?: Session, saveFailed?: boolean }>()
 const getSession = (profile: Profile) => sessions.value.find(s => s.profile.id === profile.id)
 const agentName = (id: string) => id === localDatabaseID ? '本机直连' : agents.value.find(node => node.id === id)?.name || id
 const requested = computed(() => !props.local && route.path === '/agent-database' && typeof route.query.agentId === 'string' && route.query.agentId !== localDatabaseID ? route.query.agentId : '')
@@ -68,13 +74,13 @@ async function refresh() {
   try {
     const [items, nodes] = await Promise.all([db.profiles(), props.local ? null : api.Agents().catch(() => null)])
     if (token !== serial) return
-    profiles.value = items.filter(item => (item.agentId === localDatabaseID) === !!props.local)
+    profiles.value = items.filter(item => (item.agentId === localDatabaseID) === !!props.local && !middlewareEngine(profileEngine(item)))
     if (nodes) agents.value = nodes
   } catch (reason) { if (token === serial) error.value = errorText(reason) }
   finally { if (token === serial) loading.value = false }
 }
 function edit(profile?: Profile) {
-  if (profile && (getSession(profile) || opening.value.has(profile.id))) return
+  if (profile && (getSession(profile) || opening.has(profile.id))) return
   editing.value = profile
   dialog.value = true
 }
@@ -87,31 +93,52 @@ function renamed(profile: Profile) {
 }
 async function saved(profile: Profile, connect: boolean) {
   const previous = editing.value
-  if (previous && (['agentId', 'host', 'port', 'engine', 'user'] as const).some(key => previous[key] !== profile[key])) {
+  // A selectable catalog is not part of the driver's namespace shape.
+  // In particular clearing the configured database must not reselect it.
+  if (previous && (['agentId', 'host', 'port', 'engine', 'driverId', 'database', 'user'] as const).some(key => previous[key] !== profile[key])) {
     clearScopeSelection(previous.id)
   }
   dialog.value = false
   if (selectedAgent.value && profile.agentId !== selectedAgent.value) selectedAgent.value = ''
   search.value = ''
   await refresh()
+  if (disposed || !active.value) return
   if (connect) await open(profile)
   else { current.value = ''; store.tell('数据库连接已保存') }
 }
 
+async function releaseOpening(attempt: Opening) {
+  const id = attempt.id
+  attempt.id = ''
+  attempt.expired.clear()
+  if (!id) return
+  try { await db.close(id) }
+  catch (reason) { if (!disposed) error.value = errorText(reason) }
+}
 async function open(profile: Profile, reconnect = false, background = false) {
-  if (opening.value.has(profile.id)) return
+  if (disposed || opening.has(profile.id)) return
   const existing = getSession(profile)
   if (existing && !reconnect) { current.value = profile.id; return }
   if (existing?.busy || existing?.closing) return
   if (!background) error.value = ''
   if (existing) existing.reconnecting = true
-  opening.value.add(profile.id)
+  const attempt: Opening = { expired: new Set() }
+  opening.set(profile.id, attempt)
   try {
+    const recovery = existing || modelWorkspace(profile) ? undefined : api.DatabaseRecovery(profile.id)
+      .then(data => ({ recovery: data })).catch(reason => ({ recoveryError: errorText(reason) }))
     const connection = markRaw(await db.open(profile.id))
-    if (disposed || (existing && !sessions.value.includes(existing))) {
-      await db.close(connection.sessionId)
-      return
+    if (!connection.sessionId || attempt.expired.has(connection.sessionId)) throw new Error('连接已断开，请重新连接。')
+    attempt.id = connection.sessionId
+    attempt.expired.clear()
+    if (disposed) return
+    if (modelWorkspace(profile) && (!connection.readOnly || connection.inTransaction || connection.lost)) {
+      throw new Error('无法确认专用只读会话，请更新客户端与 Agent。')
     }
+    const restored = await recovery
+    if (disposed || (existing && !sessions.value.includes(existing))) return
+    if (!attempt.id) throw new Error('连接已断开，请重新连接。')
+    attempt.id = ''
     if (existing) {
       existing.connection = connection
       existing.expired = false
@@ -119,15 +146,19 @@ async function open(profile: Profile, reconnect = false, background = false) {
       existing.unconfirmed = false
       if (background && current.value === profile.id) store.tell('连接已恢复，已保留编辑内容和缓存结果。旧游标无法继续使用。')
     } else {
-      sessions.value.push({ profile, connection, transaction: connection.inTransaction,
+      sessions.value.push({ profile, connection, transaction: connection.inTransaction, ...restored,
         busy: '', expired: false, drafts: false, closing: false })
+      if (restored && 'recoveryError' in restored) error.value = '读取本地记录失败，原副本已保留 · ' + restored.recoveryError
+      else if (restored?.recovery.drafts?.length) store.tell('已恢复上次的查询编辑记录。请核对当前库和模式，未执行任何脚本。')
     }
     if (!reconnect) current.value = profile.id
   } catch (reason) {
-    if (!background) error.value = profile.name + ' · ' + errorText(reason)
+    if (!disposed && !background) error.value = profile.name + ' · ' + errorText(reason)
   } finally {
+    if (attempt.id) await releaseOpening(attempt)
+    attempt.expired.clear()
     if (existing) existing.reconnecting = false
-    opening.value.delete(profile.id)
+    opening.delete(profile.id)
   }
 }
 // Recover only the visible workspace. Waiting for an offline Agent does not
@@ -159,14 +190,26 @@ watch(() => {
 })
 
 function disconnect(session: Session) {
-  if (session.busy || session.closing || opening.value.has(session.profile.id)) return
+  if (session.busy || session.closing || opening.has(session.profile.id)) return
   if (session.transaction || session.independentTransaction || session.drafts) confirm.value = { session, profile: session.profile }
   else void close(session)
 }
-async function close(session: Session) {
+async function close(session: Session, discardRecovery = false) {
   if (session.busy || session.closing) return
   session.closing = true
   try {
+    if (!discardRecovery) {
+      try { await session.saveRecovery?.() }
+      catch (reason) {
+        // Unmount leaves an in-progress disconnect responsible for cleanup.
+        // Only an attached workspace can retry or ask to discard a draft.
+        if (!disposed) {
+          error.value = '加密保存失败 · ' + errorText(reason)
+          confirm.value = { session, profile: session.profile, saveFailed: true }
+          return
+        }
+      }
+    }
     if (!session.expired) await db.close(session.connection.sessionId)
     const index = sessions.value.indexOf(session)
     if (index < 0) return
@@ -200,16 +243,23 @@ onMounted(() => {
   unsubscribe = db.onExpired(id => {
     const item = sessions.value.find(s => s.connection.sessionId === id)
     if (item) item.expired = true
+    else for (const attempt of opening.values()) {
+      if (attempt.id === undefined) attempt.expired.add(id)
+      else if (attempt.id === id) attempt.id = ''
+    }
   })
   void refresh()
 })
 onActivated(() => { if (!active.value) void refresh(); active.value = true })
-onDeactivated(() => { active.value = false; confirm.value = undefined; dialog.value = false })
+onDeactivated(() => { active.value = false; confirm.value = undefined; dialog.value = false; showTools.value = false })
 onBeforeUnmount(() => {
   disposed = true
   serial++
   unsubscribe?.()
+  for (const attempt of opening.values()) void releaseOpening(attempt)
+  opening.clear()
   for (const item of sessions.value) {
+    if (!item.closing) void item.saveRecovery?.().catch(() => {})
     if (!item.expired && !item.closing) void db.close(item.connection.sessionId).catch(() => {})
   }
 })
@@ -222,6 +272,9 @@ onBeforeUnmount(() => {
         <Database :size="17" />{{ local ? '本地数据库' : 'Agent 数据库' }}<span v-if="sessions.length">{{ sessions.length }}</span>
       </button>
       <SessionTabs v-model="current" :active="active" :sessions="sessions" :agent-name="agentName" @disconnect="disconnect" />
+      <button type="button" class="db-btn db-tools-trigger" title="数据库工具" aria-label="数据库工具" @click="showTools = true">
+        <Wrench :size="15" /><span>工具</span>
+      </button>
       <RefreshTasks v-if="active" />
       <el-button type="primary" class="new-profile" @click="edit()"><Plus :size="15" />新建连接</el-button>
       <WindowControls embedded />
@@ -252,7 +305,7 @@ onBeforeUnmount(() => {
               <article v-for="item in list" :key="item.id" class="profile" @dblclick="open(item)">
                 <span class="profile-mark" :style="{ color: item.color || '#6959d0' }"><DbEngineIcon :engine="profileEngine(item)" :size="22" /></span>
                 <button class="profile-name" :title="item.driverId" @click="open(item)">
-                  <b class="truncate">{{ item.name }} <LockKeyhole v-if="item.readOnly" :size="12" aria-label="只读" /></b>
+                  <b class="truncate"><span v-if="item.production" style="color:#ad361e">生产 · </span>{{ item.name }} <LockKeyhole v-if="item.readOnly" :size="12" aria-label="只读" /></b>
                   <small class="truncate">{{ connectionEngineName(item) }} · {{ item.database || item.host || '默认数据库' }}</small>
                 </button>
                 <div class="profile-agent">
@@ -260,7 +313,7 @@ onBeforeUnmount(() => {
                   <small class="truncate">{{ item.host ? (item.user ? item.user + '@' : '') + item.host + (item.port ? ':' + item.port : '') : item.user || item.driverId }}</small>
                 </div>
                 <div class="profile-actions" @dblclick.stop>
-                  <el-button text size="small" title="查看和编辑已保存的脚本，无需连接数据库" @click="library = item"><FileCode2 :size="14" />脚本库</el-button>
+                  <el-button v-if="!modelWorkspace(item)" text size="small" title="查看和编辑已保存的脚本，无需连接数据库" @click="library = item"><FileCode2 :size="14" />脚本库</el-button>
                   <button class="db-btn" :disabled="!!getSession(item) || opening.has(item.id)" :title="getSession(item) ? '断开后可编辑' : '编辑连接'" :aria-label="'编辑 ' + item.name" @click="edit(item)"><Pencil :size="14" /></button>
                   <button class="db-btn" :disabled="!!getSession(item) || opening.has(item.id)" :title="getSession(item) ? '断开后可删除' : '删除连接'" :aria-label="'删除 ' + item.name" @click="confirm = { profile: item }"><Trash2 :size="14" /></button>
                   <el-button class="enter-profile" type="primary" plain :loading="opening.has(item.id)" @click="open(item)">
@@ -293,25 +346,30 @@ onBeforeUnmount(() => {
         <p class="home-note"><ShieldCheck :size="14" />{{ local ? 'JDBC 驱动需要 JDK 17 或更高版本。内置客户端无需 Java，脚本库离线可用。' : '由 Agent 发起连接。主机地址和文件路径以 Agent 所在环境为准。' }}</p>
       </div>
     </section>
-    <SessionPanel v-for="item in sessions" :key="item.profile.id" v-show="current === item.profile.id"
+    <component :is="modelWorkspace(item.profile) ? ModelWorkspace : SessionPanel"
+      v-for="item in sessions" :key="item.profile.id" v-show="current === item.profile.id"
       :active="active && current === item.profile.id" :agent="agentName(item.profile.agentId)" :session="item"
       @disconnect="disconnect(item)" @reconnect="open(item.profile, true)" @renamed="renamed">
       <template #signature><ClientSignature v-if="expanded && current === item.profile.id" /></template>
-    </SessionPanel>
+    </component>
     <ClientSignature v-if="expanded && !current" class="db-home-signature" />
 
     <ConnectionDialog v-if="dialog && active" :profile="editing" :agent-id="local ? localDatabaseID : selectedAgent || requested" @close="dialog = false" @saved="saved" />
     <ScriptLibrary v-if="library && active" :profile="library" @close="library = undefined" />
+    <DatabaseTools v-if="showTools && active" :initial-profile="current" @close="showTools = false" />
     <Modal v-if="confirm && active" :title="confirm.session ? '断开数据库连接' : '删除数据库连接'" :busy="removing || confirm.session?.closing" @close="confirm = undefined">
       <p class="db-warning" v-if="confirm.session">
         确定断开“{{ confirm.profile.name }}”？
         <template v-if="confirm.session.transaction || confirm.session.independentTransaction">尚未提交的事务可能回滚。</template>
-        当前连接的草稿、已关闭脚本的临时编辑记录和执行历史将被清除。脚本库中保存的内容会保留。
+        {{ confirm.session.recoveryStatus?.drafts ? '将加密保存可恢复的查询草稿和已关闭脚本。' : '草稿和已关闭脚本的临时编辑记录将被清除。' }}
+        {{ confirm.session.recoveryStatus?.history ? '保留符合设置的加密执行历史。' : '执行历史将被清除。' }}脚本库中保存的内容会保留。
+        <strong v-if="confirm.session.recoveryStatus?.warning">{{ confirm.session.recoveryStatus.warning }}</strong>
       </p>
-      <p class="db-warning" v-else>确定删除“{{ confirm.profile.name }}”及本地保存的凭据、脚本和 SQL 收藏？数据库中的数据不受影响。</p>
+      <p class="db-warning" v-else>确定删除“{{ confirm.profile.name }}”及本地保存的凭据、脚本、SQL 收藏、加密草稿和历史？数据库中的数据不受影响。</p>
       <template #footer>
         <div class="db-warning-actions">
           <el-button :disabled="removing || confirm.session?.closing" @click="confirm = undefined">取消</el-button>
+          <el-button v-if="confirm.saveFailed && confirm.session" :disabled="confirm.session.closing" @click="close(confirm.session, true)">放弃本次保存并断开</el-button>
           <el-button type="danger" :loading="removing || confirm.session?.closing" @click="remove">{{ confirm.session ? '断开连接' : '删除连接' }}</el-button>
         </div>
       </template>

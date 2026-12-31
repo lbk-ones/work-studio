@@ -182,16 +182,96 @@ export function Credentials(): $CancellablePromise<studio$0.Credential[] | null>
     return $Call.ByID(3865987773);
 }
 
+export function DatabaseAssistantCancel(ticket: string): $CancellablePromise<void> {
+    return $Call.ByID(321014102, ticket);
+}
+
+export function DatabaseAssistantClear(revision: string): $CancellablePromise<void> {
+    return $Call.ByID(2376958825, revision);
+}
+
+export function DatabaseAssistantConfig(): $CancellablePromise<studio$0.DatabaseAssistantConfig> {
+    return $Call.ByID(1674997618);
+}
+
+export function DatabaseAssistantPreview($in: studio$0.DatabaseAssistantInput): $CancellablePromise<studio$0.DatabaseAssistantPreview> {
+    return $Call.ByID(1936885296, $in);
+}
+
+export function DatabaseAssistantSave($in: studio$0.DatabaseAssistantSettings): $CancellablePromise<studio$0.DatabaseAssistantConfig> {
+    return $Call.ByID(144236241, $in);
+}
+
+export function DatabaseAssistantSend($in: studio$0.DatabaseAssistantInput, ticket: string, approved: boolean): $CancellablePromise<string> {
+    return $Call.ByID(1429976554, $in, ticket, approved);
+}
+
+export function DatabaseBackupCancel(id: string): $CancellablePromise<void> {
+    return $Call.ByID(133188024, id);
+}
+
+export function DatabaseBackupDefinition(id: string, index: number): $CancellablePromise<studio$0.DatabaseBackupDefinition> {
+    return $Call.ByID(3586716923, id, index);
+}
+
+export function DatabaseBackupDelete(id: string): $CancellablePromise<void> {
+    return $Call.ByID(2927846581, id);
+}
+
+/**
+ * Only native selection grants access to one file. Neither paths nor saved
+ * connection credentials are accepted from the webview for portable backups.
+ */
+export function DatabaseBackupExport(archiveID: string, password: string): $CancellablePromise<string> {
+    return $Call.ByID(101218568, archiveID, password);
+}
+
+export function DatabaseBackupImport(password: string): $CancellablePromise<string> {
+    return $Call.ByID(480953527, password);
+}
+
+export function DatabaseBackupScheduleAdd(plan: studio$0.DatabaseBackupSchedule): $CancellablePromise<void> {
+    return $Call.ByID(3206510986, plan);
+}
+
+export function DatabaseBackupScheduleRemove(id: string): $CancellablePromise<void> {
+    return $Call.ByID(2023363315, id);
+}
+
+export function DatabaseBackupStart(req: studio$0.DatabaseBackupRequest): $CancellablePromise<string> {
+    return $Call.ByID(3999230322, req);
+}
+
+export function DatabaseBackups(): $CancellablePromise<studio$0.DatabaseBackupState> {
+    return $Call.ByID(2423714011);
+}
+
 export function DatabaseCancel(id: string): $CancellablePromise<void> {
     return $Call.ByID(1934112150, id);
+}
+
+export function DatabaseCancelFileQuery(token: string): $CancellablePromise<void> {
+    return $Call.ByID(120154772, token);
 }
 
 export function DatabaseCatalog(agentID: string): $CancellablePromise<studio$0.DatabaseCatalog> {
     return $Call.ByID(3836515051, agentID);
 }
 
+export function DatabaseCheckEnvironment(projectID: string, envID: string, revision: string, monitor: boolean): $CancellablePromise<studio$0.DatabaseReleaseEvent> {
+    return $Call.ByID(1445920509, projectID, envID, revision, monitor);
+}
+
 export function DatabaseClose(id: string): $CancellablePromise<void> {
     return $Call.ByID(4017927368, id);
+}
+
+export function DatabaseCompareRows(req: studio$0.DatabaseRowComparison): $CancellablePromise<studio$0.DatabaseRowComparisonResult> {
+    return $Call.ByID(1931276222, req);
+}
+
+export function DatabaseDeleteEnvironment(projectID: string, envID: string, revision: string): $CancellablePromise<void> {
+    return $Call.ByID(2179110952, projectID, envID, revision);
 }
 
 export function DatabaseDeleteScript(profileID: string, id: string, revision: string): $CancellablePromise<void> {
@@ -200,6 +280,10 @@ export function DatabaseDeleteScript(profileID: string, id: string, revision: st
 
 export function DatabaseDrivers(agentID: string): $CancellablePromise<dbdrivers$0.Driver[] | null> {
     return $Call.ByID(513895867, agentID);
+}
+
+export function DatabaseEnvironments(projectID: string): $CancellablePromise<studio$0.DatabaseEnvironment[] | null> {
+    return $Call.ByID(2202729442, projectID);
 }
 
 export function DatabaseExport(req: studio$0.DatabaseExport): $CancellablePromise<studio$0.DatabaseFileProgress | null> {
@@ -222,12 +306,52 @@ export function DatabaseImport(req: studio$0.DatabaseImport): $CancellablePromis
     return $Call.ByID(3162592761, req);
 }
 
+export function DatabaseInspect(id: string): $CancellablePromise<agentprotocol$0.DBResponse> {
+    return $Call.ByID(2873418008, id);
+}
+
+export function DatabaseInspectEnvironment(projectID: string, envID: string, revision: string): $CancellablePromise<agentprotocol$0.DBResponse> {
+    return $Call.ByID(1302900409, projectID, envID, revision);
+}
+
 export function DatabaseInstall(agentID: string, driverID: string): $CancellablePromise<void> {
     return $Call.ByID(1581140399, agentID, driverID);
 }
 
+export function DatabaseLargeScriptCancel(token: string): $CancellablePromise<void> {
+    return $Call.ByID(235326054, token);
+}
+
+export function DatabaseLargeScriptCheck(token: string, opts: studio$0.LargeScriptOptions): $CancellablePromise<studio$0.LargeScriptReview> {
+    return $Call.ByID(229094412, token, opts);
+}
+
+export function DatabaseLargeScriptForget(token: string): $CancellablePromise<void> {
+    return $Call.ByID(1175295541, token);
+}
+
+export function DatabaseLargeScriptPage(token: string, page: number): $CancellablePromise<studio$0.LargeScriptPage> {
+    return $Call.ByID(2426773215, token, page);
+}
+
+export function DatabaseLargeScriptRun(token: string, req: studio$0.LargeScriptApproval): $CancellablePromise<studio$0.LargeScriptProgress> {
+    return $Call.ByID(2401308065, token, req);
+}
+
+export function DatabaseLargeScriptSelect(): $CancellablePromise<studio$0.LargeScriptFile | null> {
+    return $Call.ByID(457691964);
+}
+
 export function DatabaseMarkScriptOpened(profileID: string, id: string, revision: string): $CancellablePromise<void> {
     return $Call.ByID(2453754075, profileID, id, revision);
+}
+
+export function DatabaseMigrate(req: studio$0.DatabaseMigrationRequest): $CancellablePromise<studio$0.DatabaseMigrationProgress> {
+    return $Call.ByID(3320834505, req);
+}
+
+export function DatabaseMigrationPreview(req: studio$0.DatabaseMigrationRequest): $CancellablePromise<studio$0.DatabaseMigrationPreview> {
+    return $Call.ByID(3246941308, req);
 }
 
 export function DatabaseMock(req: studio$0.DatabaseMock): $CancellablePromise<studio$0.DatabaseFileProgress> {
@@ -257,6 +381,10 @@ export function DatabasePickFile(): $CancellablePromise<string> {
     return $Call.ByID(3926084523);
 }
 
+export function DatabasePickQueryFile(driver: string): $CancellablePromise<studio$0.DatabaseQueryFile | null> {
+    return $Call.ByID(2891436805, driver);
+}
+
 /**
  * Native file dialogs authorize a single file. The webview can identify that
  * file later by token, but cannot supply an arbitrary local filesystem path.
@@ -265,8 +393,20 @@ export function DatabasePreview(options: dbfile$0.Options): $CancellablePromise<
     return $Call.ByID(249747824, options);
 }
 
+/**
+ * A worksheet change uses the existing file grant. The previous preview
+ * remains usable if reading the new sheet fails or the request is cancelled.
+ */
+export function DatabasePreviewSheet(token: string, sheet: string, header: boolean): $CancellablePromise<studio$0.DatabasePreview | null> {
+    return $Call.ByID(3076404691, token, sheet, header);
+}
+
 export function DatabaseProfiles(): $CancellablePromise<studio$0.DatabaseProfile[] | null> {
     return $Call.ByID(491940406);
+}
+
+export function DatabaseQueryFilePage(token: string, filter: studio$0.DatabaseFileFilter): $CancellablePromise<studio$0.DatabaseQueryPage> {
+    return $Call.ByID(3613590317, token, filter);
 }
 
 export function DatabaseReadInsertPage(token: string): $CancellablePromise<$models.DatabaseInsertPage> {
@@ -275,6 +415,25 @@ export function DatabaseReadInsertPage(token: string): $CancellablePromise<$mode
 
 export function DatabaseReadScript(profileID: string, id: string): $CancellablePromise<studio$0.SQLScript> {
     return $Call.ByID(3925903291, profileID, id);
+}
+
+export function DatabaseRecoveredHistory(id: string): $CancellablePromise<studio$0.SQLHistoryEntry[] | null> {
+    return $Call.ByID(3409795955, id);
+}
+
+/**
+ * These calls are strictly desktop-local and never use the remote Agent.
+ */
+export function DatabaseRecovery(id: string): $CancellablePromise<studio$0.SQLRecovery> {
+    return $Call.ByID(1258105099, id);
+}
+
+export function DatabaseReleaseHistory(projectID: string, envID: string): $CancellablePromise<studio$0.DatabaseReleaseEvent[] | null> {
+    return $Call.ByID(3617325979, projectID, envID);
+}
+
+export function DatabaseReleaseQueryFile(token: string): $CancellablePromise<void> {
+    return $Call.ByID(2049352049, token);
 }
 
 export function DatabaseRemove(id: string): $CancellablePromise<void> {
@@ -293,12 +452,31 @@ export function DatabaseSave(settings: studio$0.DatabaseSettings): $CancellableP
     return $Call.ByID(396431377, settings);
 }
 
+export function DatabaseSaveEnvironment(e: studio$0.DatabaseEnvironment): $CancellablePromise<studio$0.DatabaseEnvironment> {
+    return $Call.ByID(3835025366, e);
+}
+
 export function DatabaseSaveNotes(id: string, notes: string): $CancellablePromise<void> {
     return $Call.ByID(2267409198, id, notes);
 }
 
+export function DatabaseSaveRecovery(id: string, change: studio$0.SQLRecoveryChange): $CancellablePromise<string> {
+    return $Call.ByID(4269023762, id, change);
+}
+
+export function DatabaseSaveRelationSVG(graph: $models.DatabaseRelationDrawing): $CancellablePromise<string> {
+    return $Call.ByID(2266751185, graph);
+}
+
 export function DatabaseSaveScript(script: $models.DatabaseScript): $CancellablePromise<string> {
     return $Call.ByID(3665455262, script);
+}
+
+/**
+ * The caller reads subsequent pages through the normal cursor API.
+ */
+export function DatabaseSchemaPage(sessionID: string, catalog: string, schema: string, section: string, tables: string[] | null): $CancellablePromise<agentprotocol$0.DBResponse> {
+    return $Call.ByID(3213320468, sessionID, catalog, schema, section, tables);
 }
 
 export function DatabaseScripts(profileID: string): $CancellablePromise<studio$0.SQLScript[] | null> {

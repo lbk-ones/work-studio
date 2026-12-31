@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"strings"
 	"unicode/utf8"
+
+	"work-studio/internal/studio"
 )
 
 type DatabaseScript struct {
@@ -23,7 +25,7 @@ func readDatabaseScript(source io.Reader) (string, error) {
 		return "", err
 	}
 	if len(data) > maxEditorScript {
-		return "", errors.New("SQL 文件超过 8 MiB，请拆分后打开")
+		return "", errors.New("SQL 文件超过 8 MiB，请在「数据库工具 → 执行 SQL 文件」中预检并分批执行")
 	}
 	data = bytes.TrimPrefix(data, []byte{0xef, 0xbb, 0xbf})
 	if !utf8.Valid(data) || bytes.IndexByte(data, 0) >= 0 {
@@ -41,11 +43,14 @@ func (s *Service) DatabaseOpenScript() (*DatabaseScript, error) {
 	}
 	f, err := os.Open(path)
 	if err != nil {
-		return nil, err
+		return nil, errors.New("无法打开所选 SQL 文件，请检查文件是否存在以及读取权限")
 	}
 	defer f.Close()
 	sql, err := readDatabaseScript(f)
 	if err != nil {
+		if _, ok := errors.AsType[*os.PathError](err); ok {
+			return nil, errors.New("无法读取所选 SQL 文件，请检查文件和读取权限")
+		}
 		return nil, err
 	}
 	return &DatabaseScript{Name: filepath.Base(path), SQL: sql}, nil
@@ -66,21 +71,11 @@ func (s *Service) DatabaseSaveScript(script DatabaseScript) (string, error) {
 	if err != nil || path == "" {
 		return "", err
 	}
-	f, err := os.CreateTemp(filepath.Dir(path), ".script-*")
-	if err != nil {
-		return "", err
-	}
-	defer os.Remove(f.Name())
-	if _, err = f.WriteString(script.SQL); err == nil {
-		err = f.Sync()
-	}
-	if closeErr := f.Close(); err == nil {
-		err = closeErr
-	}
-	if err != nil {
-		return "", err
-	}
-	if err = os.Rename(f.Name(), path); err != nil {
+	return saveDatabaseText(path, script.SQL)
+}
+
+func saveDatabaseText(path, text string) (string, error) {
+	if err := studio.SaveDatabaseText(path, text); err != nil {
 		return "", err
 	}
 	return filepath.Base(path), nil

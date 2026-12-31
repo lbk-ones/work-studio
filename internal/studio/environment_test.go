@@ -5,6 +5,55 @@ import (
 	"testing"
 )
 
+func TestEnvironmentBackupPreservesLocalArchives(t *testing.T) {
+	ctx := t.Context()
+	source := backupTestStudio(t)
+	target := backupTestStudio(t)
+	portableFixture(t, source)
+	original := portableFixture(t, target)
+	index := func(s *Studio) string {
+		t.Helper()
+		got, err := s.db.GetValue(ctx, "SELECT value FROM app_setting WHERE key=?", backupSetting)
+		if err != nil || got.String() == "" {
+			t.Fatal("missing backup index", err)
+		}
+		return got.String()
+	}
+	before := index(target)
+	if err := source.SetQuitOnClose(ctx, true); err != nil {
+		t.Fatal(err)
+	}
+	const password = "local-environment-test"
+	path := filepath.Join(t.TempDir(), "settings.zip")
+	if err := source.ExportEnvironment(ctx, path, password); err != nil {
+		t.Fatal(err)
+	}
+	data, err := readEnvironment(path, password)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, row := range data["app_setting"] {
+		if row[0] == backupSetting {
+			t.Error("workspace backup index exported as a portable setting")
+		}
+	}
+	// A configuration from a previous release can still contain the key.
+	data["app_setting"] = append(data["app_setting"], []string{backupSetting, index(source)})
+	path = filepath.Join(t.TempDir(), "legacy.zip")
+	if err := writeEnvironment(path, password, data); err != nil {
+		t.Fatal(err)
+	}
+	if err = target.ImportEnvironment(ctx, path, password); err != nil {
+		t.Fatal(err)
+	}
+	if index(target) != before || !target.QuitOnClose() {
+		t.Fatal("configuration import replaced the local backup index")
+	}
+	if _, err := target.DatabaseBackupDefinition(ctx, original.ID, 0); err != nil {
+		t.Fatal("local archive became unreadable", err)
+	}
+}
+
 func TestEnvironmentBackupRestoresCredentialsAndKeepsProjects(t *testing.T) {
 	ctx := t.Context()
 	source, err := Open(t.TempDir(), nil)

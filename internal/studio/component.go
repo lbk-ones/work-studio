@@ -28,6 +28,7 @@ type pinnableTool interface {
 
 // componentPlan 保存本次预览共享的流水线、变量和工具链配置，供各步骤解析计划时使用。
 type componentPlan struct {
+	ctx                context.Context
 	remote             bool
 	remoteToolVersions map[string]string
 	// studio 提供预览所需的数据访问，例如读取凭证元数据。
@@ -57,6 +58,8 @@ func (p componentPlan) resolve(input string) (string, error) {
 
 // stepExecution 保存调用组件执行方法时所需的数据，包含已确认计划、执行记录和当前步骤日志。
 type stepExecution struct {
+	// result 指向运行中的步骤记录，可在执行完成时填入组件专用结果。
+	result *StepResult
 	// studio 提供执行所需的凭证、制品和桌面通知能力。
 	studio *Studio
 	// plan 保存已确认的项目和工作目录等信息，供执行时查阅。

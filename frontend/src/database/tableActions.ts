@@ -52,8 +52,8 @@ export function tableCommand({ engine, table, kind, includeRows, catalog }: Tabl
   }
   if (kind !== 'copy') throw new Error('未知的表操作')
   const dest = copyTarget(table)
-  if ((engine === 'postgresql' || engine === 'postgres') && new TextEncoder().encode(dest.name).length > 63)
-    throw new Error('副本名称超过 PostgreSQL 的 63 字节限制，请在编辑器中指定短名称')
+  if (['postgresql', 'postgres', 'highgo'].includes(engine) && new TextEncoder().encode(dest.name).length > 63)
+    throw new Error('副本名称超过 63 字节限制，请在编辑器中指定短名称')
   const target = qualified(engine, dest)
   const from = ' FROM ' + source + (includeRows ? '' : ' WHERE 1 = 0')
   if (engine === 'sqlserver') return 'SELECT * INTO ' + target + from

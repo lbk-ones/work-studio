@@ -1,6 +1,7 @@
 import type { Cell, Column, DBObject, Request, Response } from './api'
 import { analytical, baseTable, dialect, qualified, quote } from './dialect.ts'
 import { columnType } from './structurePreview.ts'
+import { yashanDateSQL, yashanLob, yashanZonedSQL } from './yashan.ts'
 
 export type EditMode = 'insert' | 'duplicate' | 'update' | 'delete'
 export type GridField = {
@@ -35,7 +36,7 @@ export function paramType(column: Column, engine: string) {
   // SQL Server TIMESTAMP is a row-version byte sequence, not a date.
   if (binary.test(type) || [-2, -3, -4, 2004].includes(column.jdbcType) ||
       (engine === 'sqlserver' && /^(TIMESTAMP|ROWVERSION)$/.test(type))) return 'BINARY'
-  if (type === 'DATE' && column.jdbcType === 93) return 'TIMESTAMP'
+  if (type === 'DATE' && (column.jdbcType === 93 || engine === 'yashandb')) return 'TIMESTAMP'
   if (['DEC', 'FIXED', 'LARGEINT', 'DECIMALV2', 'DECIMALV3'].includes(type)) return 'DECIMAL'
   if (type === 'DATETIMEV2') return 'DATETIME'
   if (type === 'DATEV2') return 'DATE'
@@ -108,7 +109,7 @@ export function fieldChanged(field: GridField) {
   return field.kind === 'default' || (field.kind === 'null' ? null : field.text) !== field.original
 }
 function pgBits(type: string, engine: string) {
-  return (engine === 'postgresql' || gauss.has(engine)) && /^(BIT|VARBIT|BIT VARYING)$/.test(type)
+  return (engine === 'postgresql' || engine === 'highgo' || gauss.has(engine)) && /^(BIT|VARBIT|BIT VARYING)$/.test(type)
 }
 
 export function fieldHint(type: string, engine = '') {
@@ -119,15 +120,17 @@ export function fieldHint(type: string, engine = '') {
   if (type === 'JSON' || type === 'JSONB') return 'JSON 值，例如 {"key":"value"}'
   if (type === 'INET' || type === 'CIDR') return 'IP 地址或网络，例如 192.0.2.0/24'
   if (pgBits(type, engine)) return '位串，例如 01011'
+  if (engine === 'yashandb' && type === 'DATE') return 'YYYY-MM-DD 或 YYYY-MM-DD HH:mm:ss'
   if (type === 'DATE') return 'YYYY-MM-DD'
   if (type === 'DATEA') return 'YYYY-MM-DD HH:mm:ss，例如 2024-02-29 20:21:22 AD'
-  if (dateTime.test(type)) return 'YYYY-MM-DD HH:mm:ss[.fff]'
+  if (dateTime.test(type) || type === 'TIMESTAMP WITH LOCAL TIME ZONE') return 'YYYY-MM-DD HH:mm:ss[.fff]'
   if (type.startsWith('TIME') && !type.startsWith('TIMESTAMP')) return 'HH:mm:ss[.fff]'
   if (bool.test(type)) return 'true / false，或 1 / 0'
   if (integral.test(type)) return '整数'
+  if (engine === 'mysql' && type === 'DECIMAL UNSIGNED') return '非负十进制数'
   if (decimal.test(type)) return '十进制数'
   if (type === 'TIMESTAMPTZ' || type === 'DATETIMEOFFSET' || type === 'TIMESTAMP WITH TIME ZONE') return 'YYYY-MM-DD HH:mm:ss+08:00'
-  return '输入值，留空表示空字符串'
+  return engine === 'yashandb' ? '请输入值，空值请选择 NULL' : '输入值，留空表示空字符串'
 }
 
 function validDate(text: string) {
@@ -138,17 +141,78 @@ function validDate(text: string) {
 const localTime = /^(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d{1,9})?$/
 const offsetTime = /^(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d{1,9})? ?(?:Z|[+-](?:0\d|1[0-5])(?::?[0-5]\d)?)$/
 
+// Keep these bounds in sync with database_import_validation.go. A driver
+// reporting a float, an unbounded precision or no scale must not be treated
+// as declaring a fixed-point column with zero fractional digits.
+function boundedDecimal(engine: string, column: Column, type: string) {
+  const { size, scale, jdbcType } = column
+  if (!Number.isInteger(size) || size < 1 || scale == null || !Number.isInteger(scale) || scale < 0 || scale > size ||
+      column.type?.trim().toUpperCase() !== type) return false
+  switch (engine) {
+    case 'h2': return size <= 100000 && ((jdbcType === 2 && type === 'NUMERIC') || (jdbcType === 3 && type === 'DECIMAL'))
+    case 'postgresql': case 'highgo': return jdbcType === 2 && type === 'NUMERIC' && size <= 1000
+    case 'mysql': return jdbcType === 3 && (type === 'DECIMAL' || type === 'DECIMAL UNSIGNED') && size <= 65 && scale <= 30
+    case 'yashandb': return jdbcType === 2 && type === 'NUMBER' && size <= 38
+    default: return false
+  }
+}
+
+const numberParts = /^[+-]?(?:(\d+)(?:\.(\d*))?|\.(\d+))(?:[eE]([+-]?\d+))?$/
+function decimalIssue(engine: string, column: Column, type: string, text: string) {
+  const bounded = boundedDecimal(engine, column, type)
+  const unsigned = type === 'DECIMAL UNSIGNED'
+  const parts = numberParts.exec(text)
+  if (!parts) return '请输入有效数值'
+  if (!bounded && !unsigned) return ''
+  const whole = parts[1] ?? ''
+  const digits = whole + (parts[2] ?? parts[3] ?? '')
+  const first = digits.search(/[1-9]/)
+  if (first < 0) return ''
+  if (unsigned && text.startsWith('-')) return '无符号小数不能为负数'
+  if (!bounded) return ''
+  let end = digits.length
+  while (digits[end - 1] === '0') end--
+  // Shift the decimal point, never the value. Even a huge exponent stays
+  // a bounded comparison and long decimal coefficients remain exact.
+  const point = whole.length + Number(parts[4] ?? 0)
+  const scale = column.scale!
+  if (end - point > scale || point - first > column.size - scale)
+    return '数值超出目标精度 (' + column.size + ', ' + scale + ')，请调整精度或数值'
+  return ''
+}
+
+function declaredTimeScale(engine: string, column: Column) {
+  const { jdbcType, scale } = column
+  if (scale == null || !Number.isInteger(scale) || scale < 0 || scale > (engine === 'h2' ? 9 : 6) ||
+      !['h2', 'postgresql', 'highgo', 'mysql'].includes(engine)) return false
+  const name = column.type?.trim().toUpperCase()
+  if ((jdbcType === 92 && name === 'TIME') || (jdbcType === 93 && name === 'TIMESTAMP')) return true
+  if (engine === 'h2') return (jdbcType === 2013 && name === 'TIME WITH TIME ZONE') ||
+    (jdbcType === 2014 && name === 'TIMESTAMP WITH TIME ZONE')
+  if (engine === 'postgresql' || engine === 'highgo')
+    return (jdbcType === 92 && name === 'TIMETZ') || (jdbcType === 93 && name === 'TIMESTAMPTZ')
+  if (engine === 'mysql') return jdbcType === 93 && name === 'DATETIME'
+  return false
+}
+
 function timePrecision(engine: string, column: Column, type: string, text: string) {
-  if (!gauss.has(engine) && engine !== 'dm') return ''
+  if (!gauss.has(engine) && engine !== 'dm' && !declaredTimeScale(engine, column)) return ''
   // DM TIMESTAMP(9) round-trips nanoseconds. TIME tops out at microseconds.
   // GaussDB and openGauss can report TIME(0) and TIMESTAMP(0). This is
   // distinct from older Agents omitting scale in the response.
-  const limit = engine === 'dm' && (type.startsWith('TIMESTAMP') || type === 'DATETIME') ? 9 : 6
+  const limit = engine === 'h2' || (engine === 'dm' && (type.startsWith('TIMESTAMP') || type === 'DATETIME')) ? 9 : 6
   const scale = column.scale != null && Number.isInteger(column.scale) && column.scale >= 0
     ? Math.min(limit, column.scale) : limit
-  const fraction = text.match(/\.(\d+)/)?.[1]?.replace(/0+$/, '') || ''
-  if ((type === 'DATEA' || scale === 0) && fraction) return type + ' 只保留到秒，请移除小数秒'
-  return fraction.length > scale ? `小数秒精度不能超过 ${scale} 位` : ''
+  const dot = text.indexOf('.')
+  if (dot < 0) return ''
+  for (let i = dot + 1; i < text.length; i++) {
+    const ch = text.charCodeAt(i)
+    if (ch < 48 || ch > 57) break
+    if (ch === 48) continue
+    if (type === 'DATEA' || scale === 0) return type + ' 只保留到秒，请移除小数秒'
+    if (i - dot > scale) return '小数秒精度不能超过 ' + scale + ' 位'
+  }
+  return ''
 }
 
 export function validateField(engine: string, field: GridField): string {
@@ -156,6 +220,16 @@ export function validateField(engine: string, field: GridField): string {
   if (kind === 'null') return !column.nullable ? '该列不可为 NULL' : ''
   if (kind === 'default') return ''
   const type = paramType(column, engine)
+  if (engine === 'yashandb') {
+    if (!text) return column.nullable ? '崖山会把空字符串视为 NULL，请明确选择 NULL' : '此列不可留空'
+    if (type === 'TIMESTAMP' || type === 'TIMESTAMP WITH LOCAL TIME ZONE' || type === 'TIMESTAMP WITH TIME ZONE') {
+      try {
+        if (type === 'TIMESTAMP WITH TIME ZONE') yashanZonedSQL(text, column.scale)
+        else yashanDateSQL(text, baseType(column) === 'DATE', column.scale)
+      } catch (error) { return (error as Error).message }
+      return ''
+    }
+  }
   if (engine === 'hive' && /^(ARRAY|MAP|STRUCT|UNIONTYPE)(?:\b|<)/.test(type))
     return 'Hive 复杂类型请在 SQL 编辑器中使用原生表达式写入'
   if (pgBits(type, engine)) {
@@ -166,7 +240,7 @@ export function validateField(engine: string, field: GridField): string {
   }
   if (type === 'UUID' && !/^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i.test(text)) return '请输入有效的 UUID'
   const nativeDates = engine === 'dm' || gauss.has(engine)
-  if ((nativeDates || engine === 'postgresql') && /^(?:TIMESTAMPTZ|TIMETZ|TIME(STAMP)? WITH TIME ZONE)$/.test(type)) {
+  if ((nativeDates || engine === 'postgresql' || engine === 'highgo' || engine === 'yashandb') && /^(?:TIMESTAMPTZ|TIMETZ|TIME(STAMP)? WITH TIME ZONE)$/.test(type)) {
     const stamp = type.startsWith('TIMESTAMP')
     const time = stamp ? text.slice(11) : text
     if ((stamp && (!validDate(text.slice(0, 10)) || !/[ T]/.test(text[10]))) || !offsetTime.test(time))
@@ -195,12 +269,15 @@ export function validateField(engine: string, field: GridField): string {
   }
   if (type === 'BINARY' && !/^0x(?:[\da-f]{2})*$/i.test(text)) return '需要 0x 开头的偶数位十六进制字节'
   if (integral.test(type) && !/^[+-]?\d+$/.test(text)) return '请输入整数'
+  if (decimal.test(type) || (engine === 'mysql' && column.jdbcType === 3 && type === 'DECIMAL UNSIGNED' &&
+      column.type?.trim().toUpperCase() === type)) return decimalIssue(engine, column, type, text)
   if ((type.startsWith('UINT') || type.endsWith('UNSIGNED')) && text.startsWith('-')) return '请填写非负整数'
-  if (decimal.test(type) && !/^[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?$/.test(text)) return '请输入有效数值'
   if (bool.test(type) && !/^(?:0|1|true|false|t|f|yes|no)$/i.test(text)) return '请输入布尔值'
   if (type === 'DATE' && engine !== 'sqlite' && !/^\d{4}-\d\d-\d\d$/.test(text)) return '日期格式为 YYYY-MM-DD'
   if (dateTime.test(type) && engine !== 'sqlite' && !/^\d{4}-\d\d-\d\d(?:[ T]\d\d:\d\d:\d\d(?:\.\d{1,9})?)?$/.test(text))
     return '时间戳格式为 YYYY-MM-DD HH:mm:ss'
+  if (!nativeDates && (column.jdbcType === 92 || column.jdbcType === 93 || column.jdbcType === 2013 || column.jdbcType === 2014))
+    return timePrecision(engine, column, type, text)
   if (/^JSONB?$/.test(type)) {
     try { JSON.parse(text) } catch { return '无效的 JSON' }
   }
@@ -210,7 +287,8 @@ export function validateField(engine: string, field: GridField): string {
 function compareOriginal(engine: string, column: Column, bind: (type: string) => string) {
   const key = quote(engine, column.name)
   const type = paramType(column, engine)
-  if (engine === 'dm' && ([2004, 2005].includes(column.jdbcType) || /^(BLOB|CLOB)$/.test(baseType(column))))
+  if ((engine === 'dm' && ([2004, 2005].includes(column.jdbcType) || /^(BLOB|CLOB)$/.test(baseType(column)))) ||
+      (engine === 'yashandb' && yashanLob(column)))
     return `DBMS_LOB.COMPARE(${key}, ${bind(type)}) = 0`
   if (['postgresql', 'opengauss', 'opengauss-b'].includes(dialect(engine).language) && (type === 'JSON' || column.jdbcType === 2002))
     return `CAST(${key} AS TEXT) = ${bind('VARCHAR')}`
@@ -269,9 +347,9 @@ export function deleteRowsPlan(edit: RowEdit, rows: number[]) {
   return { request, identities, keys: keys.map(i => columns[i].name) }
 }
 
-export function editRequest(edit: RowEdit, fields: GridField[]): Request {
+export function editRequest(edit: RowEdit, fields: GridField[], grouped = false): Request {
   const { engine, mode, table, columns, result, row } = edit
-  const name = qualified(engine, table)
+  const name = qualified(engine, table, grouped)
   const inserting = mode === 'insert' || mode === 'duplicate'
   if (result.readOnly) throw new Error('当前连接只读')
   if (!baseTable(table)) throw new Error('仅允许编辑基础表')
@@ -335,6 +413,7 @@ export function editRequest(edit: RowEdit, fields: GridField[]): Request {
   if (params.length > 4096) throw new Error('单次编辑参数超过 4096 个')
   const request: Request = inserting && (engine === 'doris' || engine === 'hive') ? { action: 'batch', sql, batch: [params], paramTypes }
     : { action: 'query', sql, params, paramTypes }
-  if (new TextEncoder().encode(JSON.stringify(request)).length > 2800 * 1024) throw new Error('数据超过单次请求上限')
+  // GridDraft checks the complete grouped envelope once, after coalescing rows.
+  if (!grouped && new TextEncoder().encode(JSON.stringify(request)).length > 2800 * 1024) throw new Error('数据超过单次请求上限')
   return request
 }

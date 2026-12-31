@@ -16,7 +16,15 @@ import (
 // The worker tests check catalog reconstruction and cursor behavior in detail.
 // Exercise the additional file, wire, per-session and TLS behavior here.
 func TestDatabasePostgreSQLNative(t *testing.T) {
-	d, cfg := openNativeDatabase(t, "postgresql")
+	verifyPostgresNative(t, "postgresql")
+}
+
+func TestDatabaseHighGoNative(t *testing.T) {
+	verifyPostgresNative(t, "highgo")
+}
+
+func verifyPostgresNative(t *testing.T, engine string) {
+	d, cfg := openNativeDatabase(t, engine)
 	if cfg.SSL {
 		d.check("SELECT ssl::text FROM pg_catalog.pg_stat_ssl WHERE pid=pg_backend_pid()", "true")
 		bad, err := GenerateAgentCertificate(cfg.Host, t.TempDir())

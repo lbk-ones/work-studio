@@ -52,7 +52,9 @@ export interface DBConnectionInfo {
 
 /**
  * DBForeignKey lists local and referenced columns in constraint order.
- * Catalog, Schema and Table identify the referenced object.
+ * Catalog, Schema and Table identify the referenced object in describe and
+ * importedKeys, or the referencing child in exportedKeys. Column direction
+ * is always child -> parent, including composite keys.
  */
 export interface DBForeignKey {
     "name": string;
@@ -63,6 +65,16 @@ export interface DBForeignKey {
     "onDelete": string;
     "columns": string[] | null;
     "referencedColumns": string[] | null;
+}
+
+/**
+ * DBGridEdit groups adjacent changes with the same prepared SQL. Ordering
+ * across groups matters for unique keys, triggers and conflict reporting.
+ */
+export interface DBGridEdit {
+    "sql": string;
+    "paramTypes": string[] | null;
+    "rows": ((string | null)[] | null)[] | null;
 }
 
 export interface DBIndex {
@@ -77,6 +89,36 @@ export interface DBIndex {
  * distinguishes database-wide, server and storage kinds from schema objects.
  */
 export interface DBMetadata {
+    /**
+     * GridEdits enables the atomic editRows protocol. A missing flag must
+     * not disable single-row editing or the original deleteRows action.
+     */
+    "gridEdits"?: boolean;
+
+    /**
+     * ScriptBatch executes one DML statement per Batch row or streams and
+     * discards one SELECT in the caller's transaction. Affected counts
+     * successful statements, not result rows.
+     */
+    "scriptBatch"?: boolean;
+
+    /**
+     * InstanceMonitor supports only fixed, bounded diagnostics selected by
+     * ObjectType. The Agent never accepts a monitor SQL string.
+     */
+    "instanceMonitor"?: boolean;
+
+    /**
+     * ViewSources allows a targeted MySQL VIEW_TABLE_USAGE lookup. Opening
+     * or describing a view alone never requests these dependencies.
+     */
+    "viewSources"?: boolean;
+
+    /**
+     * ExportedKeys also enables the lightweight importedKeys action. Older
+     * Agents return only outgoing references as part of describe.
+     */
+    "exportedKeys"?: boolean;
     "namespaces": DBNamespace[] | null;
     "kinds": string[] | null;
     "definitions"?: string[] | null;
@@ -123,6 +165,7 @@ export interface DBPoolSettings {
  * SQL NULL. Strings preserve precision for decimals and 64-bit identifiers.
  */
 export interface DBRequest {
+    "explainJSON"?: boolean;
     "sticky"?: boolean;
     "lane"?: string;
     "label"?: string;
@@ -142,6 +185,8 @@ export interface DBRequest {
     "params": (string | null)[] | null;
     "batch": ((string | null)[] | null)[] | null;
     "paramTypes": string[] | null;
+    "edits"?: DBGridEdit[] | null;
+    "expectTransaction"?: boolean;
     "limit": number;
     "offset": number;
     "timeout": number;
@@ -210,6 +255,11 @@ export interface DatabaseJDK {
 }
 
 export interface DatabasePolicy {
+    /**
+     * Exact built-in client IDs in catalog order. A string keeps policies
+     * comparable and older Agents can omit this field altogether.
+     */
+    "nativeEngines"?: string;
     "managedJdk"?: boolean;
     "redisMonitor"?: boolean;
     "pooled"?: boolean;

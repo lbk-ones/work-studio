@@ -257,9 +257,6 @@ func localJDBCStudio(t *testing.T) (*Studio, string) {
 		t.Skip("set WORK_STUDIO_DATABASE_E2E=1 to run real JDBC workers")
 	}
 	root := t.TempDir()
-	if cache := os.Getenv("WORK_STUDIO_DATABASE_TEST_CACHE"); cache != "" {
-		seedDatabaseTestDrivers(t, cache, root)
-	}
 	s, err := Open(root, nil)
 	if err != nil {
 		t.Fatal(err)

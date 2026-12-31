@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { ArrowLeft, CheckCircle2, ChevronDown, ChevronUp, CircleAlert, Clock3, DatabaseZap, ListTree, LoaderCircle, LocateFixed, Maximize2, Minimize2, Table2, X } from 'lucide-vue-next'
 import { ElDropdown, ElDropdownItem, ElDropdownMenu } from 'element-plus'
 import type { RefreshResult, Session, Tab } from './workspace'
+import { localDatabaseID } from './api'
 import { completeColumns } from './descriptionCache'
 import { baseTable, sqlEngine } from './dialect'
 import { touch } from './paging'
@@ -12,8 +13,13 @@ import QueryTiming from './QueryTiming.vue'
 import DataGrid from './DataGrid.vue'
 import ExecutionLog from './ExecutionLog.vue'
 
+const QueryPlan = defineAsyncComponent(() => import('./QueryPlan.vue'))
+const TimeSeriesDialog = defineAsyncComponent(() => import('./TimeSeriesDialog.vue'))
+const showSeries = ref(false)
+const rawPlan = ref(false)
 const props = defineProps<{
   tab: Tab
+  executionContext?: { catalog: string; schema: string }
   editorTitle?: string
   session: Session
   busy: boolean
@@ -49,6 +55,8 @@ const emit = defineEmits<{
   fullscreen: []
   structure: [path?: string[]]
 }>()
+const seriesEngine = computed(() => sqlEngine(props.session.profile))
+watch([() => props.tab.id, () => props.active], () => { showSeries.value = false })
 const strip = ref<HTMLElement>()
 const pane = ref<HTMLElement>()
 const short = ref(false)
@@ -69,13 +77,28 @@ defineExpose({ focusResult: () => grid.value?.focusGrid() })
 const result = computed(() => props.tab.results[props.tab.selected])
 const page = computed(() => result.value?.pages[result.value.page])
 const data = computed(() => page.value?.response)
+const isPlan = computed(() => result.value?.title === '执行计划' && !!data.value?.columns.length)
 const references = computed(() => [...new Map((result.value?.references ?? []).map(path => [JSON.stringify(path), path])).values()])
 const blocked = computed(() => props.gridBusy || props.session.expired || props.session.closing || changedDialect.value)
+const currentContext = computed(() => props.executionContext ?? props.tab.context ?? props.session.connection)
 const resizable = computed(() => {
   const source = result.value?.refresh
   const { sessionId } = props.session.connection
-  const { catalog, schema } = props.tab.context ?? props.session.connection
+  const { catalog, schema } = currentContext.value
   return !blocked.value && (!source || (source.sessionId === sessionId && source.catalog === catalog && source.schema === schema))
+})
+// A cached result may outlive its original USE, search path or connection.
+// Never rerun its SQL against a different target during whole-result export.
+const replayBlocked = computed(() => {
+  const entry = result.value
+  if (!entry || props.session.expired || props.session.closing) return true
+  const { sessionId } = props.session.connection
+  const original = data.value?.sessionId || props.tab.tableSessionId || entry.refresh?.sessionId
+  if (original && original !== sessionId) return true
+  if (!!entry.lane?.startsWith('pin:') !== (props.tab.mode === 'independent')) return true
+  const scope = entry.scope ?? entry.refresh
+  const { catalog, schema } = currentContext.value
+  return !!scope && (scope.catalog !== catalog || scope.schema !== schema)
 })
 // After reconnecting in another compatibility mode a quoted identifier may
 // have become a string. Keep the cached rows, but do not rerun the old SQL.
@@ -102,6 +125,7 @@ function activate(index: number) {
   if (props.collapsed) emit('collapse')
 }
 watch(() => result.value?.id, () => {
+  rawPlan.value = false
   strip.value?.querySelector('[aria-selected=true]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
 }, { flush: 'post' })
 </script>
@@ -136,7 +160,12 @@ watch(() => result.value?.id, () => {
         @click="emit('structure', references[0])"><ListTree :size="14" />查看结构</button>
       <button v-if="tab.table || references.length" class="db-btn" :disabled="blocked || busy" title="在对象浏览器中定位" aria-label="定位结果表"
         @click="emit('locate')"><LocateFixed :size="14" /></button>
+      <button v-if="tab.table && ['tdengine','iotdb'].includes(seriesEngine)" type="button" class="db-btn"
+        :disabled="blocked || busy" @click="showSeries = true">时序趋势</button>
       <span class="fill" />
+      <button v-if="isPlan" class="db-btn" :disabled="gridBusy" :aria-pressed="rawPlan" @click="rawPlan = !rawPlan">
+        <ListTree :size="14" />{{ rawPlan ? '查看计划树' : '原始结果' }}
+      </button>
       <div v-if="result" class="timing">
         <span v-if="result.pages[0]?.number > 1" title="较早的结果页已从缓存中清理">缓存自第 {{ result.pages[0].number }} 页</span>
         <span v-if="data?.columns.length">{{ data.columns.length }} 列</span>
@@ -161,6 +190,8 @@ watch(() => result.value?.id, () => {
       </template>
     </div>
 
+    <TimeSeriesDialog v-if="showSeries && tab.table && active && !blocked" :key="tab.id" :profile="session.profile"
+      :table="tab.table" @close="showSeries = false" />
     <div v-if="changedDialect" class="result-warning" role="status">兼容模式已切换。当前为缓存数据，请核对查询条件并重新执行后再编辑或全量导出。</div>
     <div v-else-if="result?.warning" class="result-warning" role="status">{{ result.warning }}</div>
     <div v-else-if="data?.columns.length && data.message" class="result-warning" role="status">{{ data.message }}</div>
@@ -174,12 +205,16 @@ watch(() => result.value?.id, () => {
       <pre>{{ result.error }}</pre>
       <details><summary>查看提交的 SQL</summary><pre>{{ result.sql }}</pre></details>
     </div>
+    <QueryPlan v-else-if="isPlan && !rawPlan" :key="result.id" :tab="tab" :result="result"
+      :engine="sqlEngine(session.profile, session.connection.compatibility)" :session-id="session.connection.sessionId" @raw="rawPlan = true" />
     <div v-else-if="data?.columns.length && page" class="grid-host">
       <DataGrid ref="grid" :key="result.id" :class="{ compact }" :view-owner="tab.kind === 'table' ? tab : result"
         :result="data" :profile="session.profile" :session-id="session.connection.sessionId" :main-busy="mainBusy" :transfer-busy="!!session.busy"
         :table="tab.kind === 'table' && !changedDialect ? tab.table : undefined" :description="tab.description"
         :loading-columns="tab.loadingColumns" :columns-error="tab.columnsError"
         :previous-session="!!tab.tableSessionId && tab.tableSessionId !== session.connection.sessionId"
+        :grid-edits="session.profile.agentId === localDatabaseID || session.connection.metadata?.gridEdits === true"
+        :replay-blocked="replayBlocked"
         @reload-columns="emit('reloadColumns')"
         :source-sql="result.title === '执行计划' || changedDialect ? '' : result.sql" :busy="busy" :references="references"
         :page="page.number" :can-previous="result.page > 0" :in-transaction="tab.mode === 'independent' ? !!tab.transaction : session.transaction"

@@ -343,9 +343,176 @@ export interface CredentialRequest {
     "sessionToken"?: string;
 }
 
+export interface DatabaseAssistantColumn {
+    "name": string;
+    "type"?: string;
+}
+
+export interface DatabaseAssistantConfig {
+    "revision": string;
+    "endpoint": string;
+    "model": string;
+    "timeout": number;
+    "hasKey": boolean;
+    "unavailable": boolean;
+}
+
+export interface DatabaseAssistantInput {
+    "revision": string;
+    "action": string;
+    "dialect": string;
+    "question": string;
+    "sql": string;
+    "tables": DatabaseAssistantTable[] | null;
+}
+
+export interface DatabaseAssistantPreview {
+    "id": string;
+    "endpoint": string;
+    "model": string;
+    "timeout": number;
+    "hasKey": boolean;
+    "payload": string;
+    "expires": number;
+}
+
+export interface DatabaseAssistantSettings {
+    "revision": string;
+    "endpoint": string;
+    "model": string;
+    "timeout": number;
+    "apiKey": string;
+    "keepKey": boolean;
+}
+
+export interface DatabaseAssistantTable {
+    "name": string;
+    "columns"?: DatabaseAssistantColumn[] | null;
+}
+
+export interface DatabaseBackupDefinition {
+    "tables": string[] | null;
+    "ddl": string;
+}
+
+export interface DatabaseBackupRecord {
+    "id": string;
+    "action": string;
+    "archiveId": string;
+    "scheduleId": string;
+    "profileId": string;
+    "name": string;
+    "engine": string;
+    "scope": string;
+    "started": number;
+    "finished": number;
+    "status": string;
+    "message": string;
+    "phase": string;
+    "table": string;
+    "tables": number;
+    "total": number;
+    "rows": number;
+    "bytes": number;
+    "sha256": string;
+    "available": boolean;
+}
+
+export interface DatabaseBackupRequest {
+    "action": string;
+    "profileId": string;
+    "scope": string;
+    "tables": string[] | null;
+    "archiveId": string;
+    "createMissing": boolean;
+    "reviewId": string;
+    "confirmation": string;
+}
+
+export interface DatabaseBackupReview {
+    "id": string;
+    "previewId": string;
+    "archiveId": string;
+    "profileId": string;
+    "scope": string;
+    "database": string;
+    "production": boolean;
+    "confirmation": string;
+    "expires": number;
+    "tables": string[] | null;
+    "rows": number;
+    "ddl": string[] | null;
+    "warning": string;
+}
+
+export interface DatabaseBackupSchedule {
+    "id": string;
+    "profileId": string;
+    "name": string;
+    "scope": string;
+    "tables": string[] | null;
+    "at": string;
+    "keep": number;
+    "next": number;
+}
+
+export interface DatabaseBackupState {
+    "records": DatabaseBackupRecord[] | null;
+    "schedules": DatabaseBackupSchedule[] | null;
+    "review": DatabaseBackupReview | null;
+    "directory": string;
+    "problem": string;
+}
+
 export interface DatabaseCatalog {
     "drivers": dbdrivers$0.Driver[] | null;
     "jdks": agentprotocol$0.DatabaseJDK[] | null;
+}
+
+/**
+ * DatabaseCheckResult 只记录声明的要求及结论。没有业务行、实际行数、
+ * 凭据或驱动报错。Suggestions 是注释形式的人工审核草案。
+ */
+export interface DatabaseCheckResult {
+    "environment": string;
+    "stage": string;
+    "production": boolean;
+    "engine": string;
+    "scope": string;
+    "table": string;
+    "summary": string;
+    "review": string;
+    "missing"?: string[] | null;
+    "mismatched"?: string[] | null;
+    "suggestions"?: string[] | null;
+}
+
+/**
+ * The environment contains references only. No password, driver option,
+ * endpoint or Agent certificate is copied to the pipeline or release log.
+ */
+export interface DatabaseEnvironment {
+    "id": string;
+    "projectId": string;
+    "name": string;
+    "stage": string;
+    "profileId": string;
+    "engine": string;
+    "scope": string;
+    "revision": string;
+    "production": boolean;
+    "pipelineId": string;
+    "pipelineVersion": number;
+
+    /**
+     * input only
+     */
+    "approval"?: string;
+
+    /**
+     * derived
+     */
+    "problem"?: string;
 }
 
 export interface DatabaseExport {
@@ -358,6 +525,18 @@ export interface DatabaseExport {
     "columns": string[] | null;
     "rows": ((string | null)[] | null)[] | null;
     "truncated": boolean;
+}
+
+export interface DatabaseFileFilter {
+    "header": boolean;
+    "text": boolean;
+    "field": string;
+    "operator": string;
+    "value": string;
+    "order": string;
+    "descending": boolean;
+    "group": string;
+    "offset": number;
 }
 
 export interface DatabaseFileProgress {
@@ -381,6 +560,52 @@ export interface DatabaseImport {
     "table": agentprotocol$0.DBObject;
     "mapping": string[] | null;
     "batchSize": number;
+}
+
+/**
+ * A mapping carries field names, not ordinals or SQL supplied by the caller.
+ * Unmapped fields are omitted so target defaults retain their normal behavior.
+ */
+export interface DatabaseMigrationField {
+    "source": string;
+    "target": string;
+}
+
+export interface DatabaseMigrationPreview {
+    "token": string;
+    "columns": string[] | null;
+    "rows": ((string | null)[] | null)[] | null;
+    "clipped": boolean;
+    "more": boolean;
+    "warnings": string[] | null;
+    "production": boolean;
+    "targetName": string;
+    "batchSize": number;
+}
+
+export interface DatabaseMigrationProgress {
+    "sessionId": string;
+    "status": string;
+    "stage": string;
+    "message": string;
+    "outcome": string;
+    "rows": number;
+    "committed": number;
+    "elapsedMs": number;
+    "targetClosed": boolean;
+}
+
+export interface DatabaseMigrationRequest {
+    "source": DatabaseRowTable;
+    "target": DatabaseRowTable;
+    "sourceProfileId": string;
+    "targetProfileId": string;
+    "mapping": DatabaseMigrationField[] | null;
+    "mode": string;
+    "batchSize": number;
+    "token": string;
+    "confirmed": boolean;
+    "confirmTable": string;
 }
 
 /**
@@ -416,6 +641,8 @@ export interface DatabasePreview {
     "columns": string[] | null;
     "rows": ((string | null)[] | null)[] | null;
     "options": dbfile$0.Options;
+    "sheets"?: string[] | null;
+    "sheetError"?: string;
 }
 
 export interface DatabaseProfile {
@@ -434,9 +661,88 @@ export interface DatabaseProfile {
     "ssl": boolean;
     "trustedCertificate"?: string;
     "readOnly": boolean;
+    "production"?: boolean;
     "hasPassword": boolean;
     "options"?: { [_ in string]?: string } | null;
     "pool"?: agentprotocol$0.DBPoolSettings;
+}
+
+export interface DatabaseQueryFile {
+    "token": string;
+    "name": string;
+    "kind": string;
+    "size": number;
+}
+
+export interface DatabaseQueryPage {
+    "columns": agentprotocol$0.DBColumn[] | null;
+    "rows": ((string | null)[] | null)[] | null;
+    "more": boolean;
+    "truncated": boolean;
+    "elapsedMs": number;
+}
+
+export interface DatabaseReleaseEvent {
+    "environmentId": string;
+    "projectId": string;
+    "executionId": string;
+    "pipelineId": string;
+    "status": string;
+    "summary": string;
+    "elapsedMs": number;
+    "at": number;
+    "revision": string;
+    "kind": string;
+    "metrics"?: { [_ in string]?: number } | null;
+}
+
+export interface DatabaseRowComparison {
+    "source": DatabaseRowTable;
+    "target": DatabaseRowTable;
+    "keys": string[] | null;
+    "filters": DatabaseRowFilter[] | null;
+    "limit": number;
+}
+
+export interface DatabaseRowComparisonResult {
+    "sourceRows": number;
+    "targetRows": number;
+    "equal": number;
+    "sourceOnly": number;
+    "targetOnly": number;
+    "different": number;
+    "preview": DatabaseRowDifference[] | null;
+    "sql": string;
+    "deletes": string;
+    "sqlDisabled": string;
+    "elapsedMs": number;
+}
+
+export interface DatabaseRowDifference {
+    "kind": string;
+    "key": string;
+    "fields": DatabaseRowField[] | null;
+    "omitted": number;
+}
+
+export interface DatabaseRowField {
+    "column": string;
+    "source": string | null;
+    "target": string | null;
+    "clipped": boolean;
+}
+
+export interface DatabaseRowFilter {
+    "column": string;
+    "operator": string;
+    "value": string;
+}
+
+export interface DatabaseRowTable {
+    "sessionId": string;
+    "catalog": string;
+    "schema": string;
+    "table": string;
 }
 
 export interface DatabaseSettings {
@@ -602,6 +908,80 @@ export interface ImportRequest {
      * Pipeline 是随流水线项目一起创建的新流水线，与 Value 二选一。
      */
     "pipeline"?: Pipeline | null;
+}
+
+export interface LargeScriptApproval {
+    "grant": string;
+    "reviewed": boolean;
+    "confirmation": string;
+}
+
+export interface LargeScriptFile {
+    "token": string;
+    "name": string;
+    "bytes": number;
+    "pages": number;
+}
+
+export interface LargeScriptMarker {
+    "number": number;
+    "line": number;
+    "page": number;
+    "verb": string;
+    "danger": boolean;
+}
+
+export interface LargeScriptOptions {
+    "profileId": string;
+    "batchSize": number;
+    "timeout": number;
+}
+
+export interface LargeScriptPage {
+    "page": number;
+    "text": string;
+}
+
+export interface LargeScriptProgress {
+    "token": string;
+    "stage": string;
+    "status": string;
+    "message": string;
+    "bytes": number;
+    "readBytes": number;
+    "total": number;
+    "number": number;
+    "line": number;
+    "page": number;
+    "completed": number;
+    "committed": number;
+    "batches": number;
+    "uncertain": boolean;
+    "partial": boolean;
+    "rolledBack": boolean;
+    "elapsedMs": number;
+}
+
+export interface LargeScriptReview {
+    "grant": string;
+    "expiry": number;
+    "engine": string;
+    "profileId": string;
+    "profileName": string;
+    "agentId": string;
+    "host": string;
+    "port": number;
+    "database": string;
+    "batchSize": number;
+    "timeout": number;
+    "production": boolean;
+    "digest": string;
+    "total": number;
+    "dangerous": number;
+    "ddl": number;
+    "counts": { [_ in string]?: number } | null;
+    "markers": LargeScriptMarker[] | null;
+    "confirmation": string;
 }
 
 /**
@@ -1058,6 +1438,69 @@ export interface RunRequest {
 }
 
 /**
+ * SQLDraft intentionally cannot include credentials, results, execution lane,
+ * transaction, connection settings or a saved script's original document.
+ * SQL is nil in a delta when the text has not changed since the last save.
+ */
+export interface SQLDraft {
+    "id": string;
+    "title": string;
+    "scope": string;
+    "scriptId"?: string;
+    "revision"?: string;
+    "closed": boolean;
+    "active": boolean;
+    "split": boolean;
+    "ratio": number;
+    "activeRight": boolean;
+    "left": SQLPanePosition;
+    "right": SQLPanePosition;
+    "sql"?: string | null;
+}
+
+export interface SQLHistoryEntry {
+    "id": string;
+    "time": number;
+    "sql": string;
+    "scope": string;
+    "mode": string;
+    "duration": number;
+    "failed": boolean;
+}
+
+export interface SQLPanePosition {
+    "anchor": number;
+    "head": number;
+    "top": number;
+    "left": number;
+}
+
+export interface SQLRecovery {
+    "revision": string;
+    "options": SQLRecoveryOptions;
+    "drafts": SQLDraft[] | null;
+}
+
+export interface SQLRecoveryChange {
+    "revision": string;
+    "options"?: SQLRecoveryOptions | null;
+    "replaceDrafts": boolean;
+    "drafts"?: SQLDraft[] | null;
+    "history"?: SQLHistoryEntry[] | null;
+    "clearHistory": boolean;
+}
+
+/**
+ * SQLRecoveryOptions belong to one saved connection on this desktop. Zero
+ * days disables a category and deletes its encrypted copies immediately.
+ */
+export interface SQLRecoveryOptions {
+    "draftDays": number;
+    "historyDays": number;
+    "historyLimit": number;
+}
+
+/**
  * SQLScript contains the complete editor document. List requests only return
  * metadata. The SQL is encrypted separately for each profile and script.
  */
@@ -1195,6 +1638,7 @@ export interface Step {
  * StepResult 记录一次执行中单个步骤的状态、时间和进程退出结果。
  */
 export interface StepResult {
+    "databaseCheck"?: DatabaseCheckResult | null;
     "local"?: boolean;
 
     /**

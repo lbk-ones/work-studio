@@ -34,6 +34,7 @@ type DatabaseProfile struct {
 	SSL                bool              `json:"ssl"`
 	TrustedCertificate string            `json:"trustedCertificate,omitempty"`
 	ReadOnly           bool              `json:"readOnly"`
+	Production         bool              `json:"production,omitempty"`
 	HasPassword        bool              `json:"hasPassword"`
 	Options            map[string]string `json:"options,omitempty"`
 	Pool               p.DBPoolSettings  `json:"pool,omitzero"`
@@ -95,6 +96,17 @@ func (v *DatabaseProfile) normalize() error {
 	if engine == "" {
 		return errors.New("请选择有效的 JDBC 驱动")
 	}
+	if dbdrivers.DedicatedNative(engine) {
+		host, err := agentwire.MiddlewareHost(v.Host)
+		if err != nil {
+			return err
+		}
+		v.Host = host
+		v.ReadOnly = true
+		if v.DriverID != engine+"@builtin" || v.JDKVersion != "" || len(v.Options) != 0 {
+			return errors.New("请使用此产品的内置客户端")
+		}
+	}
 	if v.JDKVersion != "" && (v.AgentID == agentruntime.LocalDatabaseID || dbdrivers.NativeEngine(engine) || !p.ValidToolVersion(v.JDKVersion)) {
 		return errors.New("仅 Agent JDBC 连接可选择已安装的 JDK 工具链版本")
 	}
@@ -106,7 +118,7 @@ func (v *DatabaseProfile) normalize() error {
 	} else if v.Host == "" || len(v.Host) > 255 || strings.ContainsAny(v.Host, "\r\n\x00/?#@;\\ ") || v.Port < 1 || v.Port > 65535 {
 		return errors.New("请填写可访问的数据库主机和 1 至 65535 的端口")
 	}
-	if engine == "redis" {
+	if dbdrivers.ClientEngine(engine) == "redis" {
 		if _, err := dbdrivers.ParseRedisOptions(v.Database, v.Options); err != nil {
 			return err
 		}
@@ -261,10 +273,6 @@ func (s *Studio) DatabaseSave(ctx context.Context, input DatabaseSettings) (Data
 		if v.ID == "" {
 			v.ID = p.ID()
 		}
-		secret, err := s.encodeDatabaseSecret(v.passwordKey(binding), password)
-		if err != nil {
-			return err
-		}
 		data, err := json.Marshal(v)
 		if err != nil {
 			return err
@@ -274,9 +282,27 @@ func (s *Studio) DatabaseSave(ctx context.Context, input DatabaseSettings) (Data
 		if v.AgentID == agentruntime.LocalDatabaseID {
 			nodeID = nil
 		}
+		// databaseSettings has already opened the old secret against the
+		// complete endpoint binding in this transaction. Preserve its exact
+		// ciphertext on unrelated edits: it is part of environment grants.
+		if input.Profile.ID != "" && !input.ClearPassword && input.Password == "" && input.SentinelPassword == "" {
+			_, err = tx.Exec(`UPDATE agent_database_profile SET agent_id=?,record=? WHERE id=?`, nodeID, string(data), v.ID)
+			if err == nil {
+				err = invalidateDatabaseEnvironments(tx, v.ID)
+			}
+			saved = v
+			return err
+		}
+		secret, err := s.encodeDatabaseSecret(v.passwordKey(binding), password)
+		if err != nil {
+			return err
+		}
 		_, err = tx.Exec(`INSERT INTO agent_database_profile(id,agent_id,record,secret) VALUES(?,?,?,?)
             ON CONFLICT(id) DO UPDATE SET agent_id=excluded.agent_id,record=excluded.record,secret=excluded.secret`,
 			v.ID, nodeID, string(data), secret)
+		if err == nil && input.Profile.ID != "" {
+			err = invalidateDatabaseEnvironments(tx, v.ID)
+		}
 		saved = v
 		return err
 	})
@@ -363,16 +389,35 @@ func (s *Studio) DatabaseSaveNotes(ctx context.Context, id, notes string) error 
 	})
 }
 
-func (s *Studio) databaseConnect(ctx context.Context, input DatabaseSettings, test bool, monitorTarget string) (p.DBResponse, error) {
+type databaseConnectOptions struct {
+	environment     *DatabaseEnvironment
+	migrationTarget *databaseInspectionProfile
+	backupTarget    string
+	test            bool
+	inspection      bool
+	monitorTarget   string
+}
+
+func (s *Studio) databaseConnect(ctx context.Context, input DatabaseSettings, opts databaseConnectOptions) (p.DBResponse, error) {
 	var request agentwire.DatabaseRequest
 	var profile DatabaseProfile
 	var binding string
 	err := s.db.Transaction(ctx, func(_ context.Context, tx gdb.TX) error {
-		v, password, b, err := s.databaseSettings(tx, input, !test)
+		v, password, b, err := s.databaseSettings(tx, input, !opts.test)
 		if err != nil {
 			return err
 		}
 		profile, binding = v, b
+		if opts.environment != nil {
+			// Use the same transaction as credential resolution. A queued
+			// operation cannot be redirected by re-saving either association.
+			if !opts.inspection || opts.environment.ProfileID != v.ID {
+				return errors.New("项目环境要求独立只读连接")
+			}
+			if err := checkEnvironmentLease(tx, *opts.environment); err != nil {
+				return err
+			}
+		}
 		var sentinelPassword string
 		if v.Options["sentinelAuth"] == "true" {
 			var pair [2]string
@@ -386,13 +431,35 @@ func (s *Studio) databaseConnect(ctx context.Context, input DatabaseSettings, te
 			Engine:     dbdrivers.ProfileEngine(v.Engine, v.DriverID), DriverID: v.DriverID, Host: v.Host, Port: v.Port, Database: v.Database, SSL: v.SSL,
 			User: v.User, Password: password, SentinelPassword: sentinelPassword, ReadOnly: v.ReadOnly, TrustedCertificate: v.TrustedCertificate, Options: v.Options, Pool: v.Pool,
 		}}
-		if test {
+		if opts.test {
 			request.Operation = "test"
 		}
-		if monitorTarget != "" {
+		if opts.migrationTarget != nil {
+			if !opts.migrationTarget.matches(v, b) || v.ReadOnly {
+				return errors.New("目标连接已变更或只读，请重新检查并预览")
+			}
+			request.Endpoint.Pool.MaxConnections = 1
+			request.Endpoint.Pool.DisableReconnect = true
+		}
+		if opts.backupTarget != "" {
+			if backupBinding(v, b) != opts.backupTarget || !opts.inspection && v.ReadOnly {
+				return errors.New("备份或恢复的连接已改变或处于只读模式，请重新核对")
+			}
+			request.Endpoint.Pool.MaxConnections = 1
+			request.Endpoint.Pool.DisableReconnect = true
+		}
+		if opts.inspection {
+			if dbdrivers.NativeEngine(request.Endpoint.Engine) {
+				return errors.New("该连接不支持关系表检查")
+			}
+			request.Endpoint.ReadOnly = true
+			request.Endpoint.Pool.MaxConnections = 1
+			request.Endpoint.Pool.DisableReconnect = true
+		}
+		if opts.monitorTarget != "" {
 			// Load the credentials and verify the scheduled target in one snapshot.
 			// A concurrent edit must never redirect a queued Redis probe to a different database.
-			if v.Engine != "redis" || redisMetricTarget(v, b) != monitorTarget {
+			if dbdrivers.ClientEngine(v.Engine) != "redis" || redisMetricTarget(v, b) != opts.monitorTarget {
 				return errors.New("Redis 连接已变更")
 			}
 			request.Endpoint.ReadOnly = true
@@ -404,14 +471,69 @@ func (s *Studio) databaseConnect(ctx context.Context, input DatabaseSettings, te
 		return p.DBResponse{}, err
 	}
 	result, err := s.databaseCall(ctx, profile.AgentID, profile.ID, binding, request, nil)
+	if (opts.migrationTarget != nil || opts.backupTarget != "" && !opts.inspection) && err == nil && (result.Response.SessionID != request.SessionID ||
+		result.Response.ReadOnly || result.Response.InTransaction || result.Response.Lost || result.Response.ResetRequired) {
+		// Never reserve or close a caller's editor using an echoed, stale ID.
+		_ = s.DatabaseClose(context.Background(), request.SessionID)
+		return p.DBResponse{}, errors.New("未能确认独立可写连接，请检查目标配置与 Agent 权限")
+	}
+	if opts.inspection && err == nil {
+		if !result.Response.ReadOnly || request.SessionID != result.Response.SessionID {
+			_ = s.DatabaseClose(context.Background(), request.SessionID)
+			return p.DBResponse{}, errors.New("未能确认只读检查连接，请升级 Agent")
+		}
+		g := s.agents
+		g.mu.Lock()
+		defer g.mu.Unlock()
+		_, _, handle := g.findDatabase(request.SessionID)
+		if handle == nil || handle.closing {
+			return p.DBResponse{}, errDatabaseGone
+		}
+		handle.bindInspection(profile, binding, opts)
+	}
 	return result.Response, err
 }
 
+// Called once, under agentConnections.mu, before exposing the handle.
+func (h *databaseHandle) bindInspection(profile DatabaseProfile, binding string, opts databaseConnectOptions) {
+	h.inspection = true
+	if opts.environment != nil {
+		h.environment = &databaseEnvironmentLease{DatabaseEnvironment: *opts.environment, catalog: profile.Database}
+	} else if opts.backupTarget == "" {
+		// Only a standalone DatabaseInspect can authorize migration.
+		h.inspected = &databaseInspectionProfile{profile: profile, binding: binding}
+	}
+}
+
 func (s *Studio) DatabaseTest(ctx context.Context, input DatabaseSettings) (p.DBResponse, error) {
-	return s.databaseConnect(ctx, input, true, "")
+	return s.databaseConnect(ctx, input, databaseConnectOptions{test: true})
 }
 
 func (s *Studio) DatabaseOpen(ctx context.Context, id string) (p.DBResponse, error) {
+	return s.openDatabaseProfile(ctx, id, databaseConnectOptions{})
+}
+
+// DatabaseInspect uses its own read-only connection. A comparison must never
+// share the editor's transaction, cursor state or cancellation scope.
+func (s *Studio) DatabaseInspect(ctx context.Context, id string) (p.DBResponse, error) {
+	return s.openDatabaseProfile(ctx, id, databaseConnectOptions{inspection: true})
+}
+
+func (s *Studio) databaseInspectionEngine(sessionID string) (string, error) {
+	g := s.agents
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	_, _, h := g.findDatabase(sessionID)
+	if h == nil || h.closing {
+		return "", errDatabaseGone
+	}
+	if !h.inspection {
+		return "", errors.New("请选择专用只读检查连接")
+	}
+	return h.engine, nil
+}
+
+func (s *Studio) openDatabaseProfile(ctx context.Context, id string, opts databaseConnectOptions) (p.DBResponse, error) {
 	if !p.ValidID(id) {
 		return p.DBResponse{}, errors.New("无效的数据库连接 ID")
 	}
@@ -420,5 +542,5 @@ func (s *Studio) DatabaseOpen(ctx context.Context, id string) (p.DBResponse, err
 		return p.DBResponse{}, err
 	}
 	defer release()
-	return s.databaseConnect(ctx, DatabaseSettings{Profile: DatabaseProfile{ID: id}}, false, "")
+	return s.databaseConnect(ctx, DatabaseSettings{Profile: DatabaseProfile{ID: id}}, opts)
 }

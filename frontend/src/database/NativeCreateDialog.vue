@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import ProductionCheck from './ProductionCheck.vue'
+import { useProductionCheck } from './useProductionCheck'
 import { computed, ref, watch } from 'vue'
 import { ArrowUpRight, ChevronRight, Database, FileCode2 } from 'lucide-vue-next'
 import Modal from '../components/Modal.vue'
@@ -30,7 +32,8 @@ const preview = computed(() => {
   try { return { sql: nativeCreateCommand(operation.value), issue: '' } }
   catch (error) { return { sql: '', issue: errorText(error) } }
 })
-const ready = computed(() => !!preview.value.sql && !props.disabled && !running.value)
+const { productionName, typedName, verified } = useProductionCheck(operation)
+const ready = computed(() => verified.value && !!preview.value.sql && !props.disabled && !running.value)
 watch(operation, () => { problem.value = '' })
 async function create() {
   if (!ready.value) return
@@ -64,6 +67,7 @@ async function create() {
         <label>主分片数<el-input v-model="shards" aria-label="主分片数" :disabled="running" inputmode="numeric" placeholder="使用集群默认值" /></label>
         <label>每个主分片的副本数<el-input v-model="replicas" aria-label="副本数" :disabled="running" inputmode="numeric" placeholder="使用集群默认值" /></label>
       </div>
+      <ProductionCheck v-if="productionName" v-model="typedName" :name="productionName" :disabled="running" />
       <div class="options">
         <div class="row">
           <span>{{ index ? '字段映射 mappings' : '集合选项' }} <small>可选 · JSON</small></span>

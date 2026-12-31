@@ -36,6 +36,27 @@ func TestTemplateCatalog(t *testing.T) {
 	}
 }
 
+func TestCompatibleSQLProducts(t *testing.T) {
+	for _, tc := range []struct {
+		engine, worker, driver string
+		port                   int
+		analytical             bool
+	}{
+		{"cockroachdb", "postgresql", "42.7.15", 26257, false},
+		{"selectdb", "doris", "9.7.0", 9030, true},
+	} {
+		id := tc.engine + "@" + tc.driver
+		if WorkerEngine(tc.engine) != tc.worker || ProfileEngine("generic", id) != tc.engine || Analytical(tc.engine) != tc.analytical {
+			t.Fatalf("lost product identity for %s", id)
+		}
+		if !slices.ContainsFunc(Builtins(), func(d Driver) bool {
+			return d.ID == id && d.Port == tc.port && d.Kind == "compatible" && d.Engine == tc.engine
+		}) {
+			t.Fatalf("missing compatible SQL driver %s", id)
+		}
+	}
+}
+
 func TestGenericProfileEngine(t *testing.T) {
 	for id, want := range map[string]string{
 		"generic@demo.1": "generic", "postgresql@custom": "postgresql", "sqlserver@12.10.2.jre11": "sqlserver",

@@ -151,16 +151,34 @@ func (s *databaseSession) signal() {
 func fixed(lane string) bool    { return lane == "" || strings.HasPrefix(lane, "pin:") }
 func paging(action string) bool { return action == "fetch" || action == "release" }
 
+// Disposable read and metadata workers share a budget, never a transaction.
+// With manual reconnect, losing one pauses expansion of that budget without
+// pretending the primary (which might have an open transaction) was lost.
+const auxiliaryLane = "auxiliary"
+
+var errAuxiliaryLost = errors.New("辅助连接已断开，自动重连已关闭。请恢复辅助连接后重试")
+
 func (s *databaseSession) remove(w *physicalConnection, lost bool) {
 	s.workers = slices.DeleteFunc(s.workers, func(other *physicalConnection) bool { return other == w })
 	if lost && (w.tx || w.sticky || strings.HasPrefix(w.lane, "pin:") || s.endpoint.Pool.DisableReconnect || s.endpoint.Database == ":memory:") {
 		lane := w.lane
 		if !fixed(lane) {
-			lane = ""
+			lane = auxiliaryLane
 		}
 		s.lost[lane] = s.lost[lane] || w.tx
 	}
 	s.signal()
+}
+
+func (s *databaseSession) auxiliaryFailure(res *p.DBResponse) {
+	res.Lost = true
+	res.LostLanes = []string{auxiliaryLane}
+	// Earlier controllers only offer a shared reset. Never prompt them
+	// to forget a still-active shared transaction. Once it ends, a manual
+	// reset on the legacy path also acknowledges the auxiliary loss.
+	res.ResetRequired = !slices.ContainsFunc(s.workers, func(w *physicalConnection) bool {
+		return w.lane == "" && (w.tx || w.op != nil)
+	})
 }
 
 // Removing the workspace from the executor precedes shutdown. No new jobs
@@ -238,6 +256,11 @@ func (s *databaseSession) manage(q p.DBRequest) (p.DBResponse, error) {
 		}
 		return res, errors.New("此操作已结束或尚未取得连接")
 	case "resetLane":
+		// A legacy controller can acknowledge an auxiliary via a shared
+		// reset. If both failed, the real primary is acknowledged first.
+		if _, primaryLost := s.lost[""]; q.Lane == "" && !primaryLost {
+			delete(s.lost, auxiliaryLane)
+		}
 		delete(s.lost, q.Lane)
 		s.signal()
 		return res, nil
@@ -277,7 +300,7 @@ var errCursor = errors.New("原结果集已失效，已保留加载过的页面�
 // change session state or extend an idle timeout on behalf of the monitor.
 func (s *databaseSession) redisInfo(parent context.Context) (p.DBResponse, error) {
 	s.mu.Lock()
-	if s.endpoint.Engine != "redis" || s.ctx.Err() != nil {
+	if dbdrivers.ClientEngine(s.endpoint.Engine) != "redis" || s.ctx.Err() != nil {
 		s.mu.Unlock()
 		return p.DBResponse{}, errors.New("Redis 连接已断开")
 	}
@@ -311,6 +334,15 @@ func (s *databaseSession) run(ctx context.Context, q p.DBRequest) (p.DBResponse,
 	switch q.Action {
 	case "redisMonitor":
 		return s.redisInfo(ctx)
+	case "viewSources":
+		if !dbdrivers.ValidViewSources(s.endpoint.Engine, q) {
+			return res, errors.New("视图依赖只支持固定的元数据读取")
+		}
+		q.Timeout = 5
+	case "instanceMonitor":
+		if err := s.monitorRequest(&q); err != nil {
+			return res, err
+		}
 	case "connections", "forceOperation", "closeWorker", "releaseLane", "resetLane":
 		return s.manage(q)
 	case "validate", "pooledRead":
@@ -320,7 +352,7 @@ func (s *databaseSession) run(ctx context.Context, q p.DBRequest) (p.DBResponse,
 		switch {
 		case q.Lane == "meta":
 			switch q.Action {
-			case "catalogs", "schemas", "tables", "objects", "describe", "ddl":
+			case "catalogs", "schemas", "tables", "objects", "describe", "ddl", "importedKeys", "exportedKeys", "viewSources":
 			default:
 				return res, errors.New("元数据连接不能执行此操作")
 			}
@@ -328,14 +360,14 @@ func (s *databaseSession) run(ctx context.Context, q p.DBRequest) (p.DBResponse,
 			switch q.Action {
 			case "query":
 				q.Action = "pooledRead"
-			case "browse", "explain":
+			case "browse", "explain", "instanceMonitor":
 			default:
 				return res, errors.New("查询连接不能开启事务或执行写入")
 			}
 		case !fixed(q.Lane):
 			return res, errors.New("无效的数据库连接模式")
 		}
-		if s.endpoint.Pool.MaxConnections == 1 {
+		if s.endpoint.Pool.MaxConnections == 1 && q.Action != "instanceMonitor" {
 			if strings.HasPrefix(q.Lane, "pin:") {
 				return res, errors.New("单连接模式不支持独立会话")
 			}
@@ -344,6 +376,10 @@ func (s *databaseSession) run(ctx context.Context, q p.DBRequest) (p.DBResponse,
 	}
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
+	var cancelProbe context.CancelFunc
+	if q.Action == "instanceMonitor" {
+		cancelProbe = cancel
+	}
 	stop := context.AfterFunc(s.ctx, cancel)
 	defer stop()
 	wait, done := context.WithTimeout(ctx, time.Duration(s.endpoint.Pool.AcquireSeconds)*time.Second)
@@ -351,7 +387,7 @@ func (s *databaseSession) run(ctx context.Context, q p.DBRequest) (p.DBResponse,
 	var acquire, validate time.Duration
 	for attempt := 0; ; attempt++ {
 		start := queryclock.Now()
-		w, created, err := s.acquire(wait, &q)
+		w, created, err := s.acquire(wait, &q, cancelProbe)
 		acquire += queryclock.Since(start)
 		res.Lane = q.Lane
 		if err != nil {
@@ -364,6 +400,8 @@ func (s *databaseSession) run(ctx context.Context, q p.DBRequest) (p.DBResponse,
 			res.ResetRequired = res.Lost
 			if _, blocked := s.lost[""]; blocked && s.endpoint.Pool.DisableReconnect && !fixed(q.Lane) {
 				res.Lost, res.ResetRequired = true, true
+			} else if _, pending := s.lost[auxiliaryLane]; pending && errors.Is(err, errAuxiliaryLost) {
+				s.auxiliaryFailure(&res)
 			}
 			for _, c := range s.workers {
 				if c.lane == q.Lane {
@@ -389,7 +427,9 @@ func (s *databaseSession) run(ctx context.Context, q p.DBRequest) (p.DBResponse,
 		}
 		// Only a failed preflight may be retried. After dispatch even a
 		// SELECT can have side effects. Never replay SQL or move a cursor.
-		if !created && !w.tx && len(w.cursors) == 0 && time.Since(w.last) > 5*time.Second {
+		// The periodic probe is itself a best-effort read. A preflight
+		// would double its round trips on an otherwise idle connection.
+		if !created && !w.tx && len(w.cursors) == 0 && !automaticMonitor(&q) && time.Since(w.last) > 5*time.Second {
 			start = queryclock.Now()
 			check, checkErr := w.worker.Call(wait, p.DBRequest{Action: "validate", Timeout: s.endpoint.Pool.ValidationSeconds})
 			validate += queryclock.Since(start)
@@ -400,7 +440,7 @@ func (s *databaseSession) run(ctx context.Context, q p.DBRequest) (p.DBResponse,
 				}
 				check.Lost = true
 				res, err = s.finish(w, q, check, checkErr)
-				if attempt == 0 && wait.Err() == nil && !res.ResetRequired && !w.op.forced && !paging(q.Action) {
+				if attempt == 0 && wait.Err() == nil && !res.ResetRequired && !s.endpoint.Pool.DisableReconnect && !w.op.forced && !paging(q.Action) {
 					res = p.DBResponse{}
 					continue
 				}
@@ -415,7 +455,7 @@ func (s *databaseSession) run(ctx context.Context, q p.DBRequest) (p.DBResponse,
 			w.sticky = w.sticky || q.Sticky || q.Action == "setScope"
 			if !dbdrivers.NativeEngine(s.endpoint.Engine) {
 				switch q.Action {
-				case "query", "batch", "deleteRows":
+				case "query", "batch", "deleteRows", "editRows", "scriptBatch":
 					w.sharedSQL = true
 				}
 			}
@@ -444,8 +484,8 @@ func (s *databaseSession) finish(w *physicalConnection, q p.DBRequest, res p.DBR
 		res.Lost = true
 		res.TransactionLost = w.tx
 		_, res.ResetRequired = s.lost[w.lane]
-		if s.endpoint.Pool.DisableReconnect {
-			res.ResetRequired = true
+		if s.endpoint.Pool.DisableReconnect && !fixed(w.lane) {
+			s.auxiliaryFailure(&res)
 		}
 		for cursor := range w.cursors {
 			res.InvalidCursors = append(res.InvalidCursors, cursor)
@@ -490,8 +530,12 @@ func (s *databaseSession) finish(w *physicalConnection, q p.DBRequest, res p.DBR
 		}
 	}
 	w.op = nil
-	w.last = time.Now()
-	s.last = w.last
+	// Neither the workspace nor a borrowed JVM should be kept alive by
+	// background monitoring after foreground work has stopped.
+	if !automaticMonitor(&q) {
+		w.last = time.Now()
+		s.last = w.last
+	}
 	s.signal()
 	s.mu.Unlock()
 	return res, err
@@ -501,6 +545,9 @@ func (s *databaseSession) finish(w *physicalConnection, q p.DBRequest, res p.DBR
 // can serve other reads while retaining *their own* result sets. A worker with
 // a cursor can never be retired, assigned to a transaction or used for export.
 func (s *databaseSession) pick(q *p.DBRequest) (selected, retire *physicalConnection, canOpen bool, err error) {
+	if q.Action == "instanceMonitor" {
+		return s.pickMonitor(q)
+	}
 	// A confirmed export may rely on the pinned connection's temp tables,
 	// variables and transaction. Never issue it on a new or recycled worker.
 	if q.Action == "export" && q.Lane != "" && !slices.ContainsFunc(s.workers, func(w *physicalConnection) bool {
@@ -599,7 +646,7 @@ func (s *databaseSession) pick(q *p.DBRequest) (selected, retire *physicalConnec
 	return nil, retire, !poolFull && retire == nil, nil
 }
 
-func (s *databaseSession) acquire(ctx context.Context, q *p.DBRequest) (*physicalConnection, bool, error) {
+func (s *databaseSession) acquire(ctx context.Context, q *p.DBRequest, cancelProbe context.CancelFunc) (*physicalConnection, bool, error) {
 	for {
 		if err := ctx.Err(); err != nil {
 			return nil, false, err
@@ -609,13 +656,20 @@ func (s *databaseSession) acquire(ctx context.Context, q *p.DBRequest) (*physica
 			s.mu.Unlock()
 			return nil, false, err
 		}
-		s.last = time.Now()
-		if s.endpoint.Engine == "redis" && len(s.workers) != 0 {
-			if op := s.workers[0].op; op != nil && op.cancelProbe != nil {
-				op.cancelProbe()
+		if !automaticMonitor(q) {
+			s.last = time.Now()
+		}
+		if q.Action != "instanceMonitor" {
+			for _, worker := range s.workers {
+				if op := worker.op; op != nil && op.cancelProbe != nil {
+					op.cancelProbe()
+				}
 			}
 		}
 		w, retire, open, err := s.pick(q)
+		if _, lost := s.lost[auxiliaryLane]; lost && open && !fixed(q.Lane) {
+			err = errAuxiliaryLost
+		}
 		if err != nil {
 			s.mu.Unlock()
 			return nil, false, err
@@ -659,15 +713,19 @@ func (s *databaseSession) acquire(ctx context.Context, q *p.DBRequest) (*physica
 				w.close()
 				continue
 			}
-			if !fixed(w.lane) {
+			// A sample must not turn an idle metadata worker into a query
+			// worker, which would force the browser to open another JVM.
+			if !fixed(w.lane) && cancelProbe == nil {
 				w.lane = q.Lane
 			}
-			w.label = q.Label
+			if !automaticMonitor(q) {
+				w.label = q.Label
+			}
 			sql := q.SQL
 			if len(sql) > 8192 {
 				sql = strings.ToValidUTF8(sql[:8192], "") + "…"
 			}
-			w.op = &poolOperation{id: q.OperationID, sql: sql, started: time.Now(), ctx: ctx}
+			w.op = &poolOperation{id: q.OperationID, sql: sql, started: time.Now(), ctx: ctx, cancelProbe: cancelProbe}
 			s.mu.Unlock()
 			return w, open, nil
 		}

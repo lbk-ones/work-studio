@@ -47,6 +47,10 @@ function properties(address: Address, tail: string, initialTLS?: boolean) {
     if (!/^[a-z][a-z0-9_.]*$/.test(key)) throw new Error('JDBC 参数名称无效')
     if (seen.has(key)) throw new Error('请移除重复的 JDBC 参数 ' + key)
     seen.add(key)
+    if (protocol === 'iotdb' && key === 'sql_dialect') {
+      if (value !== 'table') throw new Error('IoTDB 连接使用表模型，请指定 sql_dialect=table')
+      continue
+    }
     if ((protocol === 'sqlserver' && (key === 'database' || key === 'databasename')) ||
         (protocol === 'dm' && key === 'schema') || (protocol === 'flight' && key === 'database')) {
       if (address.database) throw new Error('请仅指定一个数据库')
@@ -147,6 +151,10 @@ export function formatJdbc(profile: Fields, driver?: Driver) {
     separator = ';'
   } else if (protocol === 'duckdb') url = urlPrefix + (database === ':memory:' ? '' : database)
   else if (protocol === 'sqlite') url = urlPrefix + database
+  else if (protocol === 'iotdb') {
+    if (database) url += '/' + database
+    params.set('sql_dialect', 'table')
+  }
   else if (protocol === 'trino') {
     if (database) url += '/' + database
     params.set('SSL', String(ssl))

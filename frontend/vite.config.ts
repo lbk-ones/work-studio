@@ -1,7 +1,7 @@
 import { defineConfig } from "vite";
 import vue from "@vitejs/plugin-vue";
 import wails from "@wailsio/runtime/plugins/vite";
-import { dialectKeywords } from "./src/database/dialectKeywords";
+import { dialectKeywords } from "./src/database/dialectKeywords.ts";
 
 // https://vitejs.dev/config/
 export default defineConfig({

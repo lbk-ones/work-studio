@@ -11,7 +11,7 @@ import {
 } from './connection'
 import { defaultDatabaseConnections, poolFields, poolOverrides, poolValues } from './connectionPool'
 import { formatJdbc, parseJdbc } from './jdbc'
-import { connectionTemplate, profileEngine } from './engineTemplate'
+import { connectionTemplate, middlewareEngine, profileEngine } from './engineTemplate'
 import DbEngineIcon from './DbEngineIcon.vue'
 
 const props = defineProps<{ profile?: Profile; agentId?: string }>()
@@ -28,7 +28,7 @@ const search = ref('')
 const agents = shallowRef<AgentNode[]>([])
 type Catalog = Awaited<ReturnType<typeof db.drivers>>
 const inventory = shallowRef<Catalog>()
-const catalog = computed<Driver[]>(() => inventory.value?.drivers ?? [])
+const catalog = computed<Driver[]>(() => inventory.value?.drivers.filter(d => !middlewareEngine(d.engine)) ?? [])
 const loading = ref(false)
 const busy = ref<'install' | 'save' | 'test' | 'connect' | ''>('')
 const problem = ref('')
@@ -44,7 +44,12 @@ const policy = computed(() => selected.value?.capabilities.database)
 const generic = computed(() => model.engine === 'generic')
 const template = computed(() => connectionTemplate(driver.value?.engine ?? profileEngine(model), driver.value))
 const native = computed(() => template.value.protocol === 'builtin')
-const redisMode = computed(() => template.value.id === 'redis' ? model.options?.redisMode || 'standalone' : '')
+const modelClient = computed(() => template.value.workspace === 'graph' || template.value.workspace === 'vector')
+// Keep the pre-negotiation client set in sync with DatabasePolicy.SupportsNative.
+const missingClient = computed(() => native.value && !local.value && online.value &&
+  !(policy.value?.nativeEngines || 'mongodb,redis,influxdb,elasticsearch').split(',').includes(template.value.id))
+const client = computed(() => template.value.client || template.value.id)
+const redisMode = computed(() => client.value === 'redis' ? model.options?.redisMode || 'standalone' : '')
 const sentinelAuth = computed(() => redisMode.value === 'sentinel' && model.options?.sentinelAuth === 'true')
 function setRedisMode(mode: string) {
   if (mode === redisMode.value) return
@@ -69,7 +74,7 @@ const legacyAgent = computed(() => !local.value && online.value && !loading.valu
 const products = computed(() => {
   const q = search.value.trim().toLowerCase()
   return [...new Set(['generic', ...catalog.value.map(d => d.engine), ...Object.keys(names)])]
-    .filter(id => !q || engineMatches(id, q))
+    .filter(id => !middlewareEngine(id) && (!q || engineMatches(id, q)))
 })
 const choices = new Map<string, string>()
 if (model.driverId) choices.set(model.engine, model.driverId)
@@ -131,7 +136,7 @@ const optionIssue = computed(() => {
   if (selectedOptions.value.some(name => !model.options?.[name]?.trim())) return '请填写参数值或移除空参数'
   return ''
 })
-const isReady = computed(() => online.value && driver.value?.installed && !versions.value.incompatible && !jdkIssue.value &&
+const isReady = computed(() => online.value && !missingClient.value && driver.value?.installed && !versions.value.incompatible && !jdkIssue.value &&
   (local.value || !isFile.value || policy.value?.fileAccess))
 const fallbackName = computed(() => (generic.value && driver.value
   ? driver.value.engine === 'generic' ? driver.value.name : title(driver.value.engine)
@@ -312,7 +317,8 @@ async function act(action: 'save' | 'test' | 'connect') {
   if (invalidAddress.value || optionIssue.value) { problem.value = invalidAddress.value || optionIssue.value; return }
   if ((!local.value && !selected.value) || !driver.value) { problem.value = local.value ? '请选择驱动版本' : '请选择 Agent 和驱动版本'; return }
   if (changed.value && !password.value && !sentinelPassword.value && !clearPassword.value) { problem.value = '连接目标发生变化，请重新输入密码或选择清除原密码'; return }
-  const settings: Settings = { profile: { ...model, pool: optionsPool.value, name: model.name.trim() || fallbackName.value },
+  const settings: Settings = { profile: { ...model, readOnly: modelClient.value || model.readOnly,
+    pool: optionsPool.value, name: model.name.trim() || fallbackName.value },
     password: password.value, sentinelPassword: sentinelAuth.value ? sentinelPassword.value : undefined, clearPassword: clearPassword.value }
   if (!local.value && !native.value && jdkVersion.value) settings.profile.jdkVersion = jdkVersion.value
   else delete settings.profile.jdkVersion
@@ -379,6 +385,8 @@ async function pickFile() {
         <section v-if="native" class="driver">
           <strong class="installed"><CircleCheck :size="14" />{{ template.name }} · 内置客户端</strong>
           <p v-if="!driver && !loading && !warning && !local" class="warning">当前 Agent 尚不支持此数据库，请升级 Agent。</p>
+          <p v-else-if="missingClient" class="warning">此 Agent 尚未声明支持该内置客户端，请同步升级。</p>
+          <p v-else-if="modelClient">{{ driver?.detail }}。连接后打开专用只读工作区。</p>
           <p v-else-if="template.id === 'influxdb'">1.x 使用数据库名、用户名和密码。2.x 使用 Bucket、组织和 Token。</p>
           <p v-else-if="template.id === 'mongodb'">使用 MongoDB JSON 命令。默认通过 admin 认证，数据库名指定查询范围。</p>
           <p v-else-if="redisMode">{{ redisMode === 'cluster' ? 'Cluster 仅使用数据库 0。所有主节点公布的地址都应可达。' :
@@ -499,7 +507,7 @@ async function pickFile() {
           </div>
           <p v-if="sentinelAuth && model.hasPassword" class="plain">两处密码一起保存。修改时请重新填写所需的两处密码。</p>
         </template>
-        <el-form-item v-if="template.id !== 'elasticsearch'" :label="isFile ? (local ? '本机数据库文件' : 'Agent 文件名') : template.id === 'influxdb' ? '数据库 / Bucket' : template.id === 'redis' ? '数据库编号' : template.label || '数据库'">
+        <el-form-item v-if="client !== 'elasticsearch' && client !== 'qdrant'" :label="isFile ? (local ? '本机数据库文件' : 'Agent 文件名') : client === 'influxdb' ? '数据库 / Bucket' : client === 'redis' ? '数据库编号' : template.label || '数据库'">
           <el-input v-model="model.database" :disabled="redisMode === 'cluster'" :placeholder="databasePlaceholder" clearable>
             <template v-if="local && isFile" #append><el-button @click="pickFile">选择文件</el-button></template>
           </el-input>
@@ -508,19 +516,21 @@ async function pickFile() {
         <p v-else-if="isFile && model.database.trim() === ':memory:'" class="plain">每次连接使用独立的内存库，断开后自动清空。</p>
         <p v-else-if="isFile" class="plain">{{ local ? '只填文件名时，使用本机应用数据目录下的 database/files/local。' : '文件位于 Agent 的专属目录。' }}{{ model.readOnly || policy?.readOnly ? '只读模式仅能打开已有文件。' : '测试连接或打开连接时会自动创建缺失的文件。' }}</p>
         <div v-if="template.protocol !== 'sqlite' && template.protocol !== 'duckdb'" class="pair">
-          <el-form-item :label="template.id === 'influxdb' ? '用户名 / 组织' : '用户名'">
+          <el-form-item v-if="client !== 'qdrant'" :label="template.id === 'influxdb' ? '用户名 / 组织' : '用户名'">
             <el-input v-model="model.user" autocomplete="off" placeholder="数据库账号" />
           </el-form-item>
-          <el-form-item :label="template.id === 'influxdb' ? '密码 / Token' : '密码'">
+          <el-form-item :label="client === 'qdrant' ? 'API Key' : template.id === 'influxdb' ? '密码 / Token' : '密码'">
             <el-input v-model="password" :disabled="clearPassword" :placeholder="model.hasPassword && !changed ? '已加密保存，留空保留' : '数据库密码'" type="password" autocomplete="new-password" show-password />
           </el-form-item>
         </div>
         <div class="options">
-          <el-checkbox :disabled="policy?.readOnly" :model-value="model.readOnly || !!policy?.readOnly" @update:model-value="value => model.readOnly = !!value">{{ policy?.readOnly ? 'Agent 强制只读' : '只读模式' }}</el-checkbox>
+          <el-checkbox :disabled="modelClient || policy?.readOnly" :model-value="modelClient || model.readOnly || !!policy?.readOnly" @update:model-value="value => model.readOnly = !!value">{{ modelClient ? '专用只读模式' : policy?.readOnly ? 'Agent 强制只读' : '只读模式' }}</el-checkbox>
           <el-checkbox v-if="!isFile" v-model="model.ssl" :disabled="!canUseTLS">数据库 TLS</el-checkbox>
+          <el-checkbox v-model="model.production" title="标记生产环境。执行写入前需要再次核对操作目标。">生产环境保护</el-checkbox>
           <el-checkbox v-if="model.hasPassword" v-model="clearPassword" @change="password = ''; sentinelPassword = ''">清除原密码</el-checkbox>
         </div>
         <p v-if="changed && !clearPassword && !password && !sentinelPassword" class="warning"><LockKeyhole :size="13" />目标已变更，请重新输入密码或清除原密码。</p>
+        <p v-if="modelClient && !model.ssl && (password || model.hasPassword && !clearPassword)" class="warning">目标服务未启用 TLS，凭据会在数据库网络上传输。请只在可信网络内使用。</p>
         <p v-if="!isFile && !canUseTLS" class="plain">该驱动尚未配置可验证的数据库 TLS。<template v-if="!local">桌面与 Agent 始终使用 HTTPS。</template></p>
         <div v-if="model.ssl" class="cert-line">
           <input ref="certPicker" type="file" hidden accept=".pem,.cer,.crt" @change="certificate">

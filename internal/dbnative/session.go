@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"work-studio/internal/agentwire"
+	"work-studio/internal/dbdrivers"
 	p "work-studio/pkg/agentprotocol"
 )
 
@@ -43,9 +44,13 @@ type Session struct {
 
 func Open(ctx context.Context, e agentwire.DatabaseEndpoint, checkTarget func(string, int) error) (*Session, p.DBResponse, error) {
 	var empty p.DBResponse
+	client := dbdrivers.ClientEngine(e.Engine)
+	if dbdrivers.DedicatedNative(e.Engine) {
+		e.ReadOnly = true
+	}
 	host := strings.TrimSuffix(strings.TrimPrefix(e.Host, "["), "]")
 	if host == "" || e.Port < 1 || e.Port > 65535 || len(host) > 255 || strings.ContainsAny(host, " /\\@?#,\x00\r\n\t%[]") ||
-		(strings.Contains(host, ":") && net.ParseIP(host) == nil) || (e.Engine != "redis" && len(e.Options) != 0) {
+		(strings.Contains(host, ":") && net.ParseIP(host) == nil) || (client != "redis" && len(e.Options) != 0) {
 		return nil, empty, errors.New("无效的原生数据库地址或参数")
 	}
 	addr := net.JoinHostPort(host, strconv.Itoa(e.Port))
@@ -61,13 +66,27 @@ func Open(ctx context.Context, e agentwire.DatabaseEndpoint, checkTarget func(st
 	}
 	var backend adapter
 	var err error
-	switch e.Engine {
+	switch client {
 	case "mongodb":
 		backend, err = newMongo(addr, e, cfg)
 	case "redis":
 		backend, err = newRedis(addr, e, cfg, checkTarget)
 	case "elasticsearch", "influxdb":
 		backend = newHTTP(addr, e, cfg)
+	case "kafka":
+		backend, err = newKafka(addr, e, cfg, checkTarget)
+	case "rocketmq":
+		backend, err = newRocketMQ(addr, e, cfg, checkTarget)
+	case "nacos":
+		backend, err = newNacos(addr, e, cfg)
+	case "rabbitmq":
+		backend, err = newRabbitMQ(addr, e, cfg)
+	case "qdrant":
+		backend, err = newQdrant(addr, e, cfg)
+	case "milvus":
+		backend, err = newMilvus(addr, e, cfg)
+	case "neo4j":
+		backend, err = newNeo4j(addr, e, cfg)
 	default:
 		return nil, empty, unsupported
 	}
@@ -77,6 +96,12 @@ func Open(ctx context.Context, e agentwire.DatabaseEndpoint, checkTarget func(st
 	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
 	res, err := backend.open(ctx)
+	// Some adapters make an optional version probe after a successful
+	// handshake. A cancelled probe must not turn into a live session.
+	if ctx.Err() != nil {
+		backend.close()
+		return nil, empty, ctx.Err()
+	}
 	if err != nil {
 		backend.close()
 		if e.Password != "" {
@@ -102,6 +127,13 @@ func (s *Session) Close() { s.once.Do(func() { s.stop(); s.backend.close() }) }
 // and return pages from that snapshot, never by replaying commands.
 func (s *Session) Call(parent context.Context, q p.DBRequest) (p.DBResponse, error) {
 	var res p.DBResponse
+	// AfterFunc is asynchronous and cannot guard cached pages on its own.
+	if err := s.life.Err(); err != nil {
+		return res, err
+	}
+	if err := parent.Err(); err != nil {
+		return res, err
+	}
 	if q.Timeout <= 0 {
 		q.Timeout = 30
 	}
@@ -163,13 +195,20 @@ func information(product, version, catalog string, kinds ...string) p.DBResponse
 
 // Filter names before slicing, including manually supplied database names.
 func objects(q p.DBRequest, list []p.DBObject) p.DBResponse {
+	return objectPage(q, list, func(item p.DBObject) p.DBObject { return item })
+}
+
+// Render only the current page. A large catalog can otherwise expand each
+// short name into a full DBObject before search and pagination are applied.
+func objectPage[T any](q p.DBRequest, list []T, object func(T) p.DBObject) p.DBResponse {
 	kind := q.ObjectType
 	if q.Action == "catalogs" {
 		kind = "DATABASE"
 	}
 	search := strings.ToLower(q.Search)
 	var res p.DBResponse
-	for _, o := range list {
+	for _, item := range list {
+		o := object(item)
 		if !strings.Contains(strings.ToLower(o.Name), search) || q.Table != "" && q.Table != o.Name {
 			continue
 		}
@@ -192,11 +231,7 @@ func objects(q p.DBRequest, list []p.DBObject) p.DBResponse {
 
 func names(q p.DBRequest, values []string) p.DBResponse {
 	slices.Sort(values)
-	list := make([]p.DBObject, 0, len(values))
-	for _, name := range values {
-		list = append(list, p.DBObject{Name: name})
-	}
-	return objects(q, list)
+	return objectPage(q, values, func(name string) p.DBObject { return p.DBObject{Name: name} })
 }
 
 func cell(v any) *string {
@@ -239,9 +274,13 @@ func documents(docs []map[string]any) p.DBResponse {
 	// sparse document set into an unbounded matrix.
 	docs = docs[:min(len(docs), p.DatabasePageLimit+1)]
 	fields := make(map[string]bool)
+collect:
 	for _, doc := range docs {
 		for k := range doc {
 			fields[k] = true
+			if len(fields) > 128 {
+				break collect
+			}
 		}
 	}
 	cols := slices.Sorted(maps.Keys(fields))

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"work-studio/internal/agentruntime"
+	"work-studio/internal/dbdrivers"
 	p "work-studio/pkg/agentprotocol"
 )
 
@@ -91,7 +92,7 @@ func (s *Studio) redisMetricTarget(profile DatabaseProfile) (string, error) {
 }
 
 func (s *Studio) scanRedisProfiles() {
-	profiles, err := listJSON[DatabaseProfile](s.db.Model(databaseProfiles).Where("json_extract(record,'$.engine') = ?", "redis"), "record")
+	profiles, err := listJSON[DatabaseProfile](s.db.Model(databaseProfiles).Where("json_extract(record,'$.engine') IN ('redis','valkey')"), "record")
 	if err != nil {
 		log.Printf("读取 Redis 监控连接失败: %v", err)
 		return
@@ -240,7 +241,7 @@ func (s *Studio) redisInfo(ctx context.Context, profile DatabaseProfile, target 
 		}
 	}
 	input := DatabaseSettings{Profile: DatabaseProfile{ID: profile.ID}}
-	connection, err := s.databaseConnect(ctx, input, false, target)
+	connection, err := s.databaseConnect(ctx, input, databaseConnectOptions{monitorTarget: target})
 	if err != nil {
 		return p.DBResponse{}, err
 	}
@@ -292,7 +293,7 @@ func (s *Studio) RedisMonitorHistory(ctx context.Context, id string, minutes int
 		return result, errors.New("无效的 Redis 连接或监控时间范围")
 	}
 	profile, err := readJSON[DatabaseProfile](s.db.Model(databaseProfiles).Where("id", id), "record")
-	if err != nil || profile.Engine != "redis" {
+	if err != nil || dbdrivers.ClientEngine(profile.Engine) != "redis" {
 		return result, errors.New("Redis 连接不存在")
 	}
 	target, err := s.redisMetricTarget(profile)

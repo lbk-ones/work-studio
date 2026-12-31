@@ -236,6 +236,9 @@ func openStore(root string) (gdb.DB, error) {
 		if _, err := tx.Exec(agentSchema); err != nil {
 			return err
 		}
+		if err := expireRecovery(tx, time.Now().UnixMilli()); err != nil {
+			return err
+		}
 		if version.Int() < 15 {
 			column, err := tx.GetValue("SELECT name FROM pragma_table_info('database_script') WHERE name = 'sidebar_at'")
 			if err != nil {
@@ -287,7 +290,9 @@ func openStore(root string) (gdb.DB, error) {
 		"metric_sample", "app_setting", "project", "project_import_history", "project_order", "project_pipeline",
 		"pipeline", "pipeline_version", "pipeline_tag", "execution", "artifact",
 		"toolchain", "tool_version", "custom_tool", "credential", "global_variable",
-		"agent_node", "agent_connection", "agent_controller_identity", "agent_controller_renewal", databaseProfiles, "database_script", "agent_remote_task", "agent_command", "agent_transfer",
+		"agent_node", "agent_connection", "agent_controller_identity", "agent_controller_renewal", databaseProfiles, "database_script",
+		"database_recovery", "database_recovery_draft", "database_recovery_history", "database_environment", "database_release", "database_assistant",
+		"agent_remote_task", "agent_command", "agent_transfer",
 	} {
 		if _, err := db.TableFields(ctx, table); err != nil {
 			db.Close(ctx)

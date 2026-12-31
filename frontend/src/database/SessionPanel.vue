@@ -2,10 +2,10 @@
 import { computed, defineAsyncComponent, nextTick, onMounted, provide, ref, shallowRef, watch, watchEffect, type Ref } from 'vue'
 import { ElDropdown, ElDropdownItem, ElDropdownMenu, type InputInstance } from 'element-plus'
 import {
-  AlignLeft, BadgeCheck, BookOpen, ChevronDown, CircleAlert, Columns2, Copy, CopyPlus, Download, Eraser, FileCode2, FilePlus2,
+  Activity, AlignLeft, BadgeCheck, BookOpen, ChevronDown, CircleAlert, Columns2, Copy, CopyPlus, Download, Eraser, FileCode2, FilePlus2,
   FolderOpen, GitBranch, History, ListTree, Pencil, LoaderCircle, LockKeyhole, PanelLeftClose, PanelLeftOpen, Play, Plus, Save,
   PanelRightClose, PanelRightOpen, RefreshCcw, RotateCcw, Rows3, Search, Settings2, Square, Star, Table2, TableProperties, Trash2,
-  Unplug, View, X, Zap,
+  Sparkles, Unplug, View, X, Zap,
 } from 'lucide-vue-next'
 import Modal from '../components/Modal.vue'
 import { api, copyText, errorText, useStudio } from '../studio'
@@ -34,6 +34,7 @@ import TabStrip from './TabStrip.vue'
 import DbEngineIcon from './DbEngineIcon.vue'
 import { nativeEngine, profileEngine } from './engineTemplate'
 import { nativeStatement } from './nativeCommands'
+import { isProduction } from './production'
 import ObjectDetails from './ObjectDetails.vue'
 import SqlEditor from './SqlEditor.vue'
 import SqlCleanupButtons from './SqlCleanupButtons.vue'
@@ -41,10 +42,11 @@ import { useEditorClear } from './sqlCleanup'
 import ResultPane from './ResultPane.vue'
 import ResultTablePicker from './ResultTablePicker.vue'
 import ResizeHandle from './ResizeHandle.vue'
-import ScriptLibrary from './ScriptLibrary.vue'
 import ScriptSidebar from './ScriptSidebar.vue'
 import ClauseInput from './ClauseInput.vue'
 
+const ScriptLibrary = defineAsyncComponent(() => import('./ScriptLibrary.vue'))
+const WriteReview = defineAsyncComponent(() => import('./WriteReview.vue'))
 const TableTools = defineAsyncComponent(() => import('./TableTools.vue'))
 const TableExportDialog = defineAsyncComponent(() => import('./TableExportDialog.vue'))
 const MockDialog = defineAsyncComponent(() => import('./MockDialog.vue'))
@@ -52,22 +54,48 @@ const ConnectionProperties = defineAsyncComponent(() => import('./ConnectionProp
 const redisView = ref<RedisView>('command')
 const redisTarget = shallowRef<RedisTarget>()
 const Notebook = defineAsyncComponent(() => import('./Notebook.vue'))
+const RelationGraph = defineAsyncComponent(() => import('./RelationGraph.vue'))
+const ColumnLineage = defineAsyncComponent(() => import('./ColumnLineage.vue'))
+const SQLAssistant = defineAsyncComponent(() => import('./SQLAssistant.vue'))
+const InstanceMonitor = defineAsyncComponent(() => import('./InstanceMonitor.vue'))
+const monitorStarted = ref(false)
+const monitorVisible = ref(false)
+const monitorBackground = ref(false)
+const relationRoot = shallowRef<DBObject>()
+const lineageRoot = shallowRef<{ table: DBObject; column?: string }>()
+const assistant = shallowRef<{ selection: string | null }>()
 const props = defineProps<{ session: Session, active: boolean, agent: string }>()
 const databaseActive = computed(() => props.active && !props.session.expired && !props.session.closing)
+watch(() => props.session.connection.sessionId, () => {
+  monitorVisible.value = monitorStarted.value = monitorBackground.value = false
+})
+watch(databaseActive, active => {
+  if (!active) monitorVisible.value = false
+  if (props.session.expired || props.session.closing) monitorStarted.value = monitorBackground.value = false
+})
 provide('databaseActive', databaseActive)
+// Local grid drafts can outlive the connection. Allow the visible workspace
+// to discard them while all database-backed actions remain disabled.
+provide('databaseVisible', computed(() => props.active && !props.session.closing))
 const emit = defineEmits<{ reconnect: [], disconnect: [], renamed: [profile: Profile] }>()
 const {
-  activateTab, navigationBlocked, waiting, engine, tabs, tab, current, editor, result, history, pageSize, timeout, busy, readOnly, gridBusy, metadataBusy,
-  jobs, mainBusy, currentJob, metadataLocked, metadataBlocked, pooled, parallel, transactionLost, transactionBlocked,
+  activateTab, navigationBlocked, waiting, previewWrite, engine, tabs, tab, current, editor, result, history, recovery, pageSize, timeout, busy, readOnly, gridBusy, metadataBusy,
+  jobs, mainBusy, currentJob, metadataLocked, metadataBlocked, pooled, parallel, transactionLost, transactionBlocked, auxiliaryLost,
   inTransaction, cancelJob, stopping, checkConnections, changeMode, resetLane, contextFor,
   scopeSpec, scopeBlocked, switchingScope, switchScope,
   scripts, closedScripts, forgetScript, backTarget, goBack,
   savedScripts, hiddenScripts, availableScripts, scriptTab,
   issue, objectsRevision, cancelled, newTab, closeTab, closeResult, execute, inspect, openObject, browse, reloadColumns, runTableOperation, createNative, writeRedisKey,
-  metadata, describe, loadDescription, descriptionFor, flip, transaction, transactionChanged, setGridBusy, stop, resetMetadata,
+  metadata, describe, loadDescription, descriptionFor, loadRelations, loadLineage, flip, transaction, transactionChanged, setGridBusy, stop, resetMetadata,
   refreshing, refreshResult, resizeResult, invalidateFolder,
 } = useWorkspace(props.session, () => databaseActive.value)
 const profile = computed(() => props.session.profile)
+const production = computed(() => isProduction(profile.value))
+provide('productionProfile', computed(() => production.value ? profile.value.name : ''))
+const review = shallowRef<{
+  writes: Statement[]; total: number; destination: string; origin?: string; valid: () => boolean
+  read: (sql: string) => ReturnType<typeof previewWrite>; run: () => void
+}>()
 const native = computed(() => nativeEngine(engine.value))
 const isRedis = computed(() => engine.value === 'redis')
 const commandActive = computed(() => !isRedis.value || redisView.value === 'command')
@@ -194,6 +222,7 @@ watch([databaseActive, first, scopeBlocked, () => props.session.connection.sessi
     if (databaseActive.value && first.value && !scopeBlocked.value) void switchScope()
   }, { immediate: true })
 const query = computed(() => first.value && !fullscreen.value)
+watch([databaseActive, current, query, () => props.session.connection.sessionId], () => { assistant.value = undefined })
 const showPreview = computed(() => previewOpen.value && query.value)
 const showList = computed(() => showScripts.value && !fullscreen.value && !showPreview.value)
 const scope = computed(() => {
@@ -341,14 +370,18 @@ async function persist(item: Tab, name: string, previous?: Script) {
 }
 function run(mode: RunMode, statements: Statement[], started = performance.now()) {
   const target = tab.value
-  if (busy.value || transactionLost.value || target?.kind !== 'query') return
+  if (review.value || busy.value || transactionLost.value || target?.kind !== 'query') return
   const originalSession = props.session.connection.sessionId
   const originalTransaction = inTransaction.value
   const originalContext = executionContext.value
+  const originalScope = scope.value
+  const originalMode = target.mode
   const originalSQL = target.sql
+  const valid = () => databaseActive.value && !transactionLost.value && target === tab.value &&
+    originalSession === props.session.connection.sessionId && originalTransaction === inTransaction.value &&
+    originalContext === executionContext.value && originalScope === scope.value && originalMode === target.mode && originalSQL === target.sql
   const go = () => {
-    if (target !== tab.value || originalSession !== props.session.connection.sessionId || originalTransaction !== inTransaction.value ||
-        originalContext !== executionContext.value || originalSQL !== target.sql) {
+    if (!valid()) {
       issue.value = '连接、事务或 SQL 已改变，请重新确认后执行'
       return
     }
@@ -356,20 +389,22 @@ function run(mode: RunMode, statements: Statement[], started = performance.now()
     target.origin = scope.value
     void execute(target, statements, mode, undefined, started)
   }
-  const writes = statements.filter(stmt => stmt.write)
+  const writes = statements.filter(stmt => stmt.write || (production.value && stmt.sideEffect))
   if (readOnly.value && engine.value === 'dm' && writes.some(stmt => stmt.verb === 'EXPLAIN')) {
     issue.value = '达梦只读连接请使用 EXPLAIN SELECT …，EXPLAIN FOR 和 EXPLAIN AS … FOR 需要可写连接'
     return
   }
   if (!writes.length || mode === 'explain') return go()
   if (readOnly.value) { issue.value = '当前连接为只读模式，无法提交可能写入数据的语句'; return }
-  modal.value = {
-    title: native.value ? '确认执行命令' : '确认执行 SQL',
-    body: (differentScope.value ? `这段 SQL 来自 ${target.origin}。` : '') +
-      `将在 ${contextLabel.value} 执行 ${statements.length} 条语句，其中 ${writes.length} 条可能修改数据或结构。` +
-      (inTransaction.value ? '当前已开启事务，部分数据库可能自动提交 DDL。' : '当前为自动提交模式，已执行的修改可能无法撤销。'),
-    code: writes.map(stmt => stmt.sql).join(';\n\n'), action: '执行',
-    run: () => { started = performance.now(); go() },
+  review.value = {
+    writes, total: statements.length, valid, origin: differentScope.value ? target.origin : undefined,
+    destination: [contextLabel.value, profile.value.host && profile.value.host + ':' + profile.value.port, props.agent].filter(Boolean).join(' · '),
+    read: sql => previewWrite(target, sql),
+    run: () => {
+      if (readOnly.value) { issue.value = '当前连接为只读模式，无法写入'; return }
+      started = performance.now()
+      go()
+    },
   }
 }
 function tableAction(kind: TableAction, table = tableTarget.value, selected: string[] = []) {
@@ -378,6 +413,7 @@ function tableAction(kind: TableAction, table = tableTarget.value, selected: str
   tableTool.value = { kind, table: { ...table }, selected }
 }
 watch(() => props.session.connection, () => {
+  review.value = undefined
   redisTarget.value = undefined
   contextMenu.value = undefined
   tableTool.value = undefined
@@ -561,6 +597,22 @@ async function showStructure(path?: string[], source: { catalog: string, schema:
     if (connection === props.session.connection) await browser.value?.locate(table)
   } catch (reason) { if (tab.value === origin && connection === props.session.connection) issue.value = errorText(reason) }
 }
+watch([databaseActive, objectsRevision, () => props.session.connection.sessionId, current], () => {
+  relationRoot.value = undefined
+  lineageRoot.value = undefined
+})
+async function visitRelation(table: DBObject, locate: boolean, column?: string) {
+  relationRoot.value = undefined
+  lineageRoot.value = undefined
+  if (!databaseActive.value || busy.value) return
+  if (!locate) return openObject(table, 'columns', undefined, column)
+  const connection = props.session.connection
+  searchSide.value = true
+  await nextTick()
+  if (!databaseActive.value || connection !== props.session.connection) return
+  try { await browser.value?.locate(table) }
+  catch (error) { if (connection === props.session.connection) issue.value = errorText(error) }
+}
 function locateResult(path?: string[]) {
   locating.value = undefined
   const refs = [...new Map((result.value?.references ?? []).map(p => [JSON.stringify(p), p])).values()]
@@ -683,13 +735,17 @@ watch(current, () => { sortChoice.value = undefined }, { flush: 'post' })
 onMounted(focus)
 watch(databaseActive, active => {
   if (!active) { sortChoice.value = undefined; locating.value = undefined; previewOpen.value = false }
-  if (!active) { tableTool.value = undefined; contextMenu.value = undefined; settings.value = false; modal.value = undefined; notebook.value = undefined }
+  if (!active) { review.value = undefined; tableTool.value = undefined; contextMenu.value = undefined; settings.value = false; modal.value = undefined; notebook.value = undefined }
   else if (query.value) focus()
 })
 </script>
 
 <template>
-  <div class="session-shell" @keydown="key">
+  <div class="session-shell" :inert="session.closing" @keydown="key">
+    <div v-if="production" class="session-banner production" role="status">
+      <LockKeyhole :size="14" /><b>生产环境</b><span class="truncate">{{ contextLabel }}</span>
+      <b>{{ readOnly ? '只读' : '写入保护已开启' }}</b>
+    </div>
     <div v-if="session.expired" class="session-banner" role="alert">
       <Unplug :size="15" /><span>会话已断开，编辑内容已保留。{{ session.transaction || session.independentTransaction || session.unconfirmed ? '请核对原事务和写入结果，重新连接后无法继续原事务。' : '' }}</span>
       <button class="db-btn" :disabled="session.closing || !!session.busy || session.reconnecting" @click="emit('reconnect')">
@@ -699,6 +755,10 @@ watch(databaseActive, active => {
     <div v-else-if="transactionLost" class="session-banner" role="alert">
       <Unplug :size="15" /><span>{{ independent ? '脚本独立连接' : '共享连接' }}已失效，原事务无法继续，请核对执行结果。</span>
       <button class="db-btn" :disabled="busy" @click="restore"><RefreshCcw :size="13" />恢复连接</button>
+    </div>
+    <div v-else-if="auxiliaryLost" class="session-banner" role="alert">
+      <Unplug :size="15" /><span>辅助连接已断开。恢复后可按需新建读取连接，不会重跑查询或改变共享事务。</span>
+      <button class="db-btn" :disabled="busy || !!session.busy || !!metadataBusy" @click="resetLane(true)"><RefreshCcw :size="13" />恢复辅助连接</button>
     </div>
     <div v-if="issue" class="session-banner" role="alert">
       <CircleAlert :size="15" /><span>{{ issue }}</span><button class="db-btn" aria-label="关闭提示" @click="issue = ''"><X :size="14" /></button>
@@ -774,6 +834,9 @@ watch(databaseActive, active => {
               </el-dropdown-menu>
             </template>
           </el-dropdown>
+          <button v-if="session.connection.metadata?.instanceMonitor && databaseActive" class="db-btn" :class="{ picked: monitorBackground }"
+            aria-label="实例监控" :title="monitorBackground ? '实例监控 · 后台采样中' : '实例监控与诊断'"
+            @click="monitorStarted = monitorVisible = true"><Activity :size="14" />{{ monitorBackground ? '采样中' : '监控' }}</button>
           <ConnectionManager v-if="pooled && databaseActive" :session-id="session.connection.sessionId" @changed="checkConnections" @stopping="stopping" />
           <TransactionButtons v-if="!first && !analytical.has(engine)" :active="inTransaction" :disabled="transactionBlocked"
             :independent="independent" @begin="transaction('begin')" @confirm="confirmTransaction" />
@@ -790,6 +853,8 @@ watch(databaseActive, active => {
             :independent="independent" @begin="transaction('begin')" @confirm="confirmTransaction" />
           <span class="db-divider" />
           <button v-if="!native" class="db-btn" :disabled="busy || transactionLost || !tab.sql.trim()" title="查看执行计划" aria-label="执行计划" @click="sqlEditor?.run('explain')"><Zap :size="14" /><span class="label">计划</span></button>
+          <button v-if="!native && query && databaseActive" class="db-btn" title="SQL 智能辅助 · 发送前确认" aria-label="SQL 智能辅助"
+            @click="assistant = { selection: sqlEditor ? sqlEditor.selectionOnly() : '' }"><Sparkles :size="14" /><span class="label">辅助</span></button>
           <button v-if="!native" class="db-btn" :title="shortcutTitle('格式化 SQL', 'Shift', 'F')" aria-label="格式化" @click="sqlEditor?.format()"><AlignLeft :size="15" /><span class="label">格式化</span></button>
           <SqlCleanupButtons :native="native" :disabled="!query || !tab.sql" :clean="sqlEditor?.cleanup" @clear="askClear" />
           <SqlTemplateMenu v-if="databaseActive" :items="templates" :native="native" :disabled="gridBusy" @choose="insertQuery" />
@@ -805,7 +870,9 @@ watch(databaseActive, active => {
           <span class="spacer" />
           <button class="db-btn" title="收藏当前 SQL 或选区" aria-label="收藏当前 SQL" @click="favorite"><Star :size="14" /></button>
           <button class="db-btn" title="收藏夹" aria-label="收藏夹" @click="notebook = 'favorites'"><BookOpen :size="14" /><span class="label">收藏</span></button>
-          <button class="db-btn" title="执行历史" aria-label="执行历史" @click="notebook = 'history'"><History :size="14" /><span class="label">历史</span></button>
+          <button class="db-btn" :title="session.recoveryStatus?.warning || '执行历史与本地记录设置'" aria-label="执行历史" @click="notebook = 'history'">
+            <CircleAlert v-if="session.recoveryStatus?.warning" :size="14" color="#b34a26" /><History v-else :size="14" /><span class="label">历史</span>
+          </button>
           <button v-if="!native" class="db-btn" :class="{ picked: showPreview }" :title="shortcutTitle('结构预览', 'Shift', 'O')" aria-label="结构预览"
             :aria-expanded="showPreview" :disabled="gridBusy" @click="showPreview ? closePreview() : openPreview()">
             <TableProperties :size="15" /><span class="label">结构预览</span>
@@ -851,7 +918,7 @@ watch(databaseActive, active => {
           gridTemplateColumns: showPreview ? 'minmax(0,1fr) 4px min(' + previewWidth + 'px, 48%)' :
             showList ? 'minmax(0,1fr) 4px min(' + scriptsWidth + 'px, 35%)' : 'minmax(0,1fr)' }">
           <SqlEditor v-if="editorDocument" v-show="query" ref="sqlEditor" :key="engine" :engine="engine" :version="session.connection.version" :doc="editorDocument" :split="!!editorDocument.split" :connection="contextFor(editorDocument)"
-            :tables="objects" :describe="describe" :lookup="browser?.lookup" @focusin="strip?.reveal()" @pointerdown="strip?.reveal()"
+            :remember="!!recovery.state.options.draftDays" :tables="objects" :describe="describe" :lookup="browser?.lookup" @focusin="strip?.reveal()" @pointerdown="strip?.reveal()"
             @change="changeSQL" @run="run" @save="saveScript" @structure="(table, column) => openObject(table, 'columns', undefined, column)" @error="issue = $event"
             @position="(line,column,selection) => position = { line, column, selection }" />
           <ResizeHandle v-if="showPreview" class="scripts-handle" reverse v-model="previewWidth" :min="210" :max="570" :reset="320" aria-label="调整结构预览宽度" />
@@ -877,6 +944,7 @@ watch(databaseActive, active => {
             </div>
           </div>
           <ResultPane v-else-if="tab.kind !== 'object'" ref="resultPane" :tab="tab" :session="session" :busy="busy || metadataLocked" :grid-busy="gridBusy"
+            :execution-context="executionContext"
             :editor-title="first && fullscreen ? tab.title : backTarget?.tab.title" @back="returnFromView"
             :running-label="currentJob?.label" :main-busy="mainBusy || transactionLost"
             :active="databaseActive && commandActive" :cancelled="cancelled" :refreshing="refreshing" :refresh-result="refreshResult" @reload-columns="tab && reloadColumns(tab)" @mock="startMock(tab?.table)"
@@ -888,9 +956,10 @@ watch(databaseActive, active => {
             @sort="draftClause('order', $event)" @filter="draftClause('filter', $event)"
             @sql="createQuery" @running="setGridBusy" @transaction="transactionChanged" />
           <ObjectDetails v-else :key="'object-' + engine" :engine="engine" :version="session.connection.version" :tab="tab" :busy="busy"
+            @lineage="(table,column) => lineageRoot = { table,column }"
             :source-title="backTarget?.tab.title" :from-result="backTarget?.kind === 'result'" @back="returnFromView"
             :read-only="readOnly" @alter="tableAction('alter', tab?.table, $event)" @inspect="(detail, force) => tab && inspect(tab, detail, force)"
-            @browse="openObject(tab.table!, 'data')" @query="createQuery" @reference="table => openObject(table, 'columns')" @error="issue = $event" />
+            @browse="openObject(tab.table!, 'data')" @query="createQuery" @reference="table => openObject(table, 'columns')" @relations="relationRoot = $event" @error="issue = $event" />
         </div>
         </SessionViews>
       </section>
@@ -967,6 +1036,21 @@ watch(databaseActive, active => {
 
     <SortChoice v-if="sortChoice && active" :names="sortChoice.fields" @cancel="sortChoice = undefined" @apply="applySort" />
     <ResultTablePicker v-if="locating && active" :paths="locating" @select="locateResult" @close="locating = undefined" />
+    <InstanceMonitor v-if="monitorStarted && session.connection.metadata?.instanceMonitor && !session.expired && !session.closing"
+      :key="session.connection.sessionId" :session-id="session.connection.sessionId" :name="profile.name" :engine="engine"
+      :open="monitorVisible && databaseActive" @background="monitorBackground = $event" @close="monitorVisible = false"
+      @lost="!auxiliaryLost && !transactionLost && checkConnections()" />
+    <RelationGraph v-if="relationRoot && databaseActive" :root="relationRoot" :engine="engine"
+      :reverse="!!session.connection.metadata?.exportedKeys" :load="loadRelations" @visit="visitRelation" @close="relationRoot = undefined" />
+    <ColumnLineage v-if="lineageRoot && databaseActive" :root="lineageRoot.table" :column="lineageRoot.column"
+      :engine="engine" :description="tab?.description" :reverse="!!session.connection.metadata?.exportedKeys"
+      :load="loadRelations" :read="loadLineage" :scripts="scripts" :active-script-id="editor?.id" :context-for="contextFor"
+      :local-only="!parallel && session.transaction" :view-sources="!!session.connection.metadata?.viewSources"
+      @visit="visitRelation" @close="lineageRoot = undefined" />
+    <SQLAssistant v-if="assistant && !native && query && databaseActive" :engine="engine" :selection="assistant.selection"
+      :tables="objects" :load-description="loadDescription" :production="production"
+      :blocked="!!(busy || gridBusy || metadataBusy || metadataBlocked || scopeBlocked || session.transaction || session.independentTransaction || session.busy || transactionLost)"
+      @close="assistant = undefined" @review="(sql,title) => { assistant = undefined; createQuery(sql,title) }" />
     <TableTools v-if="tableTool && databaseActive" v-bind="tableTool" :engine="engine" :session="session"
       :busy="!!session.busy || busy || !!metadataBusy" :request="metadata" :run="runTableOperation" @sql="createQuery" @stop="stop" @close="tableTool = undefined" />
     <Modal v-if="renameTarget && active" title="重命名脚本" :busy="saving" @open-auto-focus="selectScriptName" @close="renameTarget = undefined">
@@ -980,6 +1064,8 @@ watch(databaseActive, active => {
         <el-button type="primary" :loading="saving" :disabled="!scriptName.trim()" @click="applyRename">确定</el-button>
       </template>
     </Modal>
+    <WriteReview v-if="review && databaseActive" v-bind="review" :name="profile.name" :native="native" :engine="engine"
+      :production="production" :transaction="inTransaction" @close="review = undefined" @stop="stop" />
     <Modal v-if="modal && active" :title="modal.title" @close="modal = undefined">
       <p class="confirm-copy">{{ modal.body }}</p>
       <el-checkbox v-if="modal.skipClear" v-model="modal.skipClear.value">当前标签下次不再提示</el-checkbox>
@@ -991,7 +1077,7 @@ watch(databaseActive, active => {
         </div>
       </template>
     </Modal>
-    <Notebook v-if="notebook && active && tab" :profile="profile" :history="history" :initial="notebook" :scope="scope" :origin="tab.origin"
+    <Notebook v-if="notebook && active && tab" :profile="profile" :history="history" :recovery="recovery" :initial="notebook" :scope="scope" :origin="tab.origin"
       :sql="sqlEditor?.selected() || ''" @query="createQuery" @clear="history = []" @close="notebook = undefined" />
     <ScriptLibrary v-if="library && active" :profile="profile" :scope="scope" :version="session.connection.version" can-open @open="openScript" @close="library = false" />
     <Modal v-if="saveTarget && active" :busy="saving" :title="'另存为新脚本 · ' + profile.name" @close="saveTarget = undefined">

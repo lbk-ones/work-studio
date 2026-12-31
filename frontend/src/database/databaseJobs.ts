@@ -1,4 +1,4 @@
-import { computed, reactive, ref, watch, watchEffect, type ComputedRef } from 'vue'
+import { computed, getCurrentInstance, provide, reactive, ref, watch, watchEffect, type ComputedRef } from 'vue'
 import { errorText } from '../studio'
 import { db, type Request } from './api'
 import type { Session, Tab } from './workspace'
@@ -23,7 +23,16 @@ export function operationID() {
 
 export function useDatabaseJobs(session: Session, tab: ComputedRef<Tab | undefined>) {
   const jobs = reactive(new Map<number, Job>())
-  const gridBusy = ref(false)
+  const gridRunning = ref(false)
+  const gridDraft = ref(false)
+  // One provider per workspace. A local unsaved draft pauses destructive
+  // navigation, but never marks a lost connection as an uncertain write.
+  const gridBusy = computed(() => gridRunning.value || gridDraft.value)
+  if (getCurrentInstance()) provide('databaseGridDraft', {
+    editing: gridDraft,
+    running: gridRunning,
+    disabled: computed(() => session.expired || session.closing || gridRunning.value),
+  })
   const pooled = computed(() => !!session.connection.pooled)
   const parallel = computed(() => pooled.value && session.connection.maxConnections !== 1)
   const currentJob = computed(() => jobs.get(tab.value?.id ?? 0))
@@ -40,7 +49,8 @@ export function useDatabaseJobs(session: Session, tab: ComputedRef<Tab | undefin
   })
   watchEffect(() => {
     const first = jobs.values().next().value
-    session.busy = gridBusy.value ? '数据处理' : jobs.size > 1 ? jobs.size + ' 个操作执行中' : first?.label ?? ''
+    session.busy = gridRunning.value ? '数据处理' : gridDraft.value ? '正在编辑网格' :
+      jobs.size > 1 ? jobs.size + ' 个操作执行中' : first?.label ?? ''
   }, { flush: 'sync' })
   watch(() => session.expired, expired => {
     if (!expired) return
@@ -48,7 +58,7 @@ export function useDatabaseJobs(session: Session, tab: ComputedRef<Tab | undefin
       job.cancelled = true
       if (job.write) session.unconfirmed = true
     }
-    if (gridBusy.value) session.unconfirmed = true
+    if (gridRunning.value) session.unconfirmed = true
   }, { flush: 'sync' })
 
   async function task(label: string, fn: (job: Job) => Promise<void>, propagate = false, lane = '', item = tab.value) {
@@ -94,7 +104,7 @@ export function useDatabaseJobs(session: Session, tab: ComputedRef<Tab | undefin
   async function stop() {
     if (currentJob.value && !gridBusy.value) await cancelJob(currentJob.value)
   }
-  function setGridBusy(running: boolean) { gridBusy.value = running }
+  function setGridBusy(running: boolean) { gridRunning.value = running }
   return { jobs, busy, mainBusy, currentJob, gridBusy, pooled, parallel, navigationBlocked, metadataBlocked,
     cancelled, refreshing, issue, task, cancelJob, stop, setGridBusy }
 }

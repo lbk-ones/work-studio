@@ -48,6 +48,9 @@ func (s *Service) DatabaseTest(ctx context.Context, settings studio.DatabaseSett
 func (s *Service) DatabaseOpen(ctx context.Context, id string) (p.DBResponse, error) {
 	return databaseResponse(s.core.DatabaseOpen(ctx, id))
 }
+func (s *Service) DatabaseInspect(ctx context.Context, id string) (p.DBResponse, error) {
+	return databaseResponse(s.core.DatabaseInspect(ctx, id))
+}
 func (s *Service) DatabaseRun(ctx context.Context, id string, req p.DBRequest) (p.DBResponse, error) {
 	start := queryclock.Now()
 	res, err := s.core.DatabaseRun(ctx, id, req)

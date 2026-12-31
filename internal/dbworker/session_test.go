@@ -48,11 +48,12 @@ func TestJDBC(t *testing.T) {
 			if dbdrivers.NativeEngine(d.Engine) {
 				continue
 			}
-			engines = append(engines, d.Engine)
+			engines = append(engines, dbdrivers.WorkerEngine(d.Engine))
 		}
 		checkJava(t, "SqlTextChecks", engines...)
 	})
 	t.Run("metadata-capabilities", func(t *testing.T) { checkJava(t, "MetadataChecks") })
+	t.Run("instance-monitor", func(t *testing.T) { checkJava(t, "InstanceMonitorChecks") })
 	t.Run("doris-streaming", func(t *testing.T) { checkJava(t, "DorisStreamChecks") })
 	t.Run("catalog-database", func(t *testing.T) { testCatalogDatabase(t, cache) })
 	home, _ := os.UserHomeDir()
@@ -76,7 +77,7 @@ func TestJDBC(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer s.Close()
-			if info.Product == "" || info.Version == "" {
+			if info.Product == "" || info.Version == "" || info.Metadata == nil || !info.Metadata.GridEdits {
 				t.Fatalf("missing connection metadata: %+v", info)
 			}
 			t.Log(info.Product, info.Version)
@@ -177,6 +178,7 @@ func TestJDBC(t *testing.T) {
 			}
 			t.Run("transactions", func(t *testing.T) { testTransactions(t, s) })
 			t.Run("delete-rows", func(t *testing.T) { testDeleteRows(t, s) })
+			t.Run("edit-rows", func(t *testing.T) { testEditRows(t, s) })
 			t.Run("cursors", func(t *testing.T) { testCursors(t, s, item.engine) })
 			if item.engine == "h2" {
 				t.Run("large-pages", func(t *testing.T) { testLargePages(t, s) })
@@ -204,6 +206,9 @@ func TestJDBC(t *testing.T) {
 			defer ro.Close()
 			if got, err := ro.Call(t.Context(), p.DBRequest{Action: "deleteRows"}); err == nil || got.SQLState != "25006" {
 				t.Errorf("read-only guard did not reject grid delete: %v %s", err, got.SQLState)
+			}
+			if got, err := ro.Call(t.Context(), p.DBRequest{Action: "editRows"}); err == nil || got.SQLState != "25006" {
+				t.Errorf("read-only guard did not reject grid edits: %v %s", err, got.SQLState)
 			}
 			for _, sql := range []string{
 				"/* lead */ INSERT INTO t VALUES (1)",

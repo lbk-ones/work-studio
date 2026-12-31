@@ -77,6 +77,43 @@ func TestGenericDriverManifest(t *testing.T) {
 	}
 }
 
+// A previously accepted local.json is read at startup. Adding a product
+// must not disable the entire Agent's catalog or silently change its JAR.
+func TestGenericDriverAfterCatalogUpgrade(t *testing.T) {
+	root := t.TempDir()
+	m, err := New(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(m.root, "vendor.jar"), []byte("local"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, protocol := range []string{
+		"highgo", "yasdb", "yashandb", "iotdb", "TAOS-WS", "taosws", "tdengine", "cockroachdb", "selectdb",
+		"qdrant", "milvus", "neo4j", "kafka", "nacos", "rabbitmq", "rocketmq", "valkey", "opensearch",
+	} {
+		t.Run(protocol, func(t *testing.T) {
+			prefix := "jdbc:" + protocol + "://"
+			spec := fmt.Sprintf(`[{"extends":"generic","urlPrefix":"%s","version":"vendor","class":"test.demo.Driver","port":5432,"jars":[{"file":"vendor.jar","sha256":"%s"}]}]`, prefix, pin("vendor", "local").SHA256)
+			if err := os.WriteFile(filepath.Join(m.root, "local.json"), []byte(spec), 0600); err != nil {
+				t.Fatal(err)
+			}
+			upgraded, err := New(root)
+			if err != nil {
+				t.Fatal(err)
+			}
+			driver, err := upgraded.Resolve(t.Context(), "generic@vendor")
+			if err != nil || driver.Engine != "generic" || driver.Class != "test.demo.Driver" {
+				t.Fatalf("previous local driver changed: %+v %v", driver, err)
+			}
+			url, options, err := JDBCConnection(driver.Driver, "::1", 5433, "books", false, nil)
+			if err != nil || len(options) != 0 || url != prefix+"[::1]:5433/books" {
+				t.Fatalf("generic endpoint changed: %q %v", url, err)
+			}
+		})
+	}
+}
+
 func TestGenericDriverEndpoint(t *testing.T) {
 	driver := Driver{Engine: "generic", URLPrefix: "jdbc:vendor-v2://"}
 	for _, db := range []string{"", "sales_2026", "app-1.2$"} {

@@ -86,7 +86,7 @@ func (h *httpAdapter) open(ctx context.Context) (p.DBResponse, error) {
 		return h.openInflux(ctx)
 	}
 	var info struct {
-		Version struct{ Number string }
+		Version struct{ Number, Distribution string }
 		Cluster string `json:"cluster_name"`
 	}
 	if err := h.json(ctx, "GET", "/", "", &info); err != nil {
@@ -95,7 +95,13 @@ func (h *httpAdapter) open(ctx context.Context) (p.DBResponse, error) {
 	if info.Version.Number == "" {
 		return p.DBResponse{}, errors.New("未识别到 Elasticsearch 服务")
 	}
-	res := information("Elasticsearch", info.Version.Number, "", "ES INDEX", "ALIAS", "NODE")
+	product := "Elasticsearch"
+	if strings.EqualFold(info.Version.Distribution, "opensearch") {
+		product = "OpenSearch"
+	} else if h.engine == "opensearch" {
+		return p.DBResponse{}, errors.New("服务未返回 OpenSearch 产品标识，请检查连接类型和集群兼容设置")
+	}
+	res := information(product, info.Version.Number, "", "ES INDEX", "ALIAS", "NODE")
 	res.Metadata.Namespaces = []p.DBNamespace{{Kind: "CLUSTER", Name: info.Cluster, Field: "context"}}
 	res.Metadata.Globals = map[string]string{"NODE": "server"}
 	return res, nil

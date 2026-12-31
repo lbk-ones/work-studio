@@ -85,6 +85,9 @@ func (s *Studio) savePipeline(p Pipeline, projectID string) (Pipeline, error) {
 		return p, err
 	}
 	err := s.db.Transaction(context.Background(), func(_ context.Context, tx gdb.TX) error {
+		if err := checkPipelineEnvironments(tx, &p, projectID); err != nil {
+			return err
+		}
 		if err := writePipeline(tx, &p); err != nil {
 			return err
 		}
@@ -235,6 +238,9 @@ func (s *Studio) DeletePipeline(pipelineID string) error {
 	if count > 0 {
 		return fmt.Errorf("请先解除 %d 个项目的流水线关联", count)
 	}
+	if err := revokeDatabasePipeline(tx, pipelineID); err != nil {
+		return err
+	}
 	if _, err := tx.Model("pipeline").Where("id", pipelineID).Delete(); err != nil {
 		return err
 	}
@@ -333,6 +339,9 @@ func (s *Studio) preview(ctx context.Context, request RunRequest, build buildVar
 		plan.Tag = &tag
 		merge(plan.Params, plan.Pipeline.Params)
 		merge(plan.Params, plan.Project.Params)
+	}
+	if err := s.verifyDatabaseCheckSnapshot(ctx, plan.Pipeline); err != nil {
+		return plan, err
 	}
 	plan.Worker = plan.Worker.forExecution()
 	// 请求参数最后合并，覆盖流水线、项目或历史快照提供的同名参数。
@@ -449,6 +458,7 @@ func (s *Studio) preview(ctx context.Context, request RunRequest, build buildVar
 		projectTools[name] = item.Path
 	}
 	planning := componentPlan{
+		ctx:                ctx,
 		remote:             plan.Worker.remote(),
 		remoteToolVersions: plan.Project.ToolVersions,
 		studio:             s,

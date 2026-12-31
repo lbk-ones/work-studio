@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"path/filepath"
+	"strings"
 
 	"work-studio/internal/agentwire"
 	"work-studio/internal/dbdrivers"
@@ -11,6 +12,25 @@ import (
 
 // LocalDatabaseID is a desktop-only selector. It cannot collide with a node ID.
 const LocalDatabaseID = "local"
+
+// Only the desktop file tool can set LocalQueryFile. Keep the existing
+// DuckDB profile defaults intact, including their external access policy.
+func localQueryOptions(owner string, e agentwire.DatabaseEndpoint) (map[string]string, error) {
+	if owner != LocalDatabaseID || e.Engine != "duckdb" || e.Database != ":memory:" || !e.ReadOnly ||
+		len(e.Options) != 0 || !strings.HasPrefix(e.DriverID, "duckdb@") {
+		return nil, errors.New("文件快查仅支持本机内置 DuckDB 只读连接")
+	}
+	if err := dbdrivers.ValidateQueryFile(e.LocalQueryFile); err != nil {
+		return nil, err
+	}
+	// The list syntax uses double quotes. Path validation excludes quotes
+	// and backslash escapes, so a comma in a filename stays inside one entry.
+	return map[string]string{
+		"threads": "2", "memory_limit": "256MiB", "temp_directory": "",
+		"autoinstall_known_extensions": "false", "enable_external_access": "false",
+		"allowed_paths": `["` + filepath.ToSlash(e.LocalQueryFile) + `"]`,
+	}, nil
+}
 
 // NewLocalDatabase runs only the driver manager and JDBC workers. No Agent,
 // server, network relay or Agent configuration is created.

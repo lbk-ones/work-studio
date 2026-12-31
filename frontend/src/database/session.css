@@ -3,6 +3,7 @@
 .session-banner { color: #9a5222; background: #fffaec; padding: 5px 12px; display: flex; align-items: center; gap: 7px; overflow-wrap: anywhere; max-height: 105px; }
 .session-banner span { flex: 1; overflow: auto; max-height: 90px; }
 .session-banner button { color: #8e4d18; }
+.session-banner.production { background: #fff1ed; color: #ac311b; border-bottom: 1px solid #ffd4c9; font-size: 12px; flex-shrink: 0; }
 .workbench { display: flex; flex-direction: column; min-width: 0; min-height: 0; container-type: inline-size; }
 .tabs-head, .action-bar, .filter-bar, .db-status { display: flex; align-items: center; gap: 4px; padding-inline: 8px; flex-shrink: 0; }
 .tabs-head { height: 37px; background: #f7f8fc; border-bottom: 1px solid var(--line); }

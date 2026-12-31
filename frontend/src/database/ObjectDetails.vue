@@ -1,10 +1,12 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue'
-import { ArrowLeft, ArrowUpRight, ChevronLeft, ChevronRight, Copy, FileCode2, KeyRound, ListTree, PencilLine, RefreshCw, Search, Table2, TableProperties } from 'lucide-vue-next'
+import { ArrowLeft, ArrowUpRight, ChevronLeft, ChevronRight, Copy, FileCode2, GitFork, KeyRound, ListTree, Network, PencilLine, RefreshCw, Search, Table2, TableProperties } from 'lucide-vue-next'
 import { copyText, errorText, useStudio } from '../studio'
 import type { Column, DBObject } from './api'
 import { definitionDraft, displayDefinition } from './objectDefinition'
 import { relationKind } from './metadata'
+import { lineageType } from './lineageRequest'
+import { nativeEngine } from './engineTemplate'
 import { objectKey, qualified, referencedTable, scopeNames, tableSQL } from './dialect'
 import type { Tab, Detail } from './workspace'
 import { alt } from './sqlShortcuts'
@@ -18,6 +20,8 @@ const emit = defineEmits<{
   browse: []
   back: []
   reference: [table: DBObject]
+  relations: [table: DBObject]
+  lineage: [table: DBObject, column?: string]
   query: [sql: string, title?: string, origin?: string]
   alter: [selected: string[]]
   error: [message: string]
@@ -31,6 +35,7 @@ const simplified = computed(() => displayDefinition(props.engine, original.value
 const ddl = computed(() => ({ sql: showOriginal.value ? original.value : simplified.value }))
 const table = computed(() => props.tab.table!)
 const relation = computed(() => !!relationKind(table.value))
+const lineage = computed(() => !nativeEngine(props.engine) && !!lineageType(table.value.type))
 function editDefinition() {
   const item = table.value
   emit('query', definitionDraft(props.engine, item, ddl.value.sql, props.version),
@@ -117,6 +122,13 @@ watch([() => props.tab.id, () => props.engine, () => objectKey(table.value)], ()
     <div class="detail-tools">
       <button v-for="(label, detail) in (relation ? groups : { ddl: '创建语句' })" :key="detail" class="db-btn" :class="{ picked: tab.detail === detail }"
         :disabled="busy" @click="emit('inspect', detail)">{{ label }}</button>
+      <button v-if="relationKind(table) === 'TABLE'" class="db-btn" :disabled="busy" title="查看外键和反向引用" @click="emit('relations', table)">
+        <Network :size="14" />关系图
+      </button>
+      <button v-if="lineage" class="db-btn" :disabled="busy" title="按字段查看上游来源与下游引用"
+        @click="emit('lineage', table, selected.size === 1 ? listed[0] : tab.focusColumn)">
+        <GitFork :size="14" />字段血缘
+      </button>
       <template v-if="tab.detail === 'columns' && columns.length">
         <el-input v-model="search" :prefix-icon="Search" size="small" clearable placeholder="搜索列、类型或注释" aria-label="搜索列、类型或注释" />
         <button class="db-btn" title="复制选中列名，未勾选时复制全部列" @click="copy(listed.join(', '))"><Copy :size="13" />复制列名{{ selected.size ? ' · ' + selected.size : '' }}</button>
@@ -152,8 +164,12 @@ watch([() => props.tab.id, () => props.engine, () => objectKey(table.value)], ()
           <td>{{ column.type }}</td><td :title="typeHint(column)">{{ columnLength(column) }}</td>
           <td>{{ column.nullable ? '是' : '否' }}</td><td>{{ column.generated ? '生成列' : column.autoIncrement ? '自增' : '—' }}</td>
           <td :title="column.default">{{ column.default || '—' }}</td><td :title="column.comment">{{ column.comment || '—' }}</td>
-          <td><button class="db-btn reference" :disabled="!!blocked" :title="blocked || '修改字段 ' + column.name"
-            :aria-label="'修改字段 ' + column.name" @click="emit('alter', [column.name])"><PencilLine :size="13" />修改</button></td>
+          <td>
+            <button v-if="lineage" class="db-btn reference" :disabled="busy" :title="'查看字段血缘 ' + column.name"
+              :aria-label="'查看字段血缘 ' + column.name" @click="emit('lineage', table, column.name)"><GitFork :size="13" />血缘</button>
+            <button class="db-btn reference" :disabled="!!blocked" :title="blocked || '修改字段 ' + column.name"
+              :aria-label="'修改字段 ' + column.name" @click="emit('alter', [column.name])"><PencilLine :size="13" />修改</button>
+          </td>
         </tr></tbody>
       </table>
       <p v-if="!filtered.length" class="detail-empty">未找到列</p>

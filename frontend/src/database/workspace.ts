@@ -15,6 +15,9 @@ import { appendMessage, appendPage, defaultPageSize, dropCursor, makeResult, res
 import { parseOrder } from './gridSql'
 import { splitSQL, type RunMode, type Statement } from './sqlScript'
 import { confirmationText, tableCommand, type TableOperation } from './tableActions'
+import type { SQLRecovery } from '../../bindings/work-studio/internal/studio/models'
+import { restoreDraft, useRecovery, type DraftView } from './recovery'
+import { lineageRequest } from './lineageRequest'
 
 export { completeColumns }
 
@@ -29,6 +32,10 @@ export interface Session {
   reconnecting?: boolean
   drafts: boolean
   closing: boolean
+  recovery?: SQLRecovery
+  recoveryError?: string
+  recoveryStatus?: { drafts: boolean, history: boolean, warning: string }
+  saveRecovery?: () => Promise<void>
 }
 export function canAutoReconnect(session: Session) {
   return session.expired && !session.closing && !session.busy && !session.transaction && !session.independentTransaction &&
@@ -36,6 +43,7 @@ export function canAutoReconnect(session: Session) {
 }
 
 export interface QueryLog {
+  id?: string
   sql: string
   scope: string
   inTransaction: boolean
@@ -49,6 +57,9 @@ export type ConnectionMode = 'auto' | 'shared' | 'independent'
 export type RefreshResult = (entry: Result, signal: AbortSignal, editing: () => boolean, mode?: 'timer' | 'manual') => Promise<boolean>
 type ResultOrigin = { tabId: number; resultId?: number; page?: number; fullscreen: boolean }
 export type Tab = {
+  explainJSON?: boolean
+  recoveryId?: string
+  viewState?: DraftView
   timings?: QuerySample[]
   successOffsets?: number[]
   failureOffset?: number
@@ -106,12 +117,24 @@ export function objectRequest(table: DBObject) {
     ...(table.ownerTable && { ownerTable: table.ownerTable }), ...(table.specificName && { specificName: table.specificName }) }
 }
 
+// The worker checks an exact, fully quoted projection and target. Keep the
+// editable SELECT for export and never rewrite filter text or draft conditions.
+function canonicalBrowse(engine: string, table: DBObject, fields: string[], sql: string) {
+  const prefix = tableSQL(engine, table, fields)
+  const suffix = sql.slice(prefix.length)
+  if (!sql.startsWith(prefix) || (suffix && !/^\n(?:WHERE|ORDER BY) /.test(suffix)))
+    throw new Error('浏览语句与当前表结构不匹配，请刷新后重试')
+  return { ...objectRequest(table), action: 'browse', sql: tableSQL(engine, table, fields, true) + suffix }
+}
+
 export function sessionScope(session: Session) {
   return scopeNames(sqlEngine(session.profile), session.connection).join(' / ') || session.profile.database || ''
 }
 
 export function useWorkspace(session: Session, visible = () => true) {
   const engine = computed(() => sqlEngine(session.profile, session.connection.compatibility))
+  // These drivers all use PostgresBrowse, which pages only in auto-commit.
+  const postgresPaging = computed(() => ['postgresql', 'highgo', 'cockroachdb'].includes(engine.value))
   const tabs = ref<Tab[]>([])
   // Keep the same document object so CodeMirror can restore selections, undo
   // history and both scroll positions. Drafts never enter browser storage.
@@ -152,7 +175,12 @@ export function useWorkspace(session: Session, visible = () => true) {
   const defaultContext = () => ({ catalog: session.connection.catalog, schema: session.connection.schema })
   const initialContext = shallowRef({ ...defaultContext(), metadata: session.connection.metadata })
   const changingTransaction = ref(false)
+  // Pool-wide acknowledgement for a failed disposable reader. It must
+  // never invalidate the shared connection or its transaction.
+  const auxiliaryLane = 'auxiliary'
   const lost = ref(new Set<string>())
+  const auxiliaryLost = computed(() => lost.value.has(auxiliaryLane))
+  let connectionSnapshot = 0
   const pendingTableChanges = new Set<string>()
   const transactionLane = (item?: Tab) => parallel.value && item?.mode === 'independent' ? 'pin:' + item.id : ''
   const activeLane = computed(() => transactionLane(tab.value))
@@ -178,8 +206,23 @@ export function useWorkspace(session: Session, visible = () => true) {
     current.value = id
     return tab.value!
   }
-  newTab('query')
+  // Hydrate text and the editor layout before any mounted editor can issue
+  // work. Never reconstruct a connection, transaction, result or refresh job.
+  const restored = session.recovery?.drafts ?? []
+  let activeID = 0
+  for (const draft of restored) {
+    const item = newTab('query', draft.sql ?? '', undefined, draft.title, draft.scope)
+    item.origin = draft.scope
+    restoreDraft(item, draft, session.profile.id)
+    const index = /^查询 (\d{1,6})$/.exec(draft.title)
+    if (index) nextQuery = Math.max(nextQuery, Number(index[1]))
+    if (draft.closed) { tabs.value.pop(); closedScripts.value.push(item) }
+    else if (draft.active) activeID = item.id
+  }
+  if (!restored.length) newTab('query')
+  else current.value = activeID || tabs.value[0]?.id || 0
   const editor = shallowRef<Tab | undefined>(tab.value)
+  const recovery = useRecovery(session, scripts, closedScripts, editor)
 
   function scriptTab(script: Script) {
     hiddenScripts.value.delete(script.id)
@@ -234,7 +277,7 @@ export function useWorkspace(session: Session, visible = () => true) {
     if (result.value) touch(result.value)
   }, { flush: 'sync' })
   watch(() => sessionScripts.value.some(hasDraft),
-    value => { session.drafts = value }, { flush: 'sync' })
+    value => { session.drafts = value }, { flush: 'sync', immediate: true })
 
   function invalidateLane(lane: string, reason: string) {
     for (const result of allResults()) {
@@ -252,6 +295,10 @@ export function useWorkspace(session: Session, visible = () => true) {
       const invalid = new Set(response.invalidCursors)
       for (const item of allResults()) if (item.cursor && invalid.has(item.cursor))
         dropCursor(item, '原连接已释放游标，请重新查询后继续翻页')
+    }
+    if (response.lostLanes?.includes(auxiliaryLane)) {
+      lost.value.add(auxiliaryLane)
+      return
     }
     if (response.resetRequired) {
       connectionLost(lane.startsWith('pin:') ? lane : '')
@@ -365,18 +412,36 @@ export function useWorkspace(session: Session, visible = () => true) {
   }
   async function checkConnections() {
     const sessionId = session.connection.sessionId
+    const snapshot = ++connectionSnapshot
+    const current = () => !disposed && !session.expired && sessionId === session.connection.sessionId && snapshot === connectionSnapshot
     try {
       const info = await db.run(sessionId, { action: 'connections' })
-      if (sessionId !== session.connection.sessionId) return
+      if (!current()) return
       for (const lane of info.lostLanes ?? []) connectionLost(lane)
-    } catch (error) { issue.value = errorText(error) }
+    } catch (error) { if (current()) issue.value = errorText(error) }
   }
-  async function resetLane() {
-    const lane = activeLane.value
+  async function resetLane(auxiliary = false) {
+    const lane = auxiliary ? auxiliaryLane : activeLane.value
     if (!lost.value.has(lane) || busy.value) return
-    await task('恢复连接', async job => {
-      await db.run(session.connection.sessionId, { action: 'resetLane', lane })
+    const id = session.connection.sessionId
+    await task(auxiliary ? '恢复辅助连接' : '恢复连接', async job => {
+      // Older Agents also report a failed auxiliary as a shared loss
+      // when automatic reconnect is off. A live primary retains its
+      // transaction, USE / SET state and uncommitted table changes.
+      const main = !lane && parallel.value && session.profile.pool?.disableReconnect
+        ? (await db.run(id, { action: 'connections' })).connections?.find(w => w.lane === '')
+        : undefined
+      if (main?.busy) throw new Error('共享连接正在执行其他操作，请稍后重试')
+      if (disposed || session.expired || id !== session.connection.sessionId) return
+      await db.run(id, { action: 'resetLane', lane })
+      if (disposed || session.expired || id !== session.connection.sessionId) return
+      ++connectionSnapshot
       lost.value.delete(lane)
+      if (auxiliary) return
+      if (main) {
+        session.transaction = main.inTransaction
+        return
+      }
       initializedScopes.delete(lane)
       pendingTableChanges.delete(lane)
       if (lane && job.item) {
@@ -499,6 +564,43 @@ export function useWorkspace(session: Session, visible = () => true) {
       return job ? request({ ...req, ...(metaLane.value && { lane: 'meta' }) }, job) : metadata(req)
     })
   }
+  // Relation reads never replace the current description, tab, DDL or
+  // result. A graph has its own cancellable request and won't cancel a
+  // completion lookup sharing the normal description cache.
+  async function loadRelations(table: DBObject, incoming: boolean, signal: AbortSignal) {
+    const direct = !!session.connection.metadata?.exportedKeys
+    if (signal.aborted) throw new Error('已停止读取')
+    if (busy.value || metadataBlocked.value || disposed) throw new Error('会话正在使用，请稍后重试')
+    if (incoming && !direct) throw new Error('当前连接不支持反向外键查询')
+    const cached = !incoming && descriptionFor(table)
+    if (cached && (!direct || !cached.message)) return cached
+    const action = incoming ? 'exportedKeys' : direct ? 'importedKeys' : 'describe'
+    const revision = objectsRevision.value
+    let response: Response | undefined
+    await task(incoming ? '读取反向引用' : '读取外键', async job => {
+      response = await request({ action, ...objectRequest(table) }, job, signal)
+      if (job.cancelled || signal.aborted) throw new Error('已停止读取')
+    }, true, metaLane.value)
+    if (!response || revision !== objectsRevision.value || disposed) throw new Error('元数据已变更，请重新打开关系图')
+    return response
+  }
+  async function loadLineage(input: Request, signal: AbortSignal) {
+    const req = lineageRequest(input)
+    if (signal.aborted) throw new Error('已停止读取')
+    if (busy.value || metadataBlocked.value || disposed) throw new Error('会话正在使用，请稍后重试')
+    if (nativeEngine(engine.value) || (!parallel.value && session.transaction))
+      throw new Error('当前会话无法独立读取字段血缘')
+    if (req.action === 'viewSources' && (engine.value !== 'mysql' || !session.connection.metadata?.viewSources))
+      throw new Error('当前连接不支持独立视图依赖查询')
+    const revision = objectsRevision.value
+    let response: Response | undefined
+    await task('读取字段血缘', async job => {
+      response = await request(req, job, signal)
+      if (job.cancelled || signal.aborted) throw new Error('已停止读取')
+    }, true, metaLane.value)
+    if (!response || revision !== objectsRevision.value || disposed) throw new Error('元数据已变更，请重新打开字段血缘')
+    return response
+  }
   async function loadDescription(table: DBObject, force = false) {
     if (navigationBlocked.value || disposed) throw new Error('会话不可用，请稍后刷新')
     if (force) {
@@ -588,7 +690,9 @@ export function useWorkspace(session: Session, visible = () => true) {
   }
 
   function log(sql: string, duration: number, error: string, mode: string, scope: string, inTransaction: boolean) {
-    history.value.unshift({ sql, time: Date.now(), duration, error, mode, scope, inTransaction })
+    const entry: QueryLog = { sql, time: Date.now(), duration, error, mode, scope, inTransaction }
+    recovery.record(entry)
+    history.value.unshift(entry)
     let size = 0
     const cut = history.value.findIndex((row, i) => (size += row.sql.length) > 1_000_000 || i >= 100)
     if (cut >= 0) history.value.splice(Math.max(1, cut))
@@ -605,6 +709,21 @@ export function useWorkspace(session: Session, visible = () => true) {
     if (stmt.write || stmt.unsafeReplay || !/^(SELECT|WITH)$/.test(stmt.verb) ||
         /[@#]|\b(?:LAST_INSERT_ID|IDENT_CURRENT|SCOPE_IDENTITY|CURRVAL|LASTVAL|ROW_COUNT|FOUND_ROWS|LAST_INSERT_ROWID|CURRENT_SETTING)\b/i.test(stmt.sql)) return ''
     return 'read:' + item.id
+  }
+  // Use the writer's lane, including a pinned connection or a pending
+  // transaction. The preview never replaces a tab or leaves an open cursor.
+  async function previewWrite(item: Tab, sql: string) {
+    if (tab.value !== item || item.kind !== 'query' || busy.value || session.expired || transactionLost.value)
+      throw new Error('当前无法预览，请确认连接和事务状态。')
+    const lane = transactionLane(item)
+    let sample: Response | undefined
+    await task('预览写入范围', async job => {
+      const page = await request({ action: 'query', sql, limit: 11, timeout: Math.min(10, timeout.value) }, job)
+      if (page.cursor) await request({ action: 'release', cursor: page.cursor, lane })
+      if (!job.cancelled) sample = page
+    }, true, lane, item)
+    if (!sample) throw new Error('预览已停止或连接正忙。')
+    return sample
   }
   function rememberContext(stmt: Statement) {
     if (/^(?:USE|SWITCH|SET|RESET|DECLARE|PREPARE|ATTACH|BEGIN|START|ALTER|PRAGMA|EXEC|EXECUTE|CALL|DO|OPEN|LOCK)$/.test(stmt.verb) ||
@@ -735,15 +854,14 @@ export function useWorkspace(session: Session, visible = () => true) {
           // Keep the editable/exportable statement separate from server paging.
           // pgJDBC streams a single snapshot inside an explicit transaction.
           const operation: Request = { action: nativeEngine(engine.value) && !write ? 'nativeRead' : action, sql, limit, timeout: timeout.value }
+          if (action === 'explain' && item.explainJSON && ['mysql', 'postgresql', 'highgo'].includes(engine.value)) {
+            operation.explainJSON = true
+            entry.requestedJSONPlan = true
+          }
           if (mode === 'statement' && item.kind === 'table' && item.table &&
-              !(engine.value === 'postgresql' && inTransaction)) {
-            // The worker validates a canonical quoted projection and target.
-            // Only replace the generated prefix, never user filter/order text.
-            const prefix = tableSQL(engine.value, item.table, applied.fields)
-            if (!sql.startsWith(prefix)) throw new Error('浏览语句与当前表结构不匹配，请刷新后重试')
-            operation.sql = tableSQL(engine.value, item.table, applied.fields, true) + sql.slice(prefix.length)
-            Object.assign(operation, objectRequest(item.table), { action: 'browse' })
-            if (engine.value !== 'postgresql') {
+              !(postgresPaging.value && inTransaction)) {
+            Object.assign(operation, canonicalBrowse(engine.value, item.table, applied.fields, sql))
+            if (!postgresPaging.value) {
               const columns = item.description?.columns ?? []
               const sorted = parseOrder(engine.value, applied.order, columns)
               // Implicit tie-breakers keep pagination stable, but aren't fields
@@ -756,7 +874,7 @@ export function useWorkspace(session: Session, visible = () => true) {
             rememberContext(statements[i])
             if (pooled.value && sharedContext.value) operation.sticky = true
           }
-          job.write = write && mode !== 'explain'
+          job.write = (write || !!statements[i].sideEffect) && mode !== 'explain'
           const response = await request(operation, job, undefined, sample)
           job.write = false
           appendPage(entry, response)
@@ -876,9 +994,10 @@ export function useWorkspace(session: Session, visible = () => true) {
       const table = tab.value?.table
       // pgJDBC needs the current transaction mode, even when the cached page
       // predates a commit. Never replay an unbounded SELECT in auto-commit.
-      if (table && engine.value === 'postgresql') {
+      if (table && postgresPaging.value) {
         operation = { action: 'query', sql: entry.sql, limit, timeout: timeout.value }
-        if (!session.transaction) Object.assign(operation, objectRequest(table), { action: 'browse' })
+        if (!session.transaction)
+          Object.assign(operation, canonicalBrowse(engine.value, table, entry.appliedFields ?? [], entry.sql))
       }
       const response = await request(operation, job, signal, sample).catch(error => {
         if (job.item && !stale()) record(job.item, sample)
@@ -926,7 +1045,8 @@ export function useWorkspace(session: Session, visible = () => true) {
       (appliedFilter.trim() ? '\nWHERE ' + appliedFilter.trim() : '') +
       (appliedOrder.trim() ? '\nORDER BY ' + appliedOrder.trim() : '')
     const statements = splitSQL(sql, dialect(engine.value).language)
-    if (statements.length !== 1 || statements[0].write || statements[0].verb !== 'SELECT') {
+    if (statements.length !== 1 || statements[0].write || statements[0].verb !== 'SELECT' ||
+        (session.profile.production && statements[0].sideEffect)) {
       issue.value = '筛选和排序仅支持单条 SELECT 表达式，复杂语句请在查询页运行'
       return
     }
@@ -1121,7 +1241,7 @@ export function useWorkspace(session: Session, visible = () => true) {
 
   watch(() => session.expired, expired => {
     if (expired) {
-      if (sharedContext.value || lost.value.size || scripts.value.some(item => item.mode === 'independent' && item.context))
+      if (sharedContext.value || [...lost.value].some(lane => lane !== auxiliaryLane) || scripts.value.some(item => item.mode === 'independent' && item.context))
         session.unconfirmed = true
       for (const item of allResults()) dropCursor(item, '会话已过期，请重新连接后执行')
     }
@@ -1148,13 +1268,13 @@ export function useWorkspace(session: Session, visible = () => true) {
   }, { flush: 'sync' })
   onScopeDispose(() => { disposed = true; for (const job of jobs.values()) job.cancelled = true })
 
-  return { engine, tabs, tab, current, editor, result, page, history, pageSize, timeout, busy, readOnly, gridBusy, metadataBusy,
-    jobs, mainBusy, currentJob, metadataLocked, metadataBlocked, pooled, parallel, transactionLost, transactionBlocked,
+  return { engine, tabs, tab, current, editor, result, page, history, recovery, pageSize, timeout, busy, readOnly, gridBusy, metadataBusy,
+    jobs, mainBusy, currentJob, metadataLocked, metadataBlocked, pooled, parallel, transactionLost, transactionBlocked, auxiliaryLost,
     inTransaction, cancelJob, stopping, checkConnections, changeMode, resetLane, contextFor,
     scopeSpec, scopeBlocked, switchingScope, switchScope,
     scripts, closedScripts, sessionScripts, forgetScript, sourceScript,
     savedScripts, hiddenScripts, availableScripts, recentScripts, scriptTab,
-    activateTab, backTarget, goBack, navigationBlocked, waiting, refreshing, runTableOperation, createNative, writeRedisKey,
+    activateTab, backTarget, goBack, navigationBlocked, waiting, refreshing, runTableOperation, createNative, writeRedisKey, previewWrite,
     issue, objectsRevision, cancelled, newTab, closeTab, closeResult, execute, inspect, openObject, browse, reloadColumns,
-    metadata, describe, loadDescription, descriptionFor, flip, transaction, transactionChanged, setGridBusy, stop, resetMetadata, refreshResult, resizeResult, invalidateFolder }
+    metadata, describe, loadDescription, descriptionFor, loadRelations, loadLineage, flip, transaction, transactionChanged, setGridBusy, stop, resetMetadata, refreshResult, resizeResult, invalidateFolder }
 }

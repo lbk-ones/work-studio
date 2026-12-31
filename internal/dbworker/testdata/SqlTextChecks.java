@@ -39,11 +39,14 @@ final class SqlTextChecks {
             Map.entry("mysql","SELECT /*+ MAX_EXECUTION_TIME(1000) */ * FROM JSON_TABLE('[1]', '$[*]' COLUMNS (v INT PATH '$')) AS jt"),
             Map.entry("mariadb","SELECT * FROM orders FOR SYSTEM_TIME ALL"),
             Map.entry("postgresql","SELECT row$tag$, payload ->> 'id' FROM orders WHERE payload ? 'id'"),
+            Map.entry("tdengine","SELECT last_row(*) FROM meters WHERE ts > now - 1h"),
+            Map.entry("iotdb","SELECT time,device,pressure FROM meters WHERE time >= 1720000000000"),
             Map.entry("h2","SELECT * FROM SYSTEM_RANGE(1,10) WHERE X = 2"),
             Map.entry("duckdb","SELECT * FROM range(10) WHERE range >= 1"),
             Map.entry("trino","SELECT * FROM memory.default.orders LIMIT 10"),
             Map.entry("sqlite","SELECT json_extract(data,'$.a') FROM [order;items]"),
             Map.entry("oracle","SELECT q'[it's; ok]' AS msg FROM dual"),
+            Map.entry("yashandb","SELECT TO_CHAR(TIMESTAMP '2025-03-21 14:15:16', 'YYYY-MM-DD HH24:MI:SS') AS t FROM DUAL"),
             Map.entry("db2","SELECT CURRENT SERVER FROM SYSIBM.SYSDUMMY1"),
             Map.entry("sqlserver","SELECT TOP (100) [key;name] FROM [dbo].[order]]history]"),
             Map.entry("doris","SELECT /*+ SET_VAR(query_timeout=60) */ * FROM mv_infos('database'='orders')"),
@@ -112,6 +115,26 @@ final class SqlTextChecks {
         characterDeclarations();
         flightDiagnostics();
         enterpriseBlocks();
+        String nativePg = "SELECT obj ? 'x?', obj ??| keys, \"?\", $$?$$ FROM t /* ? */ WHERE obj ?& k";
+        String jdbcPg = "SELECT obj ?? 'x?', obj ??| keys, \"?\", $$?$$ FROM t /* ? */ WHERE obj ??& k";
+        if (!jdbcPg.equals(SqlText.single(nativePg + ";","postgresql","",true,false,false,false,true).sql()) ||
+                !nativePg.equals(SqlText.single(nativePg,"postgresql",true,false,false).sql()))
+            throw new AssertionError("CockroachDB streaming must preserve JSON operators and quoted text");
+        for (String fn : List.of("pg_advisory_lock", "pg_try_advisory_xact_lock_shared", "pg_advisory_unlock_all",
+                "pg_notify", "set_config", "pg_cancel_backend", "pg_terminate_backend")) {
+            String call = "SELECT pg_catalog." + fn + " /* args */ (1)";
+            parse("postgresql",call,false);
+            parse("postgresql","SELECT " + fn + ", \"" + fn + "\" FROM t",true);
+            reject("postgresql",call,true);
+            reject("postgresql","SELECT pg_catalog.\"" + fn + "\"(1)",true);
+        }
+        for (String engine : List.of("mysql","mariadb","tidb")) {
+            parse(engine,"SELECT GET_LOCK('key',0)",false);
+            parse(engine,"SELECT get_lock, `release_lock`, 'RELEASE_ALL_LOCKS()' FROM t",true);
+            reject(engine,"SELECT GeT_LoCk /* note */ ('key',0)",true);
+            reject(engine,"SELECT `release_lock`('key')",true);
+            reject(engine,"SELECT RELEASE_ALL_LOCKS()",true);
+        }
         for (String engine : checkCatalog(args)) {
             reject(engine,"COMMIT",false);
             reject(engine,"SET autocommit = true",false);
@@ -207,7 +230,7 @@ final class SqlTextChecks {
         reject("postgresql","DO $fn$ BEGIN PERFORM 1; END $fn$; SELECT 2",false);
         reject("postgresql","WITH x AS (UPDATE t SET n=1 RETURNING n) SELECT n FROM x",true);
         reject("postgresql","SELECT name$q$ FROM t; DELETE FROM t WHERE name$q$=1",true);
-        for (String engine : new String[]{"oracle","dm","gaussdb","opengauss"}) {
+        for (String engine : new String[]{"oracle","dm","yashandb","gaussdb","opengauss"}) {
             String block = "DECLARE n INTEGER; BEGIN n := 1; IF n=1 THEN n:=2; END IF; END;";
             if (!block.equals(parse(engine,block+"\r\n/\r\n",false).sql()))
                 throw new AssertionError("wrong slash delimiter " + engine);

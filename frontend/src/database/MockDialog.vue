@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import ProductionCheck from './ProductionCheck.vue'
+import { useProductionCheck } from './useProductionCheck'
 import { computed, inject, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
 import { Events } from '@wailsio/runtime'
 import { LockKeyhole, Square } from 'lucide-vue-next'
@@ -35,6 +37,7 @@ const outcomes: Record<string, string> = {
   partial: '可能已写入部分数据，请核对目标表', unknown: '提交状态未知，请先核对目标表', none: '未写入',
 }
 const preview = shallowRef<{ request: DatabaseMock, sample: DatabaseMockPreview }>()
+const { productionName, typedName, verified } = useProductionCheck(preview)
 const confirmed = ref(false)
 const busy = ref(false)
 const writing = ref(false)
@@ -75,7 +78,7 @@ async function inspect() {
   finally { setBusy(false) }
 }
 async function write() {
-  if (!preview.value || !confirmed.value || busy.value || !writable.value || progress.value) return
+  if (!verified.value || !preview.value || !confirmed.value || busy.value || !writable.value || progress.value) return
   const { request } = preview.value
   if (request.mode !== mode.value) {
     edit()
@@ -170,6 +173,7 @@ function close() {
             </table>
           </div>
           <p class="muted">仅预览前 {{ preview.sample.rows?.length }} 行。请核对主键起始值、唯一约束和外键，避免与已有数据冲突。</p>
+          <ProductionCheck v-if="productionName" v-model="typedName" :name="productionName" :disabled="busy" />
           <el-checkbox v-model="confirmed" class="confirm">我已核对目标表、行数和提交方式，确认向 {{ target }} 写入模拟数据</el-checkbox>
         </template>
       </template>
@@ -180,7 +184,7 @@ function close() {
       <el-button v-else-if="progress" type="primary" @click="close">完成</el-button>
       <template v-else-if="preview">
         <el-button @click="edit">返回修改</el-button>
-        <el-button type="danger" :disabled="!confirmed || !writable || busy" @click="write">确认写入 {{ preview.request.rows.toLocaleString() }} 行</el-button>
+        <el-button type="danger" :disabled="!verified || !confirmed || !writable || busy" @click="write">确认写入 {{ preview.request.rows.toLocaleString() }} 行</el-button>
       </template>
       <template v-else>
         <el-button :disabled="busy" @click="close">取消</el-button>

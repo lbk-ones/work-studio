@@ -1,5 +1,68 @@
 # Agent 数据库验证记录
 
+最新结果见[提交前复核记录](review.md)。下文按测试时间保留当时的版本、样本和测试数量。
+
+## 2026-12-31 工作台扩展
+
+按阶段记录测试名称、实际版本、测试环境和限制。
+
+- [生产确认、历史、批量编辑、Excel、Valkey 和 OpenSearch](phase-1.md)
+- [结构与数据对比、执行计划、关系图、CockroachDB 和 SelectDB](phase-2.md)
+- [实例监控、备份、迁移、大 SQL、文件查询、TDengine 和 IoTDB](phase-3.md)
+- [四种中间件、项目环境及流水线校验](phase-4.md)
+- [SQL 辅助、字段血缘、向量检索、图查询、瀚高和崖山](phase-5.md)
+
+### 全量测试与发布构建
+
+本轮从 `40d8eab` 开始。新增数据库的实际测试版本和初始化条件见 [Kiri 复验](kiri.md)。测试套件中需要实例、JDK、厂商驱动、授权或单独开关的项目会跳过，以下只列出实际执行的路径。
+
+| 项目 | 结果 |
+| --- | --- |
+| Windows amd64 | Go 1.26.9、JDK 21、Node 24.18.0。`go test -count=1 -timeout 12m ./...`、`go vet ./...`、`go mod verify`、`go mod tidy -diff` 全部通过。前端 `npm --prefix frontend test` 648 项通过，`npm --prefix frontend run build` 含 Vue 类型检查和 Vite 生产构建。 |
+| 竞态检测 | Windows 使用临时 MinGW 工具链和 `WORK_STUDIO_DATABASE_E2E=1`。Linux amd64 Kiri 容器使用本地依赖副本、Go 1.26.9、JDK 21，打开 E2E 和 `WORK_STUDIO_DATABASE_IDLE=1`，禁止容器联网。两端均通过 `go test -race -count=1 ./...`，Windows 和 Linux 的超时上限分别为 16 和 25 分钟。Linux 使用 `-mod=vendor -tags=purego`。 |
+| 构建 | Windows、Linux、macOS 的 amd64 和 arm64 Agent 均交叉编译通过，检查依赖没有引入桌面包。Windows 与 Linux amd64 桌面生产构建通过，逐项核对 375 个前端文件和两份压缩的 Linux Agent 均在程序内。只在临时目录验证，未发布安装包。 |
+| 独立进程 | 用临时配置和回环双向认证运行编译后的 Agent。Windows amd64 验证 Qdrant、Milvus、Neo4j、瀚高与崖山，Linux amd64 验证 H2 的行对比与 5 万行 Excel 往返。macOS 与 arm64 本轮只交叉编译，未运行。 |
+| 既有库 | 另以真实临时实例验证 MySQL 8.4.13、MariaDB 11.4.14、PostgreSQL 17.12、Redis 7.4.12、MongoDB 7.0.50、Elasticsearch 8.17.3、InfluxDB 1.8.10 和 2.7.12 的适用路径。各产品的既往测试与本轮记录分开列示。 |
+
+### 升级与混用
+
+以旧提交构建控制端测试程序和独立 Agent。新控制端接旧 Agent、旧控制端接新 Agent 均用实库执行原有用例。MySQL 与 PostgreSQL 包括对象、主外键、DDL、分页、事务、CSV 和 JSON 读写。Redis、MongoDB、Elasticsearch、InfluxDB 1.x 和 2.x 分别运行适用的内置客户端用例。
+
+旧 Agent 没有 `exportedKeys`。新版专测明确要求此能力时会报缺失，旧版原有的用例在两个方向均通过。客户端按能力限制反向追踪并保留普通结构查看。要使用新增协议、反向外键、批量编辑等完整能力，请升级对应 Agent。物理部署在异地的网络质量、代理超时及升级期间的断线需另行测试。
+
+另用旧控制端创建临时工作区，保存带口令的只读 MySQL 连接、中文名称和备注、颜色、分组与 SQL 脚本。新版打开、保留口令重新保存、重启，再用旧版读取，四次均能用已保存凭据连接并查询预期结果。旧记录没有自动打开生产标记、草稿或历史。验证限于原有字段，未验证旧版编辑新配置或删除新对象，升级前仍建议备份工作目录。
+
+### 查询耗时对照
+
+[可重复测试](../../internal/studio/database_latency_test.go)使用临时表 300 行、5 列。通过回环 WSS 请求受信任的测试 Agent，由独立 JDBC 进程访问同一组 Kiri 数据库。比较 `SELECT 1`、主键排序读取前 200 行、表结构读取三类请求。每类预热 15 次、采样 100 次，旧版与新版按旧、新、新、旧、旧、新交替执行。表内为 3 轮 P50 各自的中位数，单位毫秒。未包含建连、建表、前端绘制和广域网。不同操作系统使用不同连接路径，不适合用绝对值比较平台。
+
+| 运行位置与数据库 | 单值查询，旧 / 新 | 200 行，旧 / 新 | 表结构，旧 / 新 |
+| --- | ---: | ---: | ---: |
+| Windows 经映射端口，MySQL | 44.563 / 44.355 | 44.733 / 45.074 | 4.000 / 4.034 |
+| Windows 经映射端口，PostgreSQL | 0.514 / 0.999 | 1.005 / 1.004 | 1.998 / 1.709 |
+| Linux 容器内回环，MySQL | 0.816 / 0.844 | 2.843 / 2.795 | 3.224 / 3.171 |
+| Linux 容器内回环，PostgreSQL | 0.499 / 0.486 | 1.461 / 1.389 | 1.124 / 1.130 |
+
+Windows 上单值查询的短样本出现约半毫秒差异，另将 PostgreSQL 每类预热增加到 120 次，每轮测 1,000 次，按相同顺序复核。3 轮 P50 的中位数在单值查询上为 0.999 / 0.999 ms，200 行为 2.000 / 2.000 ms，结构为 1.999 / 1.999 ms。未复现稳定的回退。两批测试的主机负载不同，这些数据只用于同批对照。
+
+在 Kiri 映射端口上，用 Connector/J 9.7.0 直连 MySQL，使用相同的 `useCursorFetch=true` 和 `setFetchSize(128)`。单值查询 20 次采样的中位数为 44.2 ms。在同一个 MySQL 实例的 Linux 网络命名空间内为 0.52 ms。另在独立连接试验[驱动语句缓存](https://dev.mysql.com/doc/connector-j/en/connector-j-connp-props-performance-extensions.html)，重用短查询更快，但 `USE` 切换库和更改 `sql_mode` 后复用同一条语句仍可能返回之前的结果。工作台保留原有游标设置，不启用该缓存。
+
+复测前按 [Kiri 参数](kiri.md#测试参数) 设置可丢弃的 MySQL 或 PostgreSQL 实例。该用例会创建随机命名的表并在结束时删除。
+
+```powershell
+$previous = $env:WORK_STUDIO_DATABASE_BENCH
+try {
+    $env:WORK_STUDIO_DATABASE_BENCH = '1'
+    go test -v -count=1 -timeout 5m -run '^TestDatabasePanelLatency$' ./internal/studio
+} finally {
+    $env:WORK_STUDIO_DATABASE_BENCH = $previous
+}
+```
+
+提交前复核改用项目统一的 `queryclock`，避免 Windows 上一次查询短于系统时钟的刻度而记成零。`WORK_STUDIO_DATABASE_BENCH=1` 为每项预热 15 次、测量 100 次，改成 `long` 可预热 120 次、测量 1,000 次。新旧版本使用同一份测试，最新数据见[性能对照](review.md#性能对照)。
+
+Vite 的数据库入口 JS 由 497.36 kB（gzip 174.07 kB）拆到 76.31 kB（gzip 29.48 kB）。会话页另加载 276.83 kB（gzip 95.00 kB）。向量、图、血缘、SQL 辅助分别按需加载 15.28、22.84、23.99、24.66 kB，未计共享块。入口体积不能代表总下载量或实际启动耗时。另见[网格粘贴测试](grid-edit.md)、[草稿和历史](draft-history.md)与[工作簿读写测试](excel.md)。
+
 ## 2026-12-24 Doris FE 大结果与分页
 
 | 范围 | 本次状态 | 验证内容 |
@@ -232,7 +295,7 @@ try {
 }
 ```
 
-重复测试时可将 `WORK_STUDIO_DATABASE_TEST_CACHE` 指向包含所需 `<sha256>.jar` 文件的目录。测试只复制符合该命名规则的普通文件，忽略本地驱动清单和其他文件。Agent 会校验长度和摘要，缺少依赖时仍需下载。本轮 Hive 的一次额外下载出现仓库限流，随后以锁定的 JAR 复测。
+重复测试时可将 `WORK_STUDIO_DATABASE_TEST_CACHE` 指向包含所需 `<sha256>.jar` 文件的目录。本机和临时 Agent 按所选驱动的内置清单复制所需的普通文件，忽略本地驱动清单、链接和无关 JAR。安装前仍校验长度和摘要，缺少依赖时仍需下载。本轮 Hive 的一次额外下载出现仓库限流，随后以锁定的 JAR 复测。
 
 完整驱动探针使用 `WORK_STUDIO_TEST_JDBC`，确认有权使用 IRIS 驱动后另开启 `WORK_STUDIO_TEST_IRIS_JDBC`。网络数据库的端到端测试使用 `WORK_STUDIO_DATABASE_TEST`，配置样例见[驱动验证方法](drivers.md#验证方法)。设置单个实例和对应驱动 ID 后运行 `go test -count=1 -timeout 8m -v -run '^TestDatabase(Server|.*Native|OpenGaussTypes|GaussDBTypes)$' ./internal/studio`。核对基础用例和目标引擎的专项均为 `PASS`，其他引擎会跳过。`Probe` 只执行探测语句，不能据此判断全套测试通过。
 

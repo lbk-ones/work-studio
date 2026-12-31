@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
   columnWindow, copyRange, filterDraft, gridLayout, importMapping, inside, prettyJSON,
-  rectangle, rowHeight, rowWindow, searchRows, selectionStats,
+  rectangle, rowHeight, rowWindow, searchIndex, searchRows, selectionStats,
 } from '../src/database/grid.ts'
 
 const names = (...values) => values.map(name => ({ name, type: 'VARCHAR' }))
@@ -33,6 +33,18 @@ test('wide table windows stay bounded with a pinned and a hidden column', () => 
   const rows = rowWindow(1000000, 750000 * rowHeight, 280)
   assert(rows.includes(750000))
   assert.equal(rows.length, 20)
+})
+
+test('dense page searches index every visible hit, including block boundaries and pinned columns', () => {
+  const { fields } = gridLayout(names(...Array.from({length: 501}, (_, i) => 'c' + i)), [], new Set([3]), 5)
+  const row = Array(501).fill('Test')
+  row[3] = 'hidden'
+  const rows = Array(1000).fill(row)
+  const hits = searchIndex(rows, fields, 'test')
+  assert.equal(hits.length, 500000)
+  for (const i of [0, 499, 500, 1023, 1024, 499999])
+    assert.deepEqual(hits.at(i), { row: Math.floor(i / 500), col: i % 500 })
+  assert.equal(searchIndex(rows, fields, 'hidden').length, 0)
 })
 
 test('rectangular copy follows displayed order, preserves NULL, quotes, and literal slashes', () => {

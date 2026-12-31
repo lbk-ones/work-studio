@@ -17,6 +17,32 @@ export interface DatabaseInsertPage {
     "rows": ((string | null)[] | null)[] | null;
 }
 
+/**
+ * Only graph geometry and text cross the binding. Never accept SVG markup,
+ * CSS, hrefs, profile settings or a filesystem path from the renderer.
+ */
+export interface DatabaseRelationDrawing {
+    "width": number;
+    "height": number;
+    "nodes": DatabaseRelationNode[] | null;
+    "links": DatabaseRelationLink[] | null;
+}
+
+export interface DatabaseRelationLink {
+    "points": number[] | null;
+    "title": string;
+}
+
+export interface DatabaseRelationNode {
+    "x": number;
+    "y": number;
+    "root": boolean;
+    "name": string;
+    "scope": string;
+    "summary": string;
+    "title": string;
+}
+
 export interface DatabaseScript {
     "name": string;
     "sql": string;

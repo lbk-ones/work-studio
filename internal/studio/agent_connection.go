@@ -268,6 +268,7 @@ func (s *Studio) saveAgent(request AgentNodeRequest, adding bool, sshCredentialI
 				return fmt.Errorf("请填写 Agent 连接口令")
 			}
 		}
+		previousBinding := databaseBinding(current)
 		// 省略时保留原绑定。明确传空字符串时恢复系统信任，重新登记已移除的节点不沿用旧证书。
 		if adding || request.TLSCertificate != nil {
 			current.TLSCertificate = nil
@@ -299,6 +300,11 @@ func (s *Studio) saveAgent(request AgentNodeRequest, adding bool, sshCredentialI
 		}
 		if err := writeAgentNode(tx, current); err != nil {
 			return err
+		}
+		if !adding && previousBinding != databaseBinding(current) {
+			if err := invalidateAgentEnvironments(tx, nodeID); err != nil {
+				return err
+			}
 		}
 		if sealed != "" {
 			if _, err := tx.Model("agent_connection").Data(gdb.Map{"agent_id": nodeID, "secret": sealed}).Save(); err != nil {
@@ -370,6 +376,9 @@ func revokeAgent(tx gdb.TX, agentID, expectedAddress string) error {
 	// Keep the user's connections and SQL favorites available for reassignment.
 	// A re-registered node must never inherit the original database passwords.
 	if _, err := tx.Exec("UPDATE agent_database_profile SET secret='', record=json_set(record,'$.hasPassword',json('false')) WHERE agent_id=?", agentID); err != nil {
+		return err
+	}
+	if err := invalidateAgentEnvironments(tx, agentID); err != nil {
 		return err
 	}
 	return writeAgentNode(tx, node)

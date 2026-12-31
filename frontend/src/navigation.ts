@@ -1,5 +1,5 @@
 import { Activity, Blocks, Braces, Database, DatabaseZap, FolderKanban, GitFork, KeyRound,
-  LayoutDashboard, MonitorCheck, Package, Server, SquareTerminal, Terminal, Wrench } from 'lucide-vue-next'
+  LayoutDashboard, MonitorCheck, Network, Package, Server, SquareTerminal, Terminal, Wrench } from 'lucide-vue-next'
 
 export const groups = [
   { id: 'cicd', name: 'CI/CD', items: [
@@ -18,6 +18,7 @@ export const groups = [
   { id: 'database', name: '数据库', items: [
     { path: '/database', name: '本地数据库', short: '本地', icon: Database },
     { path: '/agent-database', name: 'Agent 数据库', short: '中转', icon: DatabaseZap },
+    { path: '/middleware', name: '中间件', short: '消息配置', icon: Network },
   ] },
   { id: 'remote', name: '远程运维', short: '运维', items: [
     { path: '/agents', name: '远程 Agent', short: '节点', icon: Server },

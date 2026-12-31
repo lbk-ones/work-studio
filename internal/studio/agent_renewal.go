@@ -179,6 +179,11 @@ func (g *agentConnections) saveServerPin(ctx context.Context, node *AgentNode, s
 				return err
 			}
 		}
+		if binding != before {
+			if err := invalidateAgentEnvironments(tx, node.ID); err != nil {
+				return err
+			}
+		}
 		return writeAgentNode(tx, current)
 	})
 	if err == nil {

@@ -3,6 +3,7 @@ import test from 'node:test'
 import { h, nextTick, reactive, Teleport, vShow } from 'vue'
 import { databaseComponent, mountClient } from '../test-support/database-client.mjs'
 import { engineNames, engineTemplate } from '../src/database/engineTemplate.ts'
+import { splitSQL } from '../src/database/sqlScript.ts'
 
 const stub = tag => `import { h } from 'vue'; export default { render: () => h('${tag}') }`
 const children = `SortChoice PageSizeSelect ScopePicker StructurePreview ConnectionManager TransactionButtons TabStrip
@@ -18,6 +19,7 @@ const mocks = {
     export * from '/src/database/workspace.ts'
     export function useWorkspace(...args) { return Object.assign(inject('workspace'), create(...args)) }`,
   './ObjectBrowser.vue': stub('browser'),
+  './WriteReview.vue': stub('review'),
   './SessionViews.vue': "import { h } from 'vue'; export default (props, { slots }) => h('views', props, slots.default())",
   './SqlTemplateMenu.vue': stub('templates'),
   // Only trace which document receives each edit. CodeMirror expansion is tested separately.
@@ -49,8 +51,21 @@ async function mountSession(t) {
   })
   t.after(() => { if (!originalWindow) delete globalThis.window })
   const props = tag => all().find(el => el.type === tag).props
-  return { ws, props, session }
+  return { ws, props, session, all }
 }
+
+test('production editor routes a side-effecting SELECT to review before dispatch', async t => {
+  const { ws, props, session, all } = await mountSession(t)
+  Object.assign(session.profile, { production: true, name: 'prod' })
+  const sql = "SELECT GET_LOCK('test', 1)"
+  ws.tab.value.sql = sql
+  await nextTick()
+  props('editor').onRun('statement', splitSQL(sql, 'mysql'))
+  for (let i = 0; i < 200 && !all().some(el => el.type === 'review'); i++) await new Promise(resolve => setTimeout(resolve, 5))
+  assert.equal(props('review').writes[0].sql, sql)
+  assert.equal(props('review').name, 'prod')
+  assert.equal(ws.tab.value.results.length, 0)
+})
 
 test('Redis status and key navigation share one view and keep the active command draft and results', async t => {
   const { ws, props, session } = await mountSession(t)
@@ -94,6 +109,10 @@ test('templates reuse the open script while browser shortcuts only reuse an acti
       session.connection.compatibility = mode
       await nextTick()
       const { items } = props('templates')
+      if (engineTemplate(engine).workspace) {
+        assert.deepEqual(items, [], 'dedicated clients must not offer SQL insertion')
+        continue
+      }
       assert.ok(items.length, engine)
       for (const [index, item] of items.entries()) {
         draft.sql = 'draft'

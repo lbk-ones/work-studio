@@ -21,7 +21,7 @@ test('默认折叠侧栏，保留用户明确选择的展开方式和可折叠�
 
 test('侧栏每个入口只出现一次，本地和 Agent 数据库共享分组，凭证管理可直接打开', () => {
   const entries = groups.flatMap(group => group.items)
-  assert.equal(entries.length, 15)
+  assert.equal(entries.length, 16)
   assert.equal(new Set(entries.map(item => item.path)).size, entries.length)
   for (const item of entries) {
     assert.equal(activeNavigation(item.path).item, item)
@@ -35,7 +35,8 @@ test('侧栏每个入口只出现一次，本地和 Agent 数据库共享分组�
   assert.deepEqual(activeNavigation('/ssh-shell').item.lines, ['直连', '终端'])
   assert.deepEqual(activeNavigation('/').item.lines, ['总览'])
 
-  for (const path of ['/database', '/agent-database']) assert.equal(activeNavigation(path).section, '数据库')
+  for (const path of ['/database', '/agent-database', '/middleware']) assert.equal(activeNavigation(path).section, '数据库')
+  assert.equal(activeNavigation('/middleware').item.name, '中间件')
   assert.notEqual(activeNavigation('/database').item.icon, activeNavigation('/agent-database').item.icon)
   for (const path of ['/agents', '/agent-monitor', '/agent-shell', '/ssh-shell']) {
     assert.equal(activeNavigation(path).section, '远程运维')

@@ -69,7 +69,7 @@ func (c *Config) ValidateDatabase() error {
 
 func (d DatabaseConfig) policy() *p.DatabasePolicy {
 	return &p.DatabasePolicy{Enabled: d.Enabled, ReadOnly: d.ReadOnly, FileAccess: d.FileAccess, JDBCOptions: true, Pooled: true, RedisMonitor: true, ManagedJDK: true,
-		MaxSessions: d.MaxSessions, IdleMinutes: d.IdleMinutes}
+		NativeEngines: dbdrivers.NativeEngineIDs(), MaxSessions: d.MaxSessions, IdleMinutes: d.IdleMinutes}
 }
 
 func (r *Runtime) databaseTarget(owner string, e agentwire.DatabaseEndpoint) (string, error) {

@@ -89,18 +89,21 @@ final class PostgresBrowse implements PageSource {
     }
 
     private Reply read(Operation op, int limit, String query) throws Exception {
-        // A plain Statement preserves native JSON ? operators in WHERE.
-        // Parameter markers are used only on our own unfiltered keyset SQL.
-        try (Statement stmt = anchor == null ? db.conn.createStatement() : db.conn.prepareStatement(query)) {
+        // CockroachDB needs the result description before opening a
+        // portal. Other PG drivers keep the existing simple query path.
+        boolean prepare = anchor != null || db.cockroach;
+        try (Statement stmt = prepare ? db.conn.prepareStatement(query) : db.conn.createStatement()) {
             op.watch(stmt);
             stmt.setFetchSize(Math.min(Postgres.FETCH_ROWS,limit));
             if (anchor != null) {
                 PreparedStatement bound = (PreparedStatement)stmt;
                 for (int i=0; i<anchor.length; i++) bound.setObject(i+1,anchor[i],Types.OTHER);
             }
+            Cursor.Description fields = db.cockroach
+                ? op.execute(() -> Cursor.describeCockroach((PreparedStatement)stmt)) : null;
             op.check();
-            try (ResultSet rows = op.execute(() -> anchor == null ? stmt.executeQuery(query) : ((PreparedStatement)stmt).executeQuery())) {
-                return new Cursor(stmt,rows,false).page(op,limit);
+            try (ResultSet rows = op.execute(() -> prepare ? ((PreparedStatement)stmt).executeQuery() : stmt.executeQuery(query))) {
+                return new Cursor(stmt,rows,db,false,fields).page(op,limit);
             }
         }
     }
@@ -114,6 +117,14 @@ final class PostgresBrowse implements PageSource {
         anchor = new String[keys.size()];
         for (int i=0; i<keys.size(); i++) {
             Integer pos = positions.get(keys.get(i).name);
+            // A CockroachDB table without a declared primary key sorts
+            // by a hidden rowid. It is legal in ORDER BY but absent from
+            // SELECT *. Keep that ordering and advance by delivered rows.
+            if (pos == null && db.cockroach) {
+                seek = false;
+                anchor = null;
+                return;
+            }
             if (pos == null || last[pos] == null) throw new SQLException("主键不可用，请刷新后重新浏览");
             Column key = page.columns.get(pos);
             boolean exact = switch (key.jdbcType) {

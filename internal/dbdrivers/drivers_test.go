@@ -20,7 +20,7 @@ import (
 )
 
 func TestCatalog(t *testing.T) {
-	want := strings.Fields("mysql mariadb postgresql h2 sqlite oracle db2 sqlserver doris starrocks opengauss clickhouse hive iris dm kingbase gbase shenzhou vastbase oceanbase gaussdb tidb duckdb trino")
+	want := strings.Fields("mysql mariadb postgresql cockroachdb highgo yashandb h2 sqlite oracle db2 sqlserver doris selectdb starrocks opengauss clickhouse hive iris dm kingbase gbase shenzhou vastbase oceanbase gaussdb tidb duckdb trino tdengine iotdb")
 	known := map[string]bool{}
 	engines := map[string]int{}
 	used := map[string]bool{}
@@ -75,6 +75,33 @@ func TestCatalog(t *testing.T) {
 	msg, err := json.Marshal(Resolved{Driver: ds[0], Jars: []string{"CREDENTIAL_PATH"}})
 	if err != nil || !bytes.Contains(msg, []byte(`"urlPrefix":`)) || !bytes.Contains(msg, []byte(`"id":`)) || bytes.Contains(msg, []byte("CREDENTIAL_PATH")) {
 		t.Errorf("unexpected wire data: %q", msg)
+	}
+}
+
+func TestVendorDriverCatalog(t *testing.T) {
+	for _, tc := range []struct {
+		engine, worker, class, prefix, coordinate string
+		port                                      int
+		versions                                  []string
+	}{
+		{"highgo", "postgresql", "com.highgo.jdbc.Driver", "jdbc:highgo://", "com.highgo:HgdbJdbc", 5866, []string{"6.2.5", "6.2.4"}},
+		{"yashandb", "yashandb", "com.yashandb.jdbc.Driver", "jdbc:yasdb://", "com.yashandb:yashandb-jdbc", 1688, []string{"1.10.19", "1.9.27"}},
+	} {
+		var versions []string
+		for _, d := range builtin {
+			if d.Engine != tc.engine {
+				continue
+			}
+			versions = append(versions, d.Version)
+			if WorkerEngine(d.Engine) != tc.worker || ProfileEngine("generic", d.ID) != tc.engine ||
+				d.Port != tc.port || d.Kind != "native" || d.Class != tc.class || d.URLPrefix != tc.prefix ||
+				len(d.files) == 0 || d.files[0].coordinate != tc.coordinate+":"+d.Version {
+				t.Errorf("%s does not use the expected vendor JDBC driver and dialect", d.ID)
+			}
+		}
+		if !reflect.DeepEqual(versions, tc.versions) {
+			t.Errorf("%s versions: got %v, want %v", tc.engine, versions, tc.versions)
+		}
 	}
 }
 

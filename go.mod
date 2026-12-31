@@ -15,6 +15,7 @@ require (
 	github.com/klauspost/compress v1.20.3
 	github.com/pkg/sftp v1.13.10
 	github.com/redis/go-redis/v9 v9.24.1
+	github.com/twmb/franz-go/pkg/kmsg v1.15.3
 	github.com/wailsapp/wails/v3 v3.1.0
 	go.mongodb.org/mongo-driver/v2 v2.11.0
 	golang.org/x/crypto v0.57.0

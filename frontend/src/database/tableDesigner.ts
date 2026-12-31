@@ -1,6 +1,7 @@
 import type { qualified, quote } from './dialect'
 import type { Column, DBObject, Response } from './api'
 import { olapIndexIssue, olapLayout, olapModifyColumn, olapTypeChoices, type OlapColumnEdit } from './olapAlter.ts'
+import { yashanDateSQL } from './yashan.ts'
 
 // All identifiers are rendered with the editor's dialect rules. The designer
 // accepts typed literals and a small set of expressions, never free-form SQL.
@@ -43,11 +44,12 @@ const types: Record<string, string> = {
   doris: olap, starrocks: olap,
   opengauss: pg, 'opengauss-b': pg + ' DATETIME JSON JSONB', kingbase: pg, vastbase: pg,
   gaussdb: pg + ' JSON JSONB', 'gaussdb-b': pg + ' JSON JSONB',
-  postgres: postgresql, postgresql,
+  postgres: postgresql, postgresql, highgo: postgresql,
   hive: 'BIGINT INT SMALLINT TINYINT DECIMAL DOUBLE FLOAT STRING VARCHAR CHAR DATE TIMESTAMP BOOLEAN BINARY',
   iris: 'BIGINT INTEGER SMALLINT TINYINT NUMERIC DOUBLE_PRECISION REAL VARCHAR CHAR DATE TIME TIMESTAMP BIT VARBINARY',
   clickhouse: 'UInt64 UInt32 UInt16 UInt8 Int64 Int32 Int16 Int8 Float32 Float64 Decimal String Bool Date DateTime UUID',
   oracle: 'NUMBER INTEGER BINARY_FLOAT BINARY_DOUBLE VARCHAR2 NVARCHAR2 CHAR DATE TIMESTAMP CLOB BLOB RAW',
+  yashandb: 'NUMBER INTEGER BIGINT SMALLINT DECIMAL VARCHAR2 VARCHAR NVARCHAR2 NVARCHAR CHAR NCHAR DATE TIMESTAMP CLOB BLOB RAW',
   dm: 'BIGINT INT INTEGER SMALLINT DECIMAL DOUBLE VARCHAR VARCHAR2 CHAR BIT DATE TIME DATETIME TIMESTAMP CLOB BLOB',
   db2: 'BIGINT INTEGER SMALLINT DECIMAL DOUBLE REAL VARCHAR CHAR DATE TIMESTAMP TIME CLOB BLOB',
   h2: 'BIGINT INTEGER SMALLINT DECIMAL DOUBLE REAL VARCHAR CHAR BOOLEAN DATE TIME TIMESTAMP UUID CLOB BLOB',
@@ -74,6 +76,8 @@ export function templateNote(engine: string) {
   if (engine === 'trino') return 'Trino 的建表和非空约束支持取决于连接器。此模板不生成主键和默认值。'
   if (isDolphin(engine)) return 'B 兼容模式使用反引号限定模式名、表名和列名。自增列使用 AUTO_INCREMENT。'
   if (engine === 'dm') return '达梦自增列使用 IDENTITY(1,1)，支持 INT、INTEGER 和 BIGINT。'
+  if (engine === 'yashandb') return '崖山默认模式将空字符串视为 NULL。DATE 保留时分秒，整数型 NUMBER 主键可设为自增。'
+  if (engine === 'highgo') return '瀚高使用 PostgreSQL 兼容模式，字段类型和自增语法需与实例版本匹配。'
   if (engine === 'iris') return '使用当前 IRIS 命名空间中的 SQL 模式。IDENTITY 由服务器生成。'
   if (['gbase', 'shenzhou', 'kingbase', 'vastbase'].includes(engine))
     return '方言模板，请按实例版本和兼容模式核对字段类型、默认值及约束。'
@@ -97,7 +101,7 @@ export function dimensions(engine: string, type: string) {
   }
   let max = 0
   if (type === 'VARCHAR') {
-    max = engine === 'gbase' ? 255 : engine === 'db2' ? 32672 : engine === 'sqlserver' ? 8000 : 65535
+    max = engine === 'gbase' ? 255 : engine === 'db2' ? 32672 : engine === 'sqlserver' || engine === 'yashandb' ? 8000 : 65535
   } else if (type === 'VARCHAR2' || type === 'NVARCHAR') max = 4000
   else if (type === 'NVARCHAR2' || type === 'RAW') max = 2000
   else if (type === 'CHAR' || type === 'NCHAR') max = engine === 'db2' ? 254 : 255
@@ -109,7 +113,7 @@ export function keyAllowed(engine: string, type: string) {
   if (engine === 'hive' || engine === 'trino') return false
   if (isOlap(engine)) return integer.test(type) || /^(?:VARCHAR|CHAR|DATETIME|DATE)$/.test(type)
   if (engine === 'sqlite') return true
-  if (engine === 'postgresql' || engine === 'postgres') return type !== 'JSON'
+  if (engine === 'postgresql' || engine === 'postgres' || engine === 'highgo') return type !== 'JSON'
   return !large.test(type) && !floating.test(type)
 }
 
@@ -145,18 +149,18 @@ export function defaultModes(engine: string, field: Field): DefaultMode[] {
   const { type, key, nullable } = field
   const options: DefaultMode[] = ['none']
   if (engine === 'hive' || engine === 'trino') return options
-  const pgLiteral = (engine === 'postgresql' || engine === 'postgres') && /^(TEXT|JSONB?)$/.test(type)
+  const pgLiteral = (engine === 'postgresql' || engine === 'postgres' || engine === 'highgo') && /^(TEXT|JSONB?)$/.test(type)
   if (large.test(type) && !pgLiteral && !(engine === 'sqlite' && type === 'TEXT')) return options
   options.push('literal')
   if (!key && nullable) options.push('null')
   if (datetime.test(type)) options.push('now')
   if ((type === 'Date' || type === 'DATE') &&
-      ['sqlite', 'h2', 'postgres', 'postgresql', 'opengauss', 'opengauss-b', 'gaussdb', 'gaussdb-b', 'kingbase', 'vastbase', 'clickhouse', 'db2', 'doris', 'dm'].includes(engine))
+      ['sqlite', 'h2', 'postgres', 'postgresql', 'highgo', 'opengauss', 'opengauss-b', 'gaussdb', 'gaussdb-b', 'kingbase', 'vastbase', 'clickhouse', 'db2', 'doris', 'dm'].includes(engine))
     options.push('today')
   if (key && (
-    (integer.test(type) && ['mysql', 'mariadb', 'tidb', 'oceanbase', 'opengauss-b', 'gaussdb', 'gaussdb-b', 'sqlite', 'h2', 'sqlserver', 'db2', 'postgresql', 'postgres', 'iris'].includes(engine)) ||
+    (integer.test(type) && ['mysql', 'mariadb', 'tidb', 'oceanbase', 'opengauss-b', 'gaussdb', 'gaussdb-b', 'sqlite', 'h2', 'sqlserver', 'db2', 'postgresql', 'postgres', 'highgo', 'iris'].includes(engine)) ||
     (engine === 'dm' && /^(?:INT|INTEGER|BIGINT)$/.test(type)) ||
-    (engine === 'oracle' && type === 'NUMBER' && field.scale === '0')
+    ((engine === 'oracle' || engine === 'yashandb') && type === 'NUMBER' && field.scale === '0')
   )) options.push('identity')
   return options
 }
@@ -184,7 +188,7 @@ function identifierIssue(engine: string, name: string) {
   if (invalidIdentifier(name)) return '名称不能留空，不能含首尾空白、换行或反斜杠'
   const max = maxNameSize(engine)
   if (max && Array.from(name).length > max) return `名称不能超过 ${max} 个字符`
-  if (['postgres', 'postgresql', 'opengauss', 'opengauss-b', 'gaussdb', 'gaussdb-b', 'vastbase'].includes(engine) &&
+  if (['postgres', 'postgresql', 'highgo', 'opengauss', 'opengauss-b', 'gaussdb', 'gaussdb-b', 'vastbase'].includes(engine) &&
       new TextEncoder().encode(name).length > 63) return '名称的 UTF-8 长度不能超过 63 字节'
   return ''
 }
@@ -192,6 +196,10 @@ function identifierIssue(engine: string, name: string) {
 function literal(engine: string, field: Field): string {
   const { type, value } = field
   if (/[\u0000-\u001f\u007f\\]/u.test(value)) throw new Error('默认值不能含控制字符或反斜杠')
+  if (engine === 'yashandb') {
+    if (!value) throw new Error('崖山默认模式将空字符串视为 NULL，请调整默认值')
+    if (type === 'DATE' || type === 'TIMESTAMP') return yashanDateSQL(value, type === 'DATE')
+  }
   if (integer.test(type)) {
     if (!/^-?\d+$/.test(value)) throw new Error('请填写整数默认值')
     const unsigned = type.startsWith('U') || (engine === 'sqlserver' && type === 'TINYINT')
@@ -248,7 +256,7 @@ function defaultSQL(engine: string, field: Field) {
     case 'literal': return ' DEFAULT ' + literal(engine, field)
     case 'null': return ' DEFAULT NULL'
     case 'now': return ' DEFAULT ' + (engine === 'clickhouse' ? 'now()' : engine === 'db2' ? 'CURRENT TIMESTAMP' :
-      engine === 'oracle' ? 'SYSTIMESTAMP' : engine === 'gbase' ? 'CURRENT YEAR TO SECOND' : 'CURRENT_TIMESTAMP')
+      engine === 'oracle' || engine === 'yashandb' ? 'SYSTIMESTAMP' : engine === 'gbase' ? 'CURRENT YEAR TO SECOND' : 'CURRENT_TIMESTAMP')
     case 'today': return ' DEFAULT ' + (engine === 'clickhouse' ? 'today()' : engine === 'db2' ? 'CURRENT DATE' : 'CURRENT_DATE')
     case 'identity':
       if (engine === 'sqlite') return ' PRIMARY KEY AUTOINCREMENT'
@@ -403,12 +411,12 @@ export type TableChange = {
 
 const relational = new Set([
   'mysql', 'mariadb', 'tidb', 'oceanbase', 'sqlite', 'h2', 'duckdb', 'db2', 'oracle', 'sqlserver',
-  'opengauss', 'opengauss-b', 'postgresql', 'postgres', 'kingbase', 'gaussdb', 'gaussdb-b', 'dm', 'iris',
+  'opengauss', 'opengauss-b', 'postgresql', 'postgres', 'highgo', 'kingbase', 'gaussdb', 'gaussdb-b', 'dm', 'iris', 'yashandb',
 ])
-const renameColumn = new Set(['db2', 'h2', 'duckdb', 'oracle', 'opengauss', 'opengauss-b', 'gaussdb', 'gaussdb-b', 'postgresql', 'postgres', 'dm'])
+const renameColumn = new Set(['db2', 'h2', 'duckdb', 'oracle', 'yashandb', 'opengauss', 'opengauss-b', 'gaussdb', 'gaussdb-b', 'postgresql', 'postgres', 'highgo', 'dm'])
 const fold = (s: string) => s.normalize('NFC').toLowerCase()
 const mysqlFamily = new Set(['mysql', 'mariadb', 'tidb', 'oceanbase'])
-const pgFamily = new Set(['postgresql', 'postgres', 'opengauss', 'opengauss-b', 'gaussdb', 'gaussdb-b', 'kingbase'])
+const pgFamily = new Set(['postgresql', 'postgres', 'highgo', 'opengauss', 'opengauss-b', 'gaussdb', 'gaussdb-b', 'kingbase'])
 
 export function newChange(engine: string, selected: string[] = []): TableChange {
   return {
@@ -508,7 +516,7 @@ export function operationIssue(target: ChangeTarget, kind: ChangeKind,
   if (kind === 'comment' || kind === 'tableComment') {
     if (kind === 'comment' && description?.message?.includes('已省略全部字段注释'))
       return '字段注释过大，当前未加载，请手动核对原始注释'
-    if (!standard && !mysqlFamily.has(engine) && !pgFamily.has(engine) && !['h2', 'oracle', 'dm', 'db2', 'sqlserver', 'clickhouse'].includes(engine))
+    if (!standard && !mysqlFamily.has(engine) && !pgFamily.has(engine) && !['h2', 'oracle', 'yashandb', 'dm', 'db2', 'sqlserver', 'clickhouse'].includes(engine))
       return '此方言没有可用的注释变更模板'
     if (kind === 'tableComment') return ''
   }
@@ -531,7 +539,7 @@ export function operationIssue(target: ChangeTarget, kind: ChangeKind,
       return '修改字段需要完整的原生建表语句，以保留原有列属性'
     return ''
   }
-  if (standard || kind === 'comment' || pgFamily.has(engine) || ['sqlserver', 'oracle', 'dm', 'db2', 'h2', 'duckdb'].includes(engine)) return ''
+  if (standard || kind === 'comment' || pgFamily.has(engine) || ['sqlserver', 'oracle', 'yashandb', 'dm', 'db2', 'h2', 'duckdb'].includes(engine)) return ''
   return '此方言修改字段定义需手动核对类型和特殊属性'
 }
 
@@ -698,7 +706,7 @@ export function buildChangeDDL(target: ChangeTarget, change: TableChange, ids: I
       return fail('非空字段需提供有效默认值，以兼容已有数据')
     const definition = columnDefinition(engine, field, ids, true)
     if (definition.issue) return definition
-    if (engine === 'oracle') return alter('ADD (' + definition.sql + ')')
+    if (engine === 'oracle' || engine === 'yashandb') return alter('ADD (' + definition.sql + ')')
     if (engine === 'hive') return alter('ADD COLUMNS (' + definition.sql + ')')
     return alter((engine === 'sqlserver' ? 'ADD ' : 'ADD COLUMN ') + definition.sql)
   }
@@ -764,7 +772,7 @@ export function buildChangeDDL(target: ChangeTarget, change: TableChange, ids: I
       }
       return alter(prefix + definition + ' ' + constraint)
     }
-    if (engine === 'oracle' || engine === 'dm') return alter('MODIFY (' + col + ' ' + (changingType ? type.sql : constraint) + ')')
+    if (engine === 'oracle' || engine === 'dm' || engine === 'yashandb') return alter('MODIFY (' + col + ' ' + (changingType ? type.sql : constraint) + ')')
     return alter(prefix + (changingType ? 'SET DATA TYPE ' + type.sql : nullable ? 'DROP NOT NULL' : 'SET NOT NULL'))
   }
 
@@ -785,7 +793,7 @@ export function buildChangeDDL(target: ChangeTarget, change: TableChange, ids: I
   }
   // SQLite attaches the schema to the index only. PostgreSQL-family
   // databases derive the index schema from the qualified table.
-  const qualifiedIndex = ['sqlite', 'oracle', 'db2', 'h2', 'dm'].includes(engine)
+  const qualifiedIndex = ['sqlite', 'oracle', 'yashandb', 'db2', 'h2', 'dm'].includes(engine)
   const indexName = qualifiedIndex ? ids.qualified(engine, { ...table, name: index.name }) : quoteName(index.name)
   const on = engine === 'sqlite' ? quoteName(table.name) : name
   const keys = index.columns.map(quoteName).join(', ')

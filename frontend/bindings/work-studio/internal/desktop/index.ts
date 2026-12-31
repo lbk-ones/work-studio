@@ -9,6 +9,9 @@ export {
 export type {
     AgentRelease,
     DatabaseInsertPage,
+    DatabaseRelationDrawing,
+    DatabaseRelationLink,
+    DatabaseRelationNode,
     DatabaseScript,
     DesktopInfo,
     UpdateInfo

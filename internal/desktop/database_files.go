@@ -25,8 +25,8 @@ func (s *Service) databaseExportPath(name, format string) (string, error) {
 }
 
 func (s *Service) DatabaseExport(ctx context.Context, req studio.DatabaseExport) (*studio.DatabaseFileProgress, error) {
-	if req.Options.Format != "csv" && req.Options.Format != "json" {
-		return nil, errors.New("请选择 CSV 或 JSON 文件格式")
+	if req.Options.Format != "csv" && req.Options.Format != "json" && req.Options.Format != "xlsx" {
+		return nil, errors.New("请选择 CSV、JSON 或 Excel 文件格式")
 	}
 	path, err := s.databaseExportPath(req.Name, req.Options.Format)
 	if err != nil || path == "" {
@@ -38,25 +38,50 @@ func (s *Service) DatabaseExport(ctx context.Context, req studio.DatabaseExport)
 
 // Native file dialogs authorize a single file. The webview can identify that
 // file later by token, but cannot supply an arbitrary local filesystem path.
-func (s *Service) DatabasePreview(options dbfile.Options) (*studio.DatabasePreview, error) {
-	if options.Format != "csv" && options.Format != "json" {
-		return nil, errors.New("请选择 CSV 或 JSON 文件格式")
-	}
-	filter := "*.csv;*.tsv;*.txt"
-	if options.Format == "json" {
-		filter = "*.json"
+func (s *Service) DatabasePreview(ctx context.Context, options dbfile.Options) (*studio.DatabasePreview, error) {
+	filter := map[string]string{"csv": "*.csv;*.tsv;*.txt", "json": "*.json", "xlsx": "*.xlsx"}[options.Format]
+	if filter == "" {
+		return nil, errors.New("请选择 CSV、JSON 或 Excel 文件格式")
 	}
 	path, err := dialogSelection(s.app.Dialog.OpenFile().SetTitle("选择导入文件").AddFilter(strings.ToUpper(options.Format), filter).
 		CanChooseFiles(true).CanChooseDirectories(false).AttachToWindow(s.window).PromptForSingleSelection())
 	if err != nil || path == "" {
 		return nil, err
 	}
-	src, view, err := studio.PreviewDatabaseFile(path, options)
+	source, view, err := studio.PreviewDatabaseFileContext(ctx, path, options)
 	if err != nil {
 		return nil, err
 	}
+	return s.rememberPreview(ctx, "", source, view)
+}
+
+// A worksheet change uses the existing file grant. The previous preview
+// remains usable if reading the new sheet fails or the request is cancelled.
+func (s *Service) DatabasePreviewSheet(ctx context.Context, token, sheet string, header bool) (*studio.DatabasePreview, error) {
+	s.fileMu.Lock()
+	source := s.dbSources[token]
+	s.fileMu.Unlock()
+	if source == nil {
+		return nil, errors.New("预览已失效，请重新选择 Excel 文件")
+	}
+	next, view, err := source.PreviewSheet(ctx, sheet, header)
+	if err != nil {
+		return nil, err
+	}
+	return s.rememberPreview(ctx, token, next, view)
+}
+
+func (s *Service) rememberPreview(ctx context.Context, parent string, src *studio.DatabaseSource, view studio.DatabasePreview) (*studio.DatabasePreview, error) {
 	s.fileMu.Lock()
 	defer s.fileMu.Unlock()
+	// A large sheet can finish after the dialog was closed. Do not
+	// create a new grant for a cancelled or already forgotten preview.
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if parent != "" && s.dbSources[parent] == nil {
+		return nil, errors.New("预览已失效，请重新选择 Excel 文件")
+	}
 	if s.dbSources == nil {
 		s.dbSources = make(map[string]*studio.DatabaseSource)
 	}

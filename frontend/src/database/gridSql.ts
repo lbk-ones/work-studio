@@ -2,6 +2,7 @@ import type { Cell, Column, DBObject } from './api'
 import { dialect, forceQuote, qualified, quote } from './dialect.ts'
 import { numericColumn, type GridSort, type SortDirection } from './grid.ts'
 import { generated } from './gridEdit.ts'
+import { yashanLob, yashanTypedLiteral } from './yashan.ts'
 
 // Only offer a SELECT list for unambiguous column names. Expressions remain
 // valid in the free-form ORDER BY box but are never copied into SELECT.
@@ -64,6 +65,10 @@ export function literal(engine: string, column: Column, value: Cell | undefined,
   if (value === undefined || (truncated && value?.endsWith('…[已截断]')))
     throw new Error('选区有缺失或截断的值，请缩小查询范围后重新复制')
   if (value === null) return 'NULL'
+  if (engine === 'yashandb') {
+    const typed = yashanTypedLiteral(column, value)
+    if (typed) return typed
+  }
   const language = dialect(engine).language
   const pg = language === 'postgresql' || language === 'opengauss' || language === 'opengauss-b'
   const mysql = language === 'mysql' || language === 'mariadb' || language === 'tidb'
@@ -108,6 +113,7 @@ export function literal(engine: string, column: Column, value: Cell | undefined,
 // after rendering each cell according to its column type and SQL dialect.
 export function copyInClause(engine: string, columns: Column[], rows: Cell[][], truncated = false): string {
   if (!columns.length || !rows.length) throw new Error('请先选择要复制的单元格')
+  if (engine === 'yashandb' && columns.some(yashanLob)) throw new Error('崖山大对象不支持 IN 比较，请使用按选区筛选')
   const tuple = columns.length > 1
   if (tuple && engine === 'sqlserver') throw new Error('SQL Server 不支持多列 IN 子句，请只选择一列')
   const prefix = tuple && engine === 'sqlite' ? 'IN (VALUES ' : 'IN ('

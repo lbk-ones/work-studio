@@ -24,6 +24,7 @@ export interface BatchMessages {
 export interface Result {
   id: number
   sql: string
+  requestedJSONPlan?: boolean
   messages?: BatchMessages
   lane?: string // Physical owner at execution time, retained across tab switches.
   references?: string[][]

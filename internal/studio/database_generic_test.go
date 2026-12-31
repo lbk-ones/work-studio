@@ -37,9 +37,7 @@ func genericTestDrivers(t *testing.T) func(*testing.T) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cache := os.Getenv("WORK_STUDIO_DATABASE_TEST_CACHE"); cache != "" {
-		seedDatabaseTestDrivers(t, cache, build)
-	}
+	seedDatabaseTestDriver(t, build, genericTestH2)
 	drivers, err := dbdrivers.New(build)
 	if err != nil {
 		t.Fatal(err)

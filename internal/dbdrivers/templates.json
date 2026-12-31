@@ -1,6 +1,9 @@
 {
   "protocols": {
     "builtin": { "tls": true },
+    "taosws": {},
+    "iotdb": {},
+    "yasdb": {},
     "duckdb": { "file": true },
     "trino": { "tls": true },
     "mysql": {
@@ -68,6 +71,7 @@
   },
   "dialects": {
     "duckdb": { "namespace": "both", "quote": "\"" },
+    "iotdb": { "namespace": "catalog", "quote": "\"", "formatter": "sql" },
     "trino": { "namespace": "both", "quote": "\"" },
     "sql": {
       "namespace": "schema",
@@ -182,10 +186,14 @@
   },
   "folders": {
     "relations": [],
+    "yashandb": ["FUNCTION", "PROCEDURE", "TRIGGER", "SEQUENCE", "INDEX", "USER", "TABLESPACE"],
+    "tdengine": ["SUPER TABLE", "FUNCTION", "NODE"],
+    "iotdb": ["FUNCTION", "NODE"],
     "duckdb": ["INDEX", "SEQUENCE", "FUNCTION", "EXTENSION"],
     "trino": ["FUNCTION", "NODE"],
     "generic": ["FUNCTION", "PROCEDURE", "BUILTIN TYPE"],
     "routines": ["FUNCTION", "PROCEDURE", "TRIGGER", "BUILTIN TYPE"],
+    "cockroachdb": ["INDEX", "SEQUENCE", "FUNCTION", "ROLE"],
     "pg": ["MATERIALIZED VIEW", "FUNCTION", "PROCEDURE", "TRIGGER", "SEQUENCE", "INDEX", "ROLE", "TABLESPACE"],
     "postgresql": ["FOREIGN TABLE", "MATERIALIZED VIEW", "FUNCTION", "PROCEDURE", "TRIGGER", "SEQUENCE", "INDEX", "TYPE", "EXTENSION", "ROLE", "TABLESPACE"],
     "mysql": ["FUNCTION", "PROCEDURE", "TRIGGER", "EVENT", "INDEX", "CHARACTER SET", "COLLATION"],
@@ -285,6 +293,85 @@
       ]
     },
     {
+      "id": "cockroachdb",
+      "name": "CockroachDB",
+      "aliases": "crdb cockroach",
+      "globals": { "ROLE": "server" },
+      "scope": "databaseSchema",
+      "protocol": "postgresql",
+      "worker": "postgresql",
+      "dialect": "postgresql",
+      "folders": "cockroachdb",
+      "snippets": "postgresql",
+      "database": "defaultdb",
+      "placeholder": "defaultdb",
+      "drivers": [
+        {
+          "name": "CockroachDB · pgJDBC",
+          "class": "org.postgresql.Driver",
+          "prefix": "jdbc:postgresql://",
+          "port": 26257,
+          "kind": "compatible",
+          "detail": "使用 PostgreSQL 协议连接 CockroachDB SQL 端口。远程连接请启用 TLS 并信任数据库 CA",
+          "coordinate": "org.postgresql:postgresql",
+          "versions": ["42.7.15", "42.5.7"]
+        }
+      ]
+    },
+    {
+      "id": "tdengine",
+      "name": "TDengine",
+      "aliases": "涛思 时序 taos tsdb",
+      "user": "root",
+      "globals": { "NODE": "server" },
+      "scope": "database",
+      "protocol": "taosws",
+      "dialect": "mysql",
+      "folders": "tdengine",
+      "snippets": "tdengine",
+      "analytical": true,
+      "omitUpdate": true,
+      "drivers": [
+        {
+          "name": "TDengine · WebSocket",
+          "class": "com.taosdata.jdbc.ws.WebSocketDriver",
+          "prefix": "jdbc:TAOS-WS://",
+          "port": 6041,
+          "kind": "native",
+          "detail": "TDengine 3.x 的 taosAdapter WebSocket 端口，无需本机动态库。当前预设使用明文连接，建议本机或可信网络内中转",
+          "coordinate": "com.taosdata.jdbc:taos-jdbcdriver",
+          "versions": ["3.10.1", "3.8.5"]
+        }
+      ]
+    },
+    {
+      "id": "iotdb",
+      "name": "Apache IoTDB",
+      "aliases": "时序 物联网 iotdb table",
+      "user": "root",
+      "globals": { "NODE": "server" },
+      "scope": "database",
+      "protocol": "iotdb",
+      "dialect": "iotdb",
+      "parser": "sql",
+      "folders": "iotdb",
+      "snippets": "iotdb",
+      "analytical": true,
+      "omitUpdate": true,
+      "drivers": [
+        {
+          "name": "Apache IoTDB · 表模型",
+          "class": "org.apache.iotdb.jdbc.IoTDBDriver",
+          "prefix": "jdbc:iotdb://",
+          "port": 6667,
+          "kind": "native",
+          "detail": "IoTDB 2.x 表模型，使用 DataNode 的 RPC 端口。当前预设使用明文连接，建议本机或可信网络内中转",
+          "coordinate": "org.apache.iotdb:iotdb-jdbc",
+          "versions": ["2.0.12", "2.0.11"]
+        }
+      ]
+    },
+    {
       "id": "duckdb",
       "globals": { "EXTENSION": "server" },
       "scope": "catalogs",
@@ -335,6 +422,158 @@
       }]
     },
     {
+      "id": "qdrant",
+      "name": "Qdrant",
+      "aliases": "向量 相似度 ANN",
+      "workspace": "vector",
+      "protocol": "builtin",
+      "scope": "database",
+      "dialect": "sql",
+      "folders": "relations",
+      "snippets": "generic",
+      "analytical": true,
+      "database": "",
+      "drivers": [{ "name": "Qdrant", "kind": "builtin", "versions": ["builtin"], "port": 6333, "prefix": "", "detail": "REST API，密码栏可填 API Key，支持集合与稠密向量检索" }]
+    },
+    {
+      "id": "milvus",
+      "name": "Milvus",
+      "aliases": "向量 zilliz",
+      "workspace": "vector",
+      "protocol": "builtin",
+      "scope": "database",
+      "dialect": "sql",
+      "folders": "relations",
+      "snippets": "generic",
+      "analytical": true,
+      "database": "default",
+      "drivers": [{ "name": "Milvus", "kind": "builtin", "versions": ["builtin"], "port": 19530, "prefix": "", "detail": "REST v2 端口，按所选数据库浏览集合与搜索稠密向量" }]
+    },
+    {
+      "id": "neo4j",
+      "name": "Neo4j",
+      "aliases": "图数据库 cypher graph",
+      "workspace": "graph",
+      "protocol": "builtin",
+      "scope": "database",
+      "dialect": "sql",
+      "folders": "relations",
+      "snippets": "generic",
+      "analytical": true,
+      "database": "neo4j",
+      "user": "neo4j",
+      "drivers": [{ "name": "Neo4j", "kind": "builtin", "versions": ["builtin"], "port": 7474, "prefix": "", "detail": "HTTP Query API v2，推荐 Neo4j 5.26+。只读图浏览与 Cypher 检索" }]
+    },
+    {
+      "id": "highgo",
+      "name": "HighGo 瀚高",
+      "aliases": "hgdb 瀚高数据库 highgo",
+      "scope": "databaseSchema",
+      "protocol": "postgresql",
+      "worker": "postgresql",
+      "globals": { "EXTENSION": "database", "ROLE": "server", "TABLESPACE": "storage" },
+      "dialect": "postgresql",
+      "folders": "postgresql",
+      "snippets": "postgresql",
+      "database": "highgo",
+      "user": "highgo",
+      "drivers": [
+        {
+          "name": "HighGo · HgdbJdbc",
+          "class": "com.highgo.jdbc.Driver",
+          "prefix": "jdbc:highgo://",
+          "port": 5866,
+          "kind": "native",
+          "detail": "瀚高官方 JDBC 驱动，面向 PostgreSQL 兼容模式",
+          "coordinate": "com.highgo:HgdbJdbc",
+          "versions": ["6.2.5", "6.2.4"]
+        }
+      ]
+    },
+    {
+      "id": "yashandb",
+      "name": "YashanDB 崖山",
+      "aliases": "yasdb 崖山数据库",
+      "scope": "schema",
+      "protocol": "yasdb",
+      "globals": { "USER": "server", "TABLESPACE": "storage" },
+      "dialect": "plsql",
+      "folders": "yashandb",
+      "snippets": "yashandb",
+      "keywords": "LIMIT OFFSET IDENTITY",
+      "types": "RAW VARCHAR2 NVARCHAR2 NUMBER CLOB BLOB",
+      "builtin": "hextoraw all_tab_columns dbms_lob systimestamp",
+      "placeholder": "单库可留空，使用默认数据库",
+      "drivers": [
+        {
+          "name": "YashanDB JDBC",
+          "class": "com.yashandb.jdbc.Driver",
+          "prefix": "jdbc:yasdb://",
+          "port": 1688,
+          "kind": "native",
+          "detail": "崖山官方 JDBC 驱动，单机单库使用默认库",
+          "coordinate": "com.yashandb:yashandb-jdbc",
+          "versions": ["1.10.19", "1.9.27"]
+        }
+      ]
+    },
+    {
+      "id": "kafka",
+      "name": "Apache Kafka",
+      "aliases": "kafka broker 消息",
+      "workspace": "middleware",
+      "protocol": "builtin",
+      "scope": "database",
+      "dialect": "sql",
+      "folders": "relations",
+      "snippets": "generic",
+      "analytical": true,
+      "database": "",
+      "drivers": [{ "name": "Apache Kafka", "kind": "builtin", "versions": ["builtin"], "port": 9092, "prefix": "", "detail": "连接单个 Broker 读取主题和集群元数据，SASL/PLAIN 仅在 TLS 下使用" }]
+    },
+    {
+      "id": "nacos",
+      "name": "Nacos",
+      "aliases": "配置 注册中心",
+      "workspace": "middleware",
+      "protocol": "builtin",
+      "scope": "database",
+      "dialect": "sql",
+      "folders": "relations",
+      "snippets": "generic",
+      "analytical": true,
+      "database": "public",
+      "drivers": [{ "name": "Nacos", "kind": "builtin", "versions": ["builtin"], "port": 8848, "prefix": "", "detail": "连接 3.x 的管理 API，默认命名空间 public" }]
+    },
+    {
+      "id": "rabbitmq",
+      "name": "RabbitMQ",
+      "aliases": "rabbit 队列 AMQP",
+      "workspace": "middleware",
+      "protocol": "builtin",
+      "scope": "database",
+      "dialect": "sql",
+      "folders": "relations",
+      "snippets": "generic",
+      "analytical": true,
+      "database": "/",
+      "drivers": [{ "name": "RabbitMQ", "kind": "builtin", "versions": ["builtin"], "port": 15672, "prefix": "", "detail": "管理插件 HTTP 端口，默认虚拟主机 /" }]
+    },
+    {
+      "id": "rocketmq",
+      "name": "Apache RocketMQ",
+      "aliases": "rocket 消息 namesrv",
+      "workspace": "middleware",
+      "protocol": "builtin",
+      "scope": "database",
+      "dialect": "sql",
+      "folders": "relations",
+      "snippets": "generic",
+      "analytical": true,
+      "database": "",
+      "drivers": [{ "name": "Apache RocketMQ", "kind": "builtin", "versions": ["builtin"], "port": 9876, "prefix": "", "detail": "连接 NameServer，仅读主题路由和集群信息，当前仅支持匿名" }]
+    },
+    {
       "id": "mongodb",
       "name": "MongoDB",
       "protocol": "builtin",
@@ -359,6 +598,20 @@
       "drivers": [{ "name": "Redis", "kind": "builtin", "versions": ["builtin"], "port": 6379, "prefix": "" }]
     },
     {
+      "id": "valkey",
+      "name": "Valkey",
+      "aliases": "redis resp",
+      "client": "redis",
+      "protocol": "builtin",
+      "scope": "database",
+      "dialect": "sql",
+      "folders": "relations",
+      "snippets": "generic",
+      "analytical": true,
+      "database": "0",
+      "drivers": [{ "name": "Valkey", "kind": "builtin", "versions": ["builtin"], "port": 6379, "prefix": "" }]
+    },
+    {
       "id": "influxdb",
       "name": "InfluxDB",
       "protocol": "builtin",
@@ -381,6 +634,20 @@
       "analytical": true,
       "database": "",
       "drivers": [{ "name": "Elasticsearch", "kind": "builtin", "versions": ["builtin"], "port": 9200, "prefix": "" }]
+    },
+    {
+      "id": "opensearch",
+      "name": "OpenSearch",
+      "aliases": "搜索 dsl",
+      "client": "elasticsearch",
+      "protocol": "builtin",
+      "scope": "database",
+      "dialect": "sql",
+      "folders": "relations",
+      "snippets": "generic",
+      "analytical": true,
+      "database": "",
+      "drivers": [{ "name": "OpenSearch", "kind": "builtin", "versions": ["builtin"], "port": 9200, "prefix": "" }]
     },
     {
       "id": "h2",
@@ -528,6 +795,31 @@
           "coordinate": "org.apache.arrow:flight-sql-jdbc-driver",
           "versions": ["20.0.0", "18.3.0"],
           "protocol": "flight"
+        }
+      ]
+    },
+    {
+      "id": "selectdb",
+      "name": "SelectDB",
+      "aliases": "飞轮 select db selectdb cloud",
+      "scope": "catalogDatabase",
+      "globals": { "ROLE": "server" },
+      "protocol": "mysql",
+      "worker": "doris",
+      "dialect": "doris",
+      "folders": "catalogDatabase",
+      "snippets": "doris",
+      "analytical": true,
+      "drivers": [
+        {
+          "name": "SelectDB · MySQL Connector/J",
+          "class": "com.mysql.cj.jdbc.Driver",
+          "prefix": "jdbc:mysql://",
+          "port": 9030,
+          "kind": "compatible",
+          "detail": "填写 SelectDB 的 MySQL 查询地址和实际端口，使用 Doris 兼容元数据",
+          "coordinate": "com.mysql:mysql-connector-j",
+          "versions": ["9.7.0", "8.4.0"]
         }
       ]
     },

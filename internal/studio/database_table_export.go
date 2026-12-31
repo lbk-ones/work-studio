@@ -15,7 +15,7 @@ import (
 func (s *Studio) DatabaseExportTables(ctx context.Context, path, id, catalog, schema string, render DatabaseInsertRenderer, report func(DatabaseFileProgress)) (DatabaseFileProgress, error) {
 	return s.exportDatabaseFile(ctx, path, id, report, func(ctx context.Context, t *databaseTransfer, file *os.File) error {
 		tables, err := listExportTables(t.session.engine, catalog, schema, func(req p.DBRequest) (p.DBResponse, error) {
-			return s.DatabaseRun(ctx, id, req)
+			return t.fileRequest(ctx, id, req)
 		})
 		if err != nil {
 			return err
@@ -103,7 +103,7 @@ func (t *databaseTransfer) exportTables(ctx context.Context, file *os.File, tabl
 
 func (t *databaseTransfer) exportInsertTable(ctx context.Context, file *os.File, table p.DBObject, folder bool, render DatabaseInsertRenderer) error {
 	id := t.progress.SessionID
-	info, err := t.studio.DatabaseRun(ctx, id, p.DBRequest{
+	info, err := t.fileRequest(ctx, id, p.DBRequest{
 		Action: "describe", Catalog: table.Catalog, Schema: table.Schema, Table: table.Name, ObjectType: table.Type,
 	})
 	if err != nil {

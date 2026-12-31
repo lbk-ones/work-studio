@@ -74,7 +74,7 @@ func encodeOpen(c Config) ([]byte, error) {
 		return nil, errFrame
 	}
 	w := startFrame(0, 1)
-	for _, s := range []string{c.Engine, c.Class, c.URL, c.Database, c.User, c.Password, c.TrustedCertificate} {
+	for _, s := range []string{dbdrivers.WorkerEngine(c.Engine), c.Class, c.URL, c.Database, c.User, c.Password, c.TrustedCertificate} {
 		w.str(s)
 	}
 	if c.ReadOnly {
@@ -95,6 +95,7 @@ func encodeOpen(c Config) ([]byte, error) {
 	namespace, quote := dbdrivers.Identifiers(c.Engine, "")
 	w.str(namespace)
 	w.str(quote)
+	w.str(c.Engine)
 	return w.finish()
 }
 func encodeCall(id uint32, r p.DBRequest) ([]byte, error) {
@@ -121,6 +122,44 @@ func encodeCall(id uint32, r p.DBRequest) ([]byte, error) {
 			return nil, errFrame
 		}
 		w.row(row)
+	}
+	// The stored SQL is never rewritten by the client. Older Agents ignore
+	// the optional JSON flag and return their usual table or text plan.
+	if r.Action == "explain" && r.ExplainJSON {
+		w.number(1)
+	}
+	if r.Action == "editRows" {
+		if len(r.Edits) > p.DatabasePageLimit || r.SQL != "" || len(r.Params)+len(r.Batch)+len(r.ParamTypes) != 0 {
+			return nil, errFrame
+		}
+		if r.ExpectTransaction {
+			w.number(1)
+		} else {
+			w.number(0)
+		}
+		w.number(len(r.Edits))
+		rows := 0
+		for _, edit := range r.Edits {
+			rows += len(edit.Rows)
+			if rows > p.DatabasePageLimit || len(edit.Rows) == 0 || len(edit.ParamTypes) > maxColumns {
+				return nil, errFrame
+			}
+			w.str(edit.SQL)
+			w.number(len(edit.ParamTypes))
+			for _, typ := range edit.ParamTypes {
+				w.str(typ)
+			}
+			w.number(len(edit.Rows))
+			for _, row := range edit.Rows {
+				count += len(row)
+				if count > maxCells || len(row) != len(edit.ParamTypes) {
+					return nil, errFrame
+				}
+				w.row(row)
+			}
+		}
+	} else if len(r.Edits) != 0 {
+		return nil, errFrame
 	}
 	return w.finish()
 }
@@ -290,6 +329,10 @@ func readReply(src io.Reader, id uint32, engine string, out *p.DBResponse) error
 	if r.flag() {
 		current, schemas := r.text(), r.flag()
 		template := dbdrivers.MetadataTemplate(engine)
+		template.GridEdits = !dbdrivers.Analytical(engine)
+		template.ExportedKeys = supportsExportedKeys(engine)
+		template.InstanceMonitor = dbdrivers.InstanceMonitorEngine(engine)
+		template.ScriptBatch = engine == "mysql" || engine == "postgresql"
 		out.Metadata = &template
 		for i, level := range template.Namespaces {
 			if level.Field == "context" {

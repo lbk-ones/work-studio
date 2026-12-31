@@ -9,7 +9,10 @@ import (
 )
 
 func TestRoundTrip(t *testing.T) {
-	for _, opt := range []Options{{Format: "json"}, {Format: "csv", Header: true}, {Format: "csv", Delimiter: ";"}, {Format: "csv", Header: true, Delimiter: "\t"}} {
+	for _, opt := range []Options{
+		{Format: "json"}, {Format: "csv", Header: true}, {Format: "csv", Delimiter: ";"}, {Format: "csv", Header: true, Delimiter: "\t"},
+		{Format: "xlsx", Header: true}, {Format: "xlsx"},
+	} {
 		var output bytes.Buffer
 		names := []string{"记录ID", "Text", "quoted \"name\""}
 		rows := [][]*string{

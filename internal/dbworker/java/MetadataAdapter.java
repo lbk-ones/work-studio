@@ -21,6 +21,11 @@ record MetadataAdapter(String engine, Reader catalogs, Reader schemas, Reader ta
         Reader dependencies = m -> {};
         switch (engine) {
             case "generic" -> objects = ObjectCatalog::jdbcRoutines;
+            case "tdengine","iotdb" -> {
+                tables = TimeSeries::tables;
+                columns = TimeSeries::columns;
+                objects = ObjectCatalog::timeSeries;
+            }
             case "postgresql" -> {
                 schemas = m -> Postgres.objects(m,true);
                 tables = m -> Postgres.objects(m,false);
@@ -51,7 +56,7 @@ record MetadataAdapter(String engine, Reader catalogs, Reader schemas, Reader ta
                 };
                 objects = engine.equals("duckdb") ? ObjectCatalog::duckdb : ObjectCatalog::trino;
             }
-            case "oracle","dm" -> objects = ObjectCatalog::oracle;
+            case "oracle","dm","yashandb" -> objects = ObjectCatalog::oracle;
             case "iris" -> {
                 // SQLUser is usable before its first table appears in getSchemas().
                 schemas = m -> m.jdbcSchemas(true);
@@ -113,6 +118,7 @@ record MetadataAdapter(String engine, Reader catalogs, Reader schemas, Reader ta
     Set<String> discover(DbSession db, String[] candidates, String version) {
         Set<String> kinds = new LinkedHashSet<>(Arrays.asList(candidates));
         switch (engine) {
+            case "tdengine", "iotdb" -> kinds.remove("VIEW");
             case "generic" -> {
                 DatabaseMetaData md = DbSession.optional(db.conn::getMetaData,null);
                 if (md != null) ObjectCatalog.filterJDBC(md,kinds);
@@ -219,6 +225,7 @@ record MetadataAdapter(String engine, Reader catalogs, Reader schemas, Reader ta
     String relationKind(String type, Set<String> kinds) {
         String kind = Objects.toString(type,"TABLE").toUpperCase(Locale.ROOT);
         if (kind.equals("FOREIGN TABLE") && kinds.contains(kind)) return kind;
+        if (kind.equals("SUPER TABLE") && kinds.contains(kind)) return kind;
         if (kind.equals("MATERIALIZED VIEW")) return kind;
         if (kind.equals("VIEW") || kind.endsWith(" VIEW")) return "VIEW";
         if (kind.equals("TABLE") || kind.endsWith(" TABLE") || kind.equals("GLOBAL TEMPORARY")
@@ -231,6 +238,8 @@ record MetadataAdapter(String engine, Reader catalogs, Reader schemas, Reader ta
     Set<String> definitionKinds() {
         return switch (engine) {
             case "oracle", "dm" -> Set.of("FUNCTION","PROCEDURE","TRIGGER","INDEX","SEQUENCE","PACKAGE","PACKAGE BODY","TYPE","SYNONYM");
+            // YashanDB 23.4 lists sequences, but GET_DDL('SEQUENCE') is not supported.
+            case "yashandb" -> Set.of("FUNCTION","PROCEDURE","TRIGGER","INDEX");
             case "postgresql" -> Set.of("FUNCTION","PROCEDURE","TRIGGER","INDEX","TYPE","EXTENSION");
             case "opengauss","gaussdb","vastbase","kingbase" -> Set.of("FUNCTION","PROCEDURE","TRIGGER","INDEX");
             case "mysql","oceanbase" -> Set.of("FUNCTION","PROCEDURE","TRIGGER","EVENT","INDEX");

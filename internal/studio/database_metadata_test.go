@@ -16,7 +16,7 @@ import (
 // and data access in each namespace, without falling back to the default.
 func TestDatabaseNamespaceIdentity(t *testing.T) {
 	cfg := databaseServerFixture(t, "")
-	if cfg.ReadOnly || cfg.Probe != "" || !slices.Contains([]string{"h2", "sqlite", "postgresql", "duckdb", "mysql", "mariadb"}, cfg.Engine) {
+	if cfg.ReadOnly || cfg.Probe != "" || !slices.Contains([]string{"h2", "sqlite", "postgresql", "highgo", "duckdb", "mysql", "mariadb"}, cfg.Engine) {
 		t.Skip("requires a disposable namespace fixture")
 	}
 	s, agent, _ := databaseTestAgent(t, agentruntime.DatabaseConfig{Enabled: true, FileAccess: true})
@@ -191,7 +191,7 @@ func TestDatabaseMetadata(t *testing.T) {
 	if len(info.Columns) != 1 || !strings.EqualFold(info.Columns[0].Name, "id") {
 		t.Fatalf("unexpected view columns: %+v", info.Columns)
 	}
-	if cfg.Engine == "postgresql" && (len(info.Dependencies) != 1 || info.Dependencies[0].Name != base.Name || info.Dependencies[0].Schema != base.Schema) {
+	if (cfg.Engine == "postgresql" || cfg.Engine == "highgo") && (len(info.Dependencies) != 1 || info.Dependencies[0].Name != base.Name || info.Dependencies[0].Schema != base.Schema) {
 		t.Errorf("view dependencies: %+v", info.Dependencies)
 	}
 	if slices.Contains(md.Kinds, "INDEX") {
@@ -206,7 +206,7 @@ func TestDatabaseMetadata(t *testing.T) {
 	switch cfg.Engine {
 	case "mysql", "mariadb":
 		body = " BEFORE INSERT ON " + table + " FOR EACH ROW SET NEW.id = NEW.id"
-	case "oracle", "dm":
+	case "oracle", "dm", "yashandb":
 		body = " BEFORE INSERT ON " + table + " BEGIN NULL; END;"
 	case "sqlserver":
 		body = " ON " + table + " AFTER INSERT AS BEGIN SET NOCOUNT ON END"
@@ -214,7 +214,7 @@ func TestDatabaseMetadata(t *testing.T) {
 		body = " NO CASCADE BEFORE INSERT ON " + table + " REFERENCING NEW AS n FOR EACH ROW SET n.id = n.id"
 	case "sqlite":
 		body = " BEFORE INSERT ON " + table + " BEGIN SELECT 1; END"
-	case "postgresql":
+	case "postgresql", "highgo":
 		if slices.Contains(md.Kinds, "TYPE") {
 			typeName := name + "_color"
 			d.create("CREATE TYPE "+typeName+" AS ENUM ('red','blue')", "DROP TYPE "+typeName)
@@ -231,7 +231,7 @@ func TestDatabaseMetadata(t *testing.T) {
 	}
 	if body != "" {
 		create := "CREATE TRIGGER " + trigger + body
-		if cfg.Engine == "postgresql" {
+		if cfg.Engine == "postgresql" || cfg.Engine == "highgo" {
 			d.create(create, "DROP TRIGGER "+trigger+" ON "+table)
 		} else {
 			d.exec(create)

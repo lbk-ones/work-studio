@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import ProductionCheck from './ProductionCheck.vue'
+import { useProductionCheck } from './useProductionCheck'
 import { computed, ref, watch } from 'vue'
 import { Check, X } from 'lucide-vue-next'
 import { keyTypes, validateKeyChange, type RedisChange, type RedisRow, type RedisType } from './redisKey'
@@ -43,8 +45,9 @@ const operation = computed<RedisChange>(() => {
   }
   return change
 })
+const { productionName, typedName, verified } = useProductionCheck(operation)
 function save() {
-  if (props.busy || props.saving) return
+  if (!verified.value || props.busy || props.saving) return
   error.value = validateKeyChange(operation.value)
   if (!error.value) emit('save', operation.value)
 }
@@ -97,11 +100,12 @@ function save() {
         <p>确定移除该成员？移除最后一个成员时，Redis 可能同时删除此键。</p>
         <pre>{{ row?.field ? row.field + ' · ' : '' }}{{ row?.value }}</pre>
       </template>
+      <ProductionCheck v-if="productionName" v-model="typedName" :name="productionName" :disabled="busy || saving" />
       <p v-if="error" role="alert">{{ error }}</p>
     </div>
     <footer>
       <el-button @click="emit('cancel')">取消</el-button>
-      <el-button native-type="submit" :type="op === 'remove' ? 'danger' : 'primary'" :loading="saving" :disabled="busy">
+      <el-button native-type="submit" :type="op === 'remove' ? 'danger' : 'primary'" :loading="saving" :disabled="busy || !verified">
         <Check :size="14" />{{ op === 'remove' ? '确认移除' : op === 'create' ? '创建键' : '保存' }}
       </el-button>
     </footer>

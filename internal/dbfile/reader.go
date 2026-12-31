@@ -4,6 +4,8 @@ package dbfile
 
 import (
 	"bufio"
+	"bytes"
+	"context"
 	"encoding/csv"
 	"encoding/json"
 	"errors"
@@ -11,6 +13,7 @@ import (
 	"io"
 	"strconv"
 	"strings"
+	"unicode/utf16"
 	"unicode/utf8"
 
 	"golang.org/x/text/encoding"
@@ -20,6 +23,9 @@ import (
 const (
 	maxRecord  = 3 << 20
 	maxColumns = 4096
+	// Bound reads for unterminated objects while allowing decoder lookahead
+	// and surrounding whitespace. InputOffset measures the object itself.
+	jsonReadBudget = maxRecord + (64 << 10)
 )
 
 type Options struct {
@@ -27,6 +33,7 @@ type Options struct {
 	Delimiter string `json:"delimiter"`
 	Header    bool   `json:"header"`
 	Protect   bool   `json:"protect"`
+	Sheet     string `json:"sheet,omitempty"`
 }
 
 func (o Options) delimiter() (rune, error) {
@@ -43,21 +50,59 @@ func (o Options) delimiter() (rune, error) {
 
 type Reader struct {
 	Columns   []string
+	ctx       context.Context
 	row       int
 	first     []*string
 	input     *io.LimitedReader
 	csv       *csv.Reader
 	json      *json.Decoder
+	xlsx      *sheetRows
 	positions map[string]int
 	ended     bool
 }
 
+type importInput struct {
+	context.Context
+	io.Reader
+}
+
+func (s importInput) Read(data []byte) (int, error) {
+	if err := s.Err(); err != nil {
+		return 0, err
+	}
+	return s.Reader.Read(data)
+}
+
 func NewReader(source io.Reader, opt Options) (*Reader, error) {
-	buffered := bufio.NewReaderSize(source, 64<<10)
+	return NewReaderContext(context.Background(), source, opt)
+}
+
+// Close releases the worksheet stream and any temporary shared-string index.
+// The caller continues to own the source reader.
+func (r *Reader) Close() error {
+	r.ended = true
+	if r.xlsx != nil {
+		return r.xlsx.close()
+	}
+	return nil
+}
+
+func NewReaderContext(ctx context.Context, source io.Reader, opt Options) (*Reader, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if opt.Format == "xlsx" {
+		book, err := OpenWorkbook(ctx, source)
+		if err != nil {
+			return nil, err
+		}
+		return book.Reader(opt)
+	}
+	buffered := bufio.NewReaderSize(importInput{ctx, source}, 64<<10)
 	if prefix, _ := buffered.Peek(3); string(prefix) == "\xef\xbb\xbf" {
 		_, _ = buffered.Discard(3)
 	}
-	r := &Reader{}
+	r := &Reader{ctx: ctx}
 	switch opt.Format {
 	case "csv":
 		delim, err := opt.delimiter()
@@ -86,8 +131,8 @@ func NewReader(source io.Reader, opt Options) (*Reader, error) {
 	case "json":
 		// encoding/json normally replaces invalid bytes with U+FFFD. Reject an
 		// invalid stream before any token can be normalized and later imported.
-		r.input = &io.LimitedReader{R: buffered, N: maxRecord}
-		r.json = json.NewDecoder(transform.NewReader(r.input, encoding.UTF8Validator))
+		r.input = &io.LimitedReader{R: buffered, N: jsonReadBudget}
+		r.json = json.NewDecoder(transform.NewReader(r.input, transform.Chain(encoding.UTF8Validator, jsonEscapes{})))
 		r.json.UseNumber()
 		if start, err := r.json.Token(); err != nil || start != json.Delim('[') {
 			return nil, jsonReadError(err, "JSON 需要是由行对象组成的数组")
@@ -99,12 +144,82 @@ func NewReader(source io.Reader, opt Options) (*Reader, error) {
 		r.positions = make(map[string]int)
 		var err error
 		r.first, err = r.object(true)
+		if r.input.N == 0 {
+			return nil, errors.New("单条 JSON 记录超过 3 MiB")
+		}
 		if err != nil {
 			return nil, fmt.Errorf("JSON 第一行无效: %w", err)
 		}
 	default:
-		return nil, errors.New("请选择 CSV 或 JSON")
+		return nil, errors.New("请选择 CSV、JSON 或 Excel")
 	}
+	return r.validateColumns()
+}
+
+// UTF8Validator cannot see malformed UTF-16 surrogate escapes: all their
+// bytes are ASCII. Check pairs before encoding/json replaces them with U+FFFD.
+// Consume escaped backslashes together, so literal \uXXXX text stays intact.
+type jsonEscapes struct{ transform.NopResetter }
+
+func (jsonEscapes) Transform(dst, src []byte, atEOF bool) (int, int, error) {
+	n := 0
+	for n < len(src) {
+		next := bytes.IndexByte(src[n:], '\\')
+		if next < 0 {
+			next = len(src) - n
+		}
+		k := copy(dst[n:], src[n:n+next])
+		n += k
+		if k < next {
+			return n, n, transform.ErrShortDst
+		}
+		if n == len(src) {
+			break
+		}
+		rest := src[n:]
+		width, err := jsonEscapeSize(rest)
+		if err != nil {
+			return n, n, err
+		}
+		if len(rest) < width {
+			if atEOF {
+				return n, n, errors.New("JSON 转义不完整或 UTF-16 转义未配对")
+			}
+			return n, n, transform.ErrShortSrc
+		}
+		if len(dst)-n < width {
+			return n, n, transform.ErrShortDst
+		}
+		n += copy(dst[n:], rest[:width])
+	}
+	return n, n, nil
+}
+
+func jsonEscapeSize(src []byte) (int, error) {
+	if len(src) < 2 || src[1] != 'u' {
+		return 2, nil
+	}
+	if len(src) < 6 {
+		return 6, nil
+	}
+	first, err := strconv.ParseUint(string(src[2:6]), 16, 16)
+	if err != nil {
+		return 0, errors.New("JSON 含无效的 Unicode 转义")
+	}
+	if !utf16.IsSurrogate(rune(first)) {
+		return 6, nil
+	}
+	if len(src) < 12 {
+		return 12, nil
+	}
+	second, err := strconv.ParseUint(string(src[8:12]), 16, 16)
+	if err != nil || src[6] != '\\' || src[7] != 'u' || utf16.DecodeRune(rune(first), rune(second)) == utf8.RuneError {
+		return 0, errors.New("JSON 含未配对的 UTF-16 转义")
+	}
+	return 12, nil
+}
+
+func (r *Reader) validateColumns() (*Reader, error) {
 	if len(r.Columns) == 0 {
 		return nil, errors.New("文件没有可导入的列")
 	}
@@ -215,6 +330,7 @@ func (r *Reader) object(first bool) ([]*string, error) {
 	if err != nil || start != json.Delim('{') {
 		return nil, jsonReadError(err, "每一行都需要是 JSON 对象")
 	}
+	offset := r.json.InputOffset() - 1
 	values := make([]*string, len(r.Columns))
 	seen := make(map[string]bool, len(r.Columns))
 	for r.json.More() {
@@ -260,6 +376,9 @@ func (r *Reader) object(first bool) ([]*string, error) {
 	if end, err := r.json.Token(); err != nil || end != json.Delim('}') {
 		return nil, jsonReadError(err, "JSON 行不完整")
 	}
+	if r.json.InputOffset()-offset > maxRecord {
+		return nil, errors.New("单条 JSON 记录超过 3 MiB")
+	}
 	if len(seen) != len(r.Columns) {
 		return nil, errors.New("行字段不完整，请显式填写 null")
 	}
@@ -270,6 +389,9 @@ func (r *Reader) Read() ([]*string, error) {
 	if r.ended {
 		return nil, io.EOF
 	}
+	if err := r.ctx.Err(); err != nil {
+		return nil, err
+	}
 	r.row++
 	if r.first != nil {
 		row := r.first
@@ -278,14 +400,16 @@ func (r *Reader) Read() ([]*string, error) {
 	}
 	var values []*string
 	var err error
-	if r.csv != nil {
+	if r.xlsx != nil {
+		values, err = r.xlsx.next(len(r.Columns))
+	} else if r.csv != nil {
 		var fields []string
 		fields, err = r.csvRecord()
 		if err == nil {
 			values = parseCSV(fields)
 		}
 	} else {
-		r.input.N = maxRecord
+		r.input.N = jsonReadBudget
 		if r.json.More() {
 			values, err = r.object(false)
 		} else {

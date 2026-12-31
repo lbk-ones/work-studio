@@ -198,3 +198,34 @@ func TestAbortCancelsHTTP(t *testing.T) {
 		t.Fatal("request not canceled")
 	}
 }
+
+func TestNativeSessionCancelledCursor(t *testing.T) {
+	for _, operation := range []string{"cancel", "abort", "close"} {
+		t.Run(operation, func(t *testing.T) {
+			life, stop := context.WithCancel(t.Context())
+			s := &Session{backend: newHTTP("127.0.0.1:1", agentwire.DatabaseEndpoint{}, nil),
+				life: life, stop: stop, pages: map[string]p.DBResponse{"c": table([]string{"id"}, [][]any{{"1"}})}}
+			defer s.Close()
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			switch operation {
+			case "cancel":
+				cancel()
+			case "abort":
+				s.Abort()
+			case "close":
+				s.Close()
+			}
+			page, err := s.Call(ctx, p.DBRequest{Action: "fetch", Cursor: "c"})
+			if !errors.Is(err, context.Canceled) || len(page.Rows) > 0 {
+				t.Fatalf("cancelled cursor returned data: %d row(s), err=%v", len(page.Rows), err)
+			}
+			if operation == "cancel" {
+				next, err := s.Call(t.Context(), p.DBRequest{Action: "fetch", Cursor: "c"})
+				if err != nil || len(next.Rows) != 1 {
+					t.Fatal("cancelled read consumed the cursor", err)
+				}
+			}
+		})
+	}
+}

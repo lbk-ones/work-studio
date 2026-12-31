@@ -38,6 +38,11 @@ final class Metadata {
             case "tables": adapter.tables().load(this); pageComments(); break;
             case "objects": new ObjectCatalog(this).load(adapter.objects()); pageComments(); break;
             case "describe": describe(); break;
+            case "importedKeys", "exportedKeys":
+                if (req.table.isEmpty() || (db.mysql ? catalog : schema).isEmpty())
+                    throw new SQLException("请选择具体数据库或模式中的表");
+                out.foreignKeys.addAll(new ForeignKeys(this,budget).load());
+                break;
             case "ddl": return new Definition(this).load();
             default: throw new SQLException("未知元数据操作");
         }
@@ -387,7 +392,8 @@ final class Metadata {
 
     void describe() throws SQLException {
         if (req.table.isEmpty()) throw new SQLException("缺少表名");
-        db.metadata.columns().load(this);
+        if (db.cockroach) Cockroach.columns(this);
+        else db.metadata.columns().load(this);
         if (out.columns.isEmpty()) throw new SQLException("未找到该对象的字段，请检查库名、模式和权限");
         if (req.action.equals("describe") && req.objectType.toUpperCase(Locale.ROOT).contains("VIEW")) {
             try {
@@ -417,7 +423,8 @@ final class Metadata {
 
     void importedKeys() throws SQLException {
         if (localMetadata() && !req.objectType.toUpperCase(Locale.ROOT).contains("VIEW")
-                && !db.engine.equals("clickhouse") && !db.engine.equals("hive") && !db.flight) {
+                && !db.engine.equals("clickhouse") && !db.engine.equals("hive") && !db.flight
+                && !db.engine.equals("tdengine") && !db.engine.equals("iotdb")) {
             try {
                 // Optional JDBC metadata must not discard the columns and
                 // indexes of a driver with no imported-key implementation.
@@ -433,6 +440,7 @@ final class Metadata {
     void jdbcColumns() throws SQLException {
         DatabaseMetaData md = db.conn.getMetaData();
         String cat = jdbcCatalog();
+        boolean connectorJ = db.engine.equals("mysql") && md.getClass().getName().startsWith("com.mysql.cj.");
         String owner = db.mysql || schema.isEmpty() ? null : schema;
         try (ResultSet rs = md.getColumns(cat,owner == null ? null : pattern(owner),pattern(req.table),"%")) {
             eachRow(rs,row -> {
@@ -471,6 +479,8 @@ final class Metadata {
                     int scale = row.getInt("DECIMAL_DIGITS");
                     if (!DbSession.optional(row::wasNull,true)) c.scale = scale;
                 }
+                if (connectorJ && c.scale == null) mysqlTime(c);
+                if (db.engine.equals("yashandb")) yashanTime(c,false);
                 if (db.engine.equals("sqlserver") && c.type!=null) {
                     if (c.type.toUpperCase(Locale.ROOT).endsWith(" IDENTITY")) {
                         c.type = c.type.substring(0,c.type.length()-9);
@@ -800,6 +810,42 @@ final class Metadata {
         if (base.equals("BPCHAR") || base.contains("CHARACTER") || base.contains(" ")) {
             col.type = JDBCType.valueOf(col.jdbcType).getName();
         }
+    }
+
+    // Connector/J 8.4, 9.7 and 26.10 leave DECIMAL_DIGITS null for
+    // temporal columns. COLUMN_SIZE includes a decimal point only when
+    // fractional seconds were declared. This is table metadata only.
+    static void mysqlTime(Column col) {
+        int whole;
+        if (col.jdbcType == Types.TIME && "TIME".equalsIgnoreCase(col.type)) whole = 8;
+        else if (col.jdbcType == Types.TIMESTAMP &&
+                ("DATETIME".equalsIgnoreCase(col.type) || "TIMESTAMP".equalsIgnoreCase(col.type))) whole = 19;
+        else return;
+        if (col.size == whole) col.scale = 0;
+        else if (col.size >= whole + 2 && col.size <= whole + 7)
+            col.scale = col.size - whole - 1;
+    }
+
+    // YashanDB 1.9 and 1.10 put TIMESTAMP precision in TYPE_NAME
+    // instead of DECIMAL_DIGITS. Query metadata uses vendor aliases and
+    // reports zero even for fractional values, so leave that scale unknown.
+    private static final Pattern YASHAN_TIME = Pattern.compile(
+        "TIMESTAMP(?:\\(([0-9])\\))?( WITH (?:LOCAL )?TIME ZONE)?", Pattern.CASE_INSENSITIVE);
+
+    static void yashanTime(Column col, boolean query) {
+        if (col.type == null) return;
+        if ("DATE".equalsIgnoreCase(col.type)) {
+            col.scale = 0;
+            return;
+        }
+        if ("TIMESTAMP_TZ".equalsIgnoreCase(col.type)) col.type = "TIMESTAMP WITH TIME ZONE";
+        if ("TIMESTAMP_LTZ".equalsIgnoreCase(col.type)) col.type = "TIMESTAMP WITH LOCAL TIME ZONE";
+        Matcher match = YASHAN_TIME.matcher(col.type);
+        if (!match.matches()) return;
+        col.jdbcType = " WITH TIME ZONE".equalsIgnoreCase(match.group(2))
+            ? Types.TIMESTAMP_WITH_TIMEZONE : Types.TIMESTAMP;
+        if (match.group(1) != null) col.scale = Integer.valueOf(match.group(1));
+        else if (query && Integer.valueOf(0).equals(col.scale)) col.scale = null;
     }
 
     static void readType(Column col) {

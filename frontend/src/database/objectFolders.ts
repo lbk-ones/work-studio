@@ -8,7 +8,7 @@ const labels = {
   COLLECTION: '集合', 'MONGO VIEW': '视图', 'MONGO INFO': '实例信息', KEY: '键', 'REDIS INFO': '运行信息', 'INFLUX INFO': '实例信息',
   'BUILTIN TYPE': '内置数据类型', DICTIONARY: '字典', DISK: '磁盘',
   'ES INDEX': '索引', ALIAS: '别名', NODE: '节点', MEASUREMENT: '测量', 'RETENTION POLICY': '保留策略',
-  TABLE: '表', VIEW: '视图', 'MATERIALIZED VIEW': '物化视图', 'FOREIGN TABLE': '外部表',
+  TABLE: '表', VIEW: '视图', 'MATERIALIZED VIEW': '物化视图', 'FOREIGN TABLE': '外部表', 'SUPER TABLE': '超级表',
   FUNCTION: '函数', PROCEDURE: '存储过程', TRIGGER: '触发器', SEQUENCE: '序列',
   INDEX: '索引', EVENT: '事件', PACKAGE: '程序包', SYNONYM: '同义词', TYPE: '类型',
   'PACKAGE BODY': '程序包体', 'DATABASE LINK': '数据库链接', USER: '用户', EXTENSION: '扩展', 'DATABASE ROLE': '数据库角色',

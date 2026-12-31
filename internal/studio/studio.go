@@ -36,6 +36,8 @@ type Studio struct {
 	agentSetupTasks     []*agentSetupJob
 	sshSessions         map[string]*sshSession
 	databaseProfileOps  map[string]bool
+	backups             *databaseBackups
+	assistant           databaseAssistant
 }
 
 func Open(root string, notify func()) (*Studio, error) {
@@ -91,6 +93,7 @@ func Open(root string, notify func()) (*Studio, error) {
 	}
 	s.agents.wg.Go(func() { s.maintainMetrics(s.agents.ctx) })
 	s.startRedisMonitor()
+	s.startDatabaseBackups()
 	return s, nil
 }
 
@@ -113,6 +116,8 @@ func (s *Studio) Close() {
 	}
 	s.pump()
 	s.mu.Unlock()
+	s.assistant.close()
+	s.stopDatabaseBackups()
 	s.stopRedisMonitor()
 	s.wg.Wait()
 	s.agents.close()
@@ -124,7 +129,7 @@ func (s *Studio) Close() {
 func (s *Studio) Busy() bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return len(s.jobs) > 0 || len(s.toolInstalls) > 0 || len(s.sshSessions) > 0 || s.agentDeployCancel != nil || s.agents.shellBusy() || s.agents.databaseBusy()
+	return len(s.jobs) > 0 || len(s.toolInstalls) > 0 || len(s.sshSessions) > 0 || s.agentDeployCancel != nil || s.agents.shellBusy() || s.agents.databaseBusy() || s.backupBusy()
 }
 
 // RestartWhenIdle reserves the idle engine until the updater hands off to the new process.
@@ -138,7 +143,7 @@ func (s *Studio) RestartWhenIdle(restart func() error) error {
 		s.mu.Unlock()
 		return fmt.Errorf("请先断开 SSH 或 Agent 终端会话，再重启更新")
 	}
-	if s.agents.databaseBusy() {
+	if s.agents.databaseBusy() || s.backupBusy() {
 		s.mu.Unlock()
 		return fmt.Errorf("请先断开数据库会话并等待驱动下载结束，再重启更新")
 	}

@@ -23,6 +23,18 @@ const drivers = [mysql, pg, mssql, maria, doris, flight, tidb, hive, iris, h2, s
   driver('vastbase', 5432), driver('gaussdb', 5432), driver('kingbase', 54321, 'kingbase8'), driver('opengauss', 5432),
   driver('oceanbase', 2881), driver('starrocks', 9030), driver('clickhouse', 8123)]
 
+test('a pinned generic driver survives the addition of a matching product prefix', () => {
+  for (const [engine, protocol] of [['highgo', 'highgo'], ['yashandb', 'yasdb'], ['iotdb', 'iotdb'], ['tdengine', 'TAOS-WS']]) {
+    const product = driver(engine, 8080, protocol)
+    const local = { ...driver('generic', 5433, protocol), id: 'generic@vendor', kind: 'custom' }
+    const url = local.urlPrefix + 'example.test:5433/books'
+    const selected = parseJdbc(url, [product, local], local)
+    assert.equal(selected.driver, local)
+    assert.equal(formatJdbc(selected, selected.driver), url)
+    assert.equal(parseJdbc(url, [product, local], product).driver, product)
+  }
+})
+
 test('SQL Server JDBC address fills a complete endpoint and preserves the separate login', () => {
   const result = parseJdbc('jdbc:sqlserver://localhost:1433;database=demo_schema;encrypt=false', drivers, mysql)
   assert.deepEqual(result, { driver: mssql, host: 'localhost', port: 1433, database: 'demo_schema', ssl: false, options: undefined })

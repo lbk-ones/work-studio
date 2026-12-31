@@ -9,6 +9,7 @@ const driver = (engine, version, port, requiredJava = 17) => ({
   urlPrefix: 'jdbc:' + (engine === 'hive' ? 'hive2' : engine) + '://', port, requiredJava, agentJava: 17, installed: true,
 })
 const drivers = [driver('redis', 'builtin', 6379), driver('mysql', '8', 3306),
+  driver('valkey', 'builtin', 6379), driver('opensearch', 'builtin', 9200),
   driver('hive', '4.2.1', 10000, 21), driver('hive', '4.1.0', 10000)]
 const node = (id, managedJdk = true) => ({
   id, name: id, address: 'https://host', connection: 'ONLINE',
@@ -24,6 +25,7 @@ async function form(t) {
     getItem: k => storage.get(k), setItem: (k, v) => storage.set(k, v), removeItem: k => storage.delete(k),
   } })
   const nodes = [node('a'), node('b'), node('legacy', false)]
+  nodes[1].capabilities.database.nativeEngines = 'redis,valkey,opensearch'
   const jdks = {
     a: [{ version: 'jdk-21+1', major: 21 }, { version: 'other', major: 0 },
       { version: 'old', major: 11 }, { version: '/usr/bin/java', major: 21 }],
@@ -69,6 +71,20 @@ async function form(t) {
     reopen: async (profile, agentId) => { props.value = { profile, agentId, key: props.value.key + 1 }; await settle() },
   }
 }
+
+test('old Agents retain Redis but require explicit support for new native aliases', async t => {
+  const { reopen, button, text } = await form(t)
+  for (const engine of ['redis', 'valkey', 'opensearch']) {
+    const saved = { ...profile, engine, driverId: engine + '@builtin', database: '', readOnly: false }
+    await reopen(saved)
+    assert.equal(button('测试连接').props.disabled, engine !== 'redis')
+    if (engine !== 'redis') assert.match(text(), /尚未声明支持/)
+    await reopen({ ...saved, agentId: 'b' })
+    assert.equal(button('测试连接').props.disabled, false)
+    await reopen({ ...saved, agentId: 'local' })
+    assert.equal(button('测试连接').props.disabled, false)
+  }
+})
 
 test('Agent JDK selection controls pasted URLs, driver compatibility, tests and saved profiles', async t => {
   const { button, jdk, click, use, field, storage, settings, text } = await form(t)

@@ -7,7 +7,7 @@ import (
 )
 
 func TestURLProtocolAndTLS(t *testing.T) {
-	unavailable := map[string]bool{"dm": true, "shenzhou": true, "gbase": true}
+	unavailable := map[string]bool{"dm": true, "shenzhou": true, "gbase": true, "tdengine": true, "iotdb": true, "yashandb": true}
 	for _, d := range Builtins() {
 		t.Run(d.ID, func(t *testing.T) {
 			if d.Port == 0 || NativeEngine(d.Engine) {

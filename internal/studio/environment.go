@@ -15,6 +15,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 
 	"github.com/gogf/gf/v2/database/gdb"
@@ -52,7 +53,15 @@ func (s *Studio) ExportEnvironment(ctx context.Context, path, password string) e
 	err := s.db.Transaction(ctx, func(_ context.Context, tx gdb.TX) error {
 		for _, table := range environmentTables {
 			columns := strings.Split(table.columns, ",")
-			rows, err := tx.GetAll("SELECT " + table.columns + " FROM " + table.name + " ORDER BY rowid")
+			query := "SELECT " + table.columns + " FROM " + table.name
+			var args []any
+			if table.name == "app_setting" {
+				// This encrypted index belongs to the local vault, including its
+				// archive paths and explicitly configured schedules.
+				query += " WHERE key<>?"
+				args = append(args, backupSetting)
+			}
+			rows, err := tx.GetAll(query+" ORDER BY rowid", args...)
 			if err != nil {
 				return err
 			}
@@ -81,6 +90,10 @@ func (s *Studio) ExportEnvironment(ctx context.Context, path, password string) e
 	if err != nil {
 		return err
 	}
+	return writeEnvironment(path, password, data)
+}
+
+func writeEnvironment(path, password string, data environmentData) error {
 	plain, err := json.Marshal(data)
 	if err != nil {
 		return err
@@ -140,9 +153,25 @@ func (s *Studio) ImportEnvironment(ctx context.Context, path, password string) e
 				if len(row) != count || row[0] == "" {
 					return fmt.Errorf("备份中的%s格式无效", table.label)
 				}
+				if table.name == "app_setting" && row[0] == backupSetting {
+					// Older exports may contain another workspace's local index.
+					continue
+				}
 				if table.name == "custom_tool" {
 					if _, err := findTool(row[0]); err == nil {
 						continue
+					}
+				}
+				if table.name == "pipeline_version" {
+					// Check identity only. Older pipeline definitions need not have
+					// newer fields, but must never impersonate a different version.
+					var identity struct {
+						ID      string `json:"id"`
+						Version int    `json:"version"`
+					}
+					if json.Unmarshal([]byte(row[2]), &identity) != nil || identity.ID != row[0] ||
+						identity.Version < 1 || strconv.Itoa(identity.Version) != row[1] {
+						return errors.New("备份中的流水线标识或版本与定义不一致")
 					}
 				}
 				if table.name == "credential" {

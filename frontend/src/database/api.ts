@@ -19,6 +19,7 @@ export type ConnectionInfo = {
 }
 
 export type Profile = {
+  production?: boolean
   pool?: PoolSettings
   id: string; agentId: string; name: string; engine: string; driverId: string; jdkVersion?: string
   host: string; port: number; database: string; user: string; ssl: boolean
@@ -32,7 +33,10 @@ export type Driver = {
   requiredJava?: number; agentJava?: number; optionNames?: string[] | null
 }
 export type Cell = string | null
+export type GridEdit = { sql: string; paramTypes: string[]; rows: Cell[][] }
 export type Request = {
+  explainJSON?: boolean
+  edits?: GridEdit[]; expectTransaction?: boolean
   sticky?: boolean
   lane?: string; label?: string; operationId?: string; workerId?: string; lastActive?: number
   action: string; sql?: string; catalog?: string; schema?: string; table?: string; objectType?: string; ownerTable?: string; specificName?: string
@@ -96,6 +100,8 @@ export const db = {
   remove: (id: string) => api.DatabaseRemove(id),
   test: (settings: Settings) => api.DatabaseTest(settings).then(check),
   open: (id: string) => api.DatabaseOpen(id).then(check),
+  inspect: (id: string) => api.DatabaseInspect(id).then(check),
+  inspectEnvironment: (project: string, id: string, revision: string) => api.DatabaseInspectEnvironment(project, id, revision).then(check),
   close: (id: string) => api.DatabaseClose(id),
   run: (id: string, request: Request, received?: () => void) =>
     api.DatabaseRun(id, request as Parameters<typeof api.DatabaseRun>[1]).then(value => {

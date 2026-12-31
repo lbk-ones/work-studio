@@ -16,9 +16,9 @@ final class Cursor implements PageSource {
     static final String CUT = "…[已截断]";
     private final Statement stmt;
     private final ResultSet rows;
-    private final boolean sqlite;
-    private final List<Column> columns = new ArrayList<>();
-    private int budget = Wire.JSON_BUDGET;
+    private final boolean sqlite, yashan;
+    private final List<Column> columns;
+    private final int budget;
     private final Deque<Row> pending = new ArrayDeque<>();
     private final boolean streaming;
     private boolean started, positioned;
@@ -28,11 +28,44 @@ final class Cursor implements PageSource {
     }
 
     Cursor(Statement stmt, ResultSet rows, boolean sqlite, boolean streaming) throws SQLException {
+        this(stmt,rows,sqlite,streaming,null,null);
+    }
+
+    Cursor(Statement stmt, ResultSet rows, DbSession db, boolean streaming) throws SQLException {
+        this(stmt,rows,db,streaming,null);
+    }
+
+    Cursor(Statement stmt, ResultSet rows, DbSession db, boolean streaming, Description before) throws SQLException {
+        this(stmt,rows,db.sqlite,streaming,db,before);
+    }
+
+    private Cursor(Statement stmt, ResultSet rows, boolean sqlite, boolean streaming, DbSession db, Description before) throws SQLException {
         this.stmt = stmt;
         this.rows = rows;
         this.sqlite = sqlite;
+        this.yashan = db != null && db.engine.equals("yashandb");
         this.streaming = streaming;
         ResultSetMetaData meta = rows.getMetaData();
+        Description fields = before == null ? describe(meta,yashan) : before;
+        columns = fields.columns();
+        budget = fields.budget();
+        if (before != null && meta.getColumnCount() != columns.size())
+            throw new SQLException("结果列已改变，请刷新后重新执行");
+    }
+
+    record Description(List<Column> columns, int budget) {}
+
+    // pgJDBC can query the catalogs for user-defined types, serial names
+    // and nullability. Describe first, before CockroachDB has an active
+    // streaming portal. This doesn't execute or replay the query.
+    static Description describeCockroach(PreparedStatement stmt) throws SQLException {
+        ResultSetMetaData meta = stmt.getMetaData();
+        return meta == null ? null : describe(meta,false);
+    }
+
+    private static Description describe(ResultSetMetaData meta, boolean yashan) throws SQLException {
+        int budget = Wire.JSON_BUDGET;
+        List<Column> columns = new ArrayList<>();
         int count = meta.getColumnCount();
         if (count <= 0 || count > Wire.MAX_COLUMNS) throw new SQLException("结果列数超限，请缩小字段范围");
         for (int i=1; i<=count; i++) {
@@ -52,10 +85,12 @@ final class Cursor implements PageSource {
                 column.nullable = true;
             }
             Metadata.normalizeCharacterType(column);
+            if (yashan) Metadata.yashanTime(column,true);
             budget -= column.jsonBytes();
             if (budget <= 0) throw new SQLException("结果列信息过大，请缩小字段范围");
             columns.add(column);
         }
+        return new Description(columns,budget);
     }
 
     @Override public Reply page(Operation op, int limit) throws Exception {
@@ -155,6 +190,9 @@ final class Cursor implements PageSource {
     }
 
     private String binary(int i) throws Exception {
+        // YashanDB JDBC 1.9 reports a generic SQLException for getBinaryStream
+        // on scalar RAW. Keep streaming BLOBs and all other drivers as before.
+        if (yashan && "RAW".equalsIgnoreCase(columns.get(i-1).type)) return hex(rows.getBytes(i));
         try (InputStream input = rows.getBinaryStream(i)) {
             return input == null ? null : hex(input.readNBytes(CELL_BYTES/2));
         } catch (SQLFeatureNotSupportedException | UnsupportedOperationException ignored) {

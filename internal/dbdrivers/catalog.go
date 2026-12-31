@@ -50,6 +50,10 @@ type family struct {
 func (f family) dependencies(version string) []string {
 	main := f.Coordinate + ":" + version
 	switch f.Coordinate {
+	case "com.taosdata.jdbc:taos-jdbcdriver":
+		return []string{main + ":dist"}
+	case "org.apache.iotdb:iotdb-jdbc":
+		return []string{main + ":jar-with-dependencies"}
 	case "org.apache.hive:hive-jdbc":
 		return []string{main + ":standalone"}
 	case "org.postgresql:postgresql":
@@ -113,4 +117,19 @@ func Builtins() []Driver {
 		list[i].OptionNames = optionNames(list[i])
 	}
 	return list
+}
+
+// BuiltinJarNames returns the pinned cache filenames for one driver, including
+// shared dependencies. Custom drivers never participate in this cache.
+func BuiltinJarNames(id string) []string {
+	for _, e := range builtin {
+		if e.ID == id {
+			var names []string
+			for _, file := range e.files {
+				names = append(names, file.filename())
+			}
+			return names
+		}
+	}
+	return nil
 }

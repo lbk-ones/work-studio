@@ -8,6 +8,7 @@ import { db, type Column, type DBObject, type Profile, type Response } from './a
 import { baseTable, qualified, sqlEngine, tableSQL } from './dialect'
 import { importMapping } from './grid'
 import { generated } from './gridEdit'
+import { isProduction } from './production'
 import { exportRequest, importPolicy, inspectMapping, replaySQL, type DataSlice, type ExportRange, type FileOptions } from './transfer'
 import ImportPreview from './ImportPreview.vue'
 
@@ -17,6 +18,7 @@ const props = defineProps<{
   profile: Profile
   result: Response
   sourceSql: string
+  replayBlocked?: boolean
   selection: DataSlice
   columns: Column[]
   table?: DBObject
@@ -35,6 +37,8 @@ const range = ref<ExportRange>('page')
 const preview = shallowRef<DatabasePreview>()
 const mapping = ref<string[]>([])
 const confirmed = ref(false)
+const production = computed(() => importing && isProduction(props.profile))
+const targetCheck = ref('')
 const checkRetry = ref(false)
 const issue = ref('')
 const running = ref(false)
@@ -53,8 +57,9 @@ const source = computed<DataSlice>(() => ({
 }))
 const writable = computed(() => props.columns.filter(column => !generated(engine, column)))
 const report = computed(() => inspectMapping(engine, writable.value, mapping.value, source.value.rows))
-const query = computed(() => replaySQL(engine, props.sourceSql || ''))
-const whole = computed(() => props.table ? tableSQL(engine, props.table) : '')
+const stale = computed(() => props.replayBlocked || (!!props.result.sessionId && props.result.sessionId !== props.sessionId))
+const query = computed(() => stale.value ? '' : replaySQL(engine, props.sourceSql || ''))
+const whole = computed(() => !stale.value && props.table ? tableSQL(engine, props.table) : '')
 const ranges = computed(() => {
   const items: { id: ExportRange, name: string, info: string, disabled?: boolean }[] = [
     { id: 'page', name: '当前页', info: `${props.result.rows.length} 行 · ${props.result.columns.length} 列` },
@@ -72,17 +77,21 @@ const reason = computed(() => {
   if (importing) {
     if (props.result.readOnly || props.profile.readOnly || !baseTable(props.table)) return '请在可写表中导入数据'
     if (!preview.value) return ''
+    if (preview.value.sheetError) return preview.value.sheetError
     if (!report.value.mapped) return '请选择至少一个目标列'
     if (report.value.errors.size) return '请先修正异常映射或跳过对应列'
   } else if (!retrySQL.value) {
+    if (range.value === 'query' || range.value === 'table') return '无法重新执行原查询，请重新选择导出范围。'
     if (props.result.truncated) return '当前页含截断值，不能完整导出。请缩小字段范围后再试。'
     const names = range.value === 'selection' ? props.selection.columns : props.result.columns.map(c => c.name)
     if (options.value.format === 'json' && new Set(names).size !== names.length) return 'JSON 不支持重名列，请在 SQL 中设置别名或导出 CSV'
   }
   return ''
 })
-const ready = computed(() => !busy.value && (!importing || !!preview.value) && !reason.value && (!needsConfirmation.value || confirmed.value))
+const ready = computed(() => !busy.value && (!importing || !!preview.value) && !reason.value &&
+  (!needsConfirmation.value || confirmed.value) && (!production.value || targetCheck.value === props.table?.name))
 let disposed = false
+let pending: ReturnType<typeof api.DatabasePreview> | undefined
 
 const off = Events.On('database:file', event => {
   const data = event.data as DatabaseFileProgress
@@ -96,35 +105,57 @@ function clearPreview() {
   preview.value = undefined
   mapping.value = []
 }
-watch(() => [options.value.format, options.value.delimiter, options.value.header], () => {
+function resetApproval() {
+  confirmed.value = false
+  targetCheck.value = ''
+}
+watch([() => options.value.format, () => options.value.delimiter], () => {
   clearPreview()
   issue.value = ''
-  confirmed.value = false
+  resetApproval()
 })
-watch([range, mapping], () => { confirmed.value = false; issue.value = '' })
-watch(policy, () => { confirmed.value = false })
+watch([range, mapping, retrySQL], () => { resetApproval(); issue.value = '' })
+watch([policy, batchSize, production], resetApproval)
 watch(databaseActive, active => {
   // Keep the controller alive until a running transfer unlocks the session.
   if (!active && !running.value) emit('close')
 })
-watch(() => props.sessionId, () => emit('close'))
-onBeforeUnmount(() => { disposed = true; off(); clearPreview() })
+watch([() => props.sessionId, () => props.table?.name, () => props.table?.schema, () => props.table?.catalog], () => emit('close'))
+onBeforeUnmount(() => { disposed = true; off(); stopPreview(); clearPreview() })
 
-async function choose() {
+function stopPreview() {
+  void pending?.cancel()
+  pending = undefined
+}
+function changeHeader(value: boolean) {
+  const sheet = preview.value?.options.sheet
+  if (sheet) void choose(sheet, value)
+  else {
+    options.value.header = value
+    clearPreview()
+    resetApproval()
+  }
+}
+async function choose(sheet?: string, header = options.value.header) {
   if (busy.value) return
   issue.value = ''
   choosing.value = true
+  resetApproval()
   try {
-    const file = await api.DatabasePreview({ ...options.value })
+    const req = pending = sheet && preview.value
+      ? api.DatabasePreviewSheet(preview.value.token, sheet, header)
+      : api.DatabasePreview({ ...options.value })
+    const file = await req
     if (!file) return
-    if (disposed) { await forget(file.token); return }
+    if (disposed || pending !== req) { await forget(file.token); return }
     clearPreview()
+    options.value.header = file.options.header
     preview.value = file
-    const byPosition = file.options.format === 'csv' && !file.options.header
+    const byPosition = file.options.format !== 'json' && !file.options.header
     mapping.value = importMapping(source.value.columns, writable.value, byPosition)
     progress.value = undefined
-  } catch (error) { issue.value = errorText(error) }
-  finally { choosing.value = false }
+  } catch (error) { if (pending) issue.value = errorText(error) }
+  finally { pending = undefined; choosing.value = false }
 }
 async function cancel() {
   if (!running.value || stopping.value) return
@@ -165,7 +196,7 @@ async function start() {
     }
   } catch (error) {
     issue.value = errorText(error)
-    confirmed.value = false
+    resetApproval()
     if (importing && props.table) {
       checkRetry.value = true
       // A transfer may have opened and rolled back a transaction before
@@ -200,14 +231,16 @@ async function start() {
         <el-radio-group v-model="options.format" :disabled="busy" size="small" aria-label="文件格式">
           <el-radio-button value="csv">CSV</el-radio-button>
           <el-radio-button value="json">JSON</el-radio-button>
+          <el-radio-button value="xlsx">Excel (.xlsx)</el-radio-button>
         </el-radio-group>
         <template v-if="options.format === 'csv'">
           <el-select v-model="options.delimiter" size="small" aria-label="CSV 分隔符" :disabled="busy" style="width: 116px">
             <el-option label="逗号 ," value="," /><el-option label="分号" value=";" /><el-option label="制表符 Tab" :value="'\t'" />
           </el-select>
-          <el-checkbox v-model="options.header" :disabled="busy" size="small">{{ importing ? '首行为列名' : '包含列名' }}</el-checkbox>
-          <el-checkbox v-if="!importing" v-model="options.protect" :disabled="busy" size="small">防止表格公式执行</el-checkbox>
         </template>
+        <el-checkbox v-if="options.format !== 'json'" :model-value="options.header" :disabled="busy" size="small"
+          @change="value => changeHeader(value === true)">{{ importing ? '首行为列名' : '包含列名' }}</el-checkbox>
+        <el-checkbox v-if="!importing && options.format === 'csv'" v-model="options.protect" :disabled="busy" size="small">防止表格公式执行</el-checkbox>
         <span class="file-space" />
         <label v-if="importing" class="batch-count">每批行数
           <el-select v-model="batchSize" size="small" :disabled="busy" aria-label="每批导入行数">
@@ -220,6 +253,9 @@ async function start() {
           UTF-8 编码，<code>\N</code> 表示 NULL，<code>\\N</code> 表示文本 \N。
           <template v-if="!importing && options.protect">以 =、+、-、@ 开头的值会加单引号前缀，包括负数。</template>
         </template>
+        <template v-else-if="options.format === 'xlsx'">{{ importing ?
+          '仅导入选中的工作表。空白单元格按 NULL 处理。请先将公式粘贴为值，长编号建议在 Excel 中存为文本。' :
+          '值按文本保存，保留长编号和小数，不执行公式。NULL 留空。单张工作表最多 1,048,576 行，超出行数或文件大小限制时自动分表。' }}</template>
         <template v-else>{{ importing ? 'UTF-8 对象数组，首行定义字段，单元格可为字符串、数值、布尔值或 null。' :
           'UTF-8 对象数组，保留 null，其余单元格输出为字符串以保留大整数与小数精度。' }}</template>
       </div>
@@ -232,9 +268,15 @@ async function start() {
             <small>{{ formatBytes(preview.size) }}　{{ source.columns.length }} 列</small>
           </div>
           <span v-else>选择本机文件，先预览内容并确认列映射</span>
-          <el-button :loading="choosing" :disabled="busy" @click="choose"><FolderOpen :size="14" />{{ preview ? '更换文件' : '选择文件' }}</el-button>
+          <label v-if="preview?.sheets?.length" class="batch-count">工作表
+            <el-select :model-value="preview.options.sheet" :disabled="busy" filterable aria-label="导入工作表"
+              size="small" style="width: 184px" @change="sheet => choose(sheet)">
+              <el-option v-for="sheet in preview.sheets" :key="sheet" :value="sheet" :label="sheet" />
+            </el-select>
+          </label>
+          <el-button :loading="choosing" :disabled="busy" @click="choose()"><FolderOpen :size="14" />{{ preview ? '更换文件' : '选择文件' }}</el-button>
         </div>
-        <ImportPreview v-if="preview" :key="preview.token" :source="source" :columns="writable" v-model:mapping="mapping"
+        <ImportPreview v-if="preview && !preview.sheetError" :key="preview.token" :source="source" :columns="writable" v-model:mapping="mapping"
           :report="report" :disabled="busy" />
         <p class="file-note" :class="{ caution: policy !== 'atomic' }">
           <AlertTriangle v-if="policy !== 'atomic'" :size="14" /><Check v-else :size="14" />{{ modeText[policy] }}
@@ -242,10 +284,15 @@ async function start() {
         <el-checkbox v-if="preview && needsConfirmation" v-model="confirmed" size="small" :disabled="busy">
           {{ checkRetry ? '已核对上次导入结果，确认可重试' : '已核对将写入 ' + target + ' 的列映射与事务模式' }}
         </el-checkbox>
+        <label v-if="production && preview && !preview.sheetError" class="file-note file-error production-confirm">
+          <span><b>生产环境</b>　{{ profile.name }} · {{ target }}<br>请输入表名「{{ table?.name }}」确认导入</span>
+          <el-input v-model="targetCheck" :disabled="busy" autocomplete="off" aria-label="生产环境导入确认表名" size="small" />
+        </label>
       </template>
 
       <template v-else>
         <b>导出范围</b>
+        <p v-if="stale" class="file-note caution">连接或查询范围已改变。仅可导出缓存数据，全量导出请重新查询。</p>
         <el-radio-group v-model="range" class="db-export-methods file-ranges" aria-label="导出范围" :disabled="busy">
           <el-radio v-for="opt in ranges" :key="opt.id" :value="opt.id" :disabled="opt.disabled" border>
             <b>{{ opt.name }}</b><small>{{ opt.info }}</small>
@@ -267,7 +314,8 @@ async function start() {
     <template #footer>
       <div class="file-actions">
         <el-button v-if="running" :disabled="stopping" type="danger" plain @click="cancel"><Square :size="13" />停止</el-button>
-        <el-button v-else :disabled="choosing" @click="emit('close')">取消</el-button>
+        <el-button v-else-if="choosing" @click="stopPreview">停止预览</el-button>
+        <el-button v-else @click="emit('close')">取消</el-button>
         <el-button type="primary" :loading="running" :disabled="!ready" @click="start">
           <Upload v-if="importing" :size="14" /><Download v-else :size="14" />{{ importing ? '开始导入' : '选择保存位置' }}
         </el-button>
@@ -284,7 +332,8 @@ async function start() {
 .file-actions { justify-content: flex-end; }
 .batch-count .ep-select { width: 80px; }
 .format-help { color: var(--muted); line-height: 1.6; }
-.file-source { padding: 9px 13px; border: 1px dashed #c7cbe0; background: #fafbff; border-radius: 8px; }
+.file-source { flex-wrap: wrap; padding: 9px 13px; border: 1px dashed #c7cbe0; background: #fafbff; border-radius: 8px; }
+.production-confirm { display: grid; grid-template-columns: minmax(0, 1fr) minmax(115px, 35%); }
 .file-source.empty { flex-direction: column; text-align: center; padding: 30px; }
 .file-source > svg { color: var(--accent); }
 .file-source > div { flex: 1; display: grid; gap: 4px; min-width: 0; }

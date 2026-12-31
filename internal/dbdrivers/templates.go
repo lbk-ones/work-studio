@@ -24,6 +24,8 @@ type protocol struct {
 }
 
 type engineTemplate struct {
+	Workspace                     string
+	Client                        string
 	ID, Protocol, Dialect, Worker string
 	Scope, Folders                string
 	Globals                       map[string]string
@@ -84,6 +86,9 @@ func readTemplates() (registry, []family) {
 		}
 	}
 	for _, e := range r.Engines {
+		if e.Client != "" && (e.Protocol != "builtin" || r.byID[e.Client].Protocol != "builtin" || r.byID[e.Client].Client != "") {
+			panic(fmt.Sprintf("invalid native client for %q", e.ID))
+		}
 		if e.Worker != "" && (r.byID[e.Worker].ID == "" || r.Protocols[r.byID[e.Worker].Protocol].File) {
 			panic(fmt.Sprintf("invalid JDBC worker for %q", e.ID))
 		}
@@ -107,6 +112,44 @@ func ProfileEngine(engine, driverID string) string {
 
 // NativeEngine denotes a built-in protocol client that never loads a JDBC JAR.
 func NativeEngine(engine string) bool { return templates.byID[engine].Protocol == "builtin" }
+
+// NativeEngineIDs lets an Agent advertise the built-in clients in its own
+// immutable manifest before the desktop sends any endpoint credentials.
+func NativeEngineIDs() string {
+	var ids []string
+	for _, engine := range templates.Engines {
+		if engine.Protocol == "builtin" {
+			ids = append(ids, engine.ID)
+		}
+	}
+	return strings.Join(ids, ",")
+}
+
+func MiddlewareEngine(engine string) bool { return templates.byID[engine].Workspace == "middleware" }
+
+// DedicatedNative products use their own read-only workspace and require
+// explicit client support from the selected Agent before sending credentials.
+func DedicatedNative(engine string) bool {
+	return NativeEngine(engine) && templates.byID[engine].Workspace != ""
+}
+
+// ClientEngine selects the built-in command adapter without changing the
+// product identity used by saved credentials and the driver catalog.
+func ClientEngine(engine string) string {
+	if client := templates.byID[engine].Client; client != "" {
+		return client
+	}
+	return engine
+}
+
+// InstanceMonitorEngine uses the actual product, not just its wire protocol.
+func InstanceMonitorEngine(engine string) bool {
+	switch engine {
+	case "mysql", "postgresql", "doris", "selectdb", "starrocks", "clickhouse":
+		return true
+	}
+	return false
+}
 
 func FileEngine(engine string) bool {
 	return templates.Protocols[templates.byID[engine].Protocol].File

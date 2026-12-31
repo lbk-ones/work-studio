@@ -117,7 +117,7 @@ func TestPoolKeepsSelectedJDKOnExpansionAndReconnect(t *testing.T) {
 		selected = ""
 		ctx, cancel := context.WithTimeout(t.Context(), time.Second)
 		defer cancel()
-		if _, _, err := s.acquire(ctx, &p.DBRequest{Action: "query", Lane: lane}); !errors.Is(err, intercepted) || selected != version {
+		if _, _, err := s.acquire(ctx, &p.DBRequest{Action: "query", Lane: lane}, nil); !errors.Is(err, intercepted) || selected != version {
 			t.Fatalf("physical dial on lane %q used JDK %q, want %q: %v", lane, selected, version, err)
 		}
 	}
@@ -302,6 +302,114 @@ func TestPoolReleaseAndRecoveryGuards(t *testing.T) {
 		if err == nil || !res.ResetRequired || res.TransactionLost {
 			t.Fatalf("unexpected reconnect %s: %+v", lane, res)
 		}
+	}
+}
+
+// A lane can borrow the primary. Recovery must follow the physical worker
+// that failed, not the request's label or the other workers in the pool.
+func TestPoolManualReconnectSeparatesAuxiliaryLoss(t *testing.T) {
+	for _, lane := range []string{"meta", "read:page"} {
+		t.Run(lane, func(t *testing.T) {
+			h := &DatabaseExecutor{ctx: t.Context(), dbSlots: make(chan struct{}, 2),
+				target: func(agentwire.DatabaseEndpoint) (string, error) {
+					t.Fatal("a dead auxiliary was automatically redialed")
+					return "", errors.New("unexpected dial")
+				}}
+			main := newPhysical(&poolProbe{}, p.DBResponse{}, func() {})
+			main.tx, main.sticky = true, true
+			main.cursors["shared"] = ""
+			aux := newPhysical(&poolProbe{}, p.DBResponse{}, func() {})
+			aux.lane, aux.op = lane, &poolOperation{}
+			aux.cursors["own"] = lane
+			s := newDatabaseSession(h, agentwire.DatabaseEndpoint{Engine: "postgresql",
+				Pool: p.DBPoolSettings{MaxConnections: 2, DisableReconnect: true}.Effective()}, main, false)
+			defer s.stop()
+			s.workers = append(s.workers, aux)
+			failure := errors.New("connection lost")
+			res, err := s.finish(aux, p.DBRequest{Action: "fetch", Lane: lane, Cursor: "own"}, p.DBResponse{Lost: true}, failure)
+			if !errors.Is(err, failure) || !res.Lost || res.TransactionLost || len(res.InvalidCursors) != 1 || res.InvalidCursors[0] != "own" {
+				t.Fatalf("incorrect loss response %+v %v", res, err)
+			}
+			if _, lost := s.lost[""]; lost {
+				t.Fatal("a live shared transaction was reported as lost")
+			}
+			if res.ResetRequired || len(res.LostLanes) != 1 || res.LostLanes[0] != auxiliaryLane {
+				t.Fatalf("incorrect auxiliary loss acknowledgement %+v", res)
+			}
+			meta := p.DBRequest{Action: "tables", Lane: "meta"}
+			if refused, err := s.run(t.Context(), meta); !errors.Is(err, errAuxiliaryLost) || refused.ResetRequired {
+				t.Fatalf("a live transaction must not be reset for an auxiliary request: %+v %v", refused, err)
+			}
+			if !main.tx || !main.sticky || len(main.cursors) != 1 {
+				t.Fatal("primary state changed")
+			}
+			res, err = s.run(t.Context(), p.DBRequest{Action: "rollback"})
+			if err != nil || res.WorkerID != main.id || res.Lost || main.tx {
+				t.Fatalf("rollback did not reach the original primary: %+v %v", res, err)
+			}
+			if refused, err := s.run(t.Context(), meta); !errors.Is(err, errAuxiliaryLost) || !refused.ResetRequired {
+				t.Fatalf("missing legacy recovery prompt after rollback: %+v %v", refused, err)
+			}
+			if _, err := s.manage(p.DBRequest{Action: "resetLane"}); err != nil {
+				t.Fatal(err)
+			}
+			if _, _, open, err := s.pick(&p.DBRequest{Action: "tables", Lane: "meta"}); !open || err != nil {
+				t.Fatalf("legacy recovery failed to re-enable auxiliary connections: %v", err)
+			}
+		})
+	}
+}
+
+func TestPoolManualReconnectTracksBorrowedPrimary(t *testing.T) {
+	h := &DatabaseExecutor{ctx: t.Context(), dbSlots: make(chan struct{}, 2)}
+	main := newPhysical(&poolProbe{}, p.DBResponse{}, func() {})
+	main.op = &poolOperation{}
+	s := newDatabaseSession(h, agentwire.DatabaseEndpoint{
+		Pool: p.DBPoolSettings{MaxConnections: 2, DisableReconnect: true}.Effective()}, main, false)
+	defer s.stop()
+	res, _ := s.finish(main, p.DBRequest{Action: "tables", Lane: "meta"}, p.DBResponse{Lost: true}, errors.New("lost"))
+	if !res.ResetRequired || len(res.LostLanes) != 0 {
+		t.Fatal("borrowed primary loss did not require a shared reset")
+	}
+	if _, err := s.manage(p.DBRequest{Action: "resetLane", Lane: auxiliaryLane}); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, open, err := s.pick(&p.DBRequest{Action: "query"}); open || err == nil {
+		t.Fatal("auxiliary acknowledgement unblocked the lost shared connection")
+	}
+}
+
+type poolValidationLoss struct{ poolProbe }
+
+func (w *poolValidationLoss) Call(context.Context, p.DBRequest) (p.DBResponse, error) {
+	return p.DBResponse{Lost: true}, errors.New("validation connection lost")
+}
+
+func TestPoolManualReconnectValidationFailure(t *testing.T) {
+	h := &DatabaseExecutor{ctx: t.Context(), dbSlots: make(chan struct{}, 3)}
+	main := newPhysical(&poolProbe{}, p.DBResponse{}, func() {})
+	main.tx = true
+	s := newDatabaseSession(h, agentwire.DatabaseEndpoint{Engine: "postgresql",
+		Pool: p.DBPoolSettings{MaxConnections: 3, DisableReconnect: true}.Effective()}, main, false)
+	defer s.stop()
+	aux := newPhysical(&poolValidationLoss{}, p.DBResponse{}, func() {})
+	aux.lane, aux.last = "meta", time.Now().Add(-time.Minute)
+	other := newPhysical(&poolProbe{}, p.DBResponse{}, func() {})
+	other.lane = "meta"
+	s.workers = append(s.workers, aux, other)
+	req := p.DBRequest{Action: "tables", Lane: "meta"}
+	res, err := s.run(t.Context(), req)
+	if err == nil || res.WorkerID != aux.id || res.ResetRequired || len(res.LostLanes) != 1 || res.LostLanes[0] != auxiliaryLane {
+		t.Fatalf("failed preflight was retried or misreported: %+v %v", res, err)
+	}
+	// A fresh explicit request can use an existing healthy worker.
+	if res, err = s.run(t.Context(), req); err != nil || res.WorkerID != other.id {
+		t.Fatalf("healthy reader became unavailable: %+v %v", res, err)
+	}
+	s.remove(main, true)
+	_, _ = s.manage(p.DBRequest{Action: "resetLane"})
+	if _, pending := s.lost[auxiliaryLane]; !pending || len(s.lost) != 1 {
+		t.Fatalf("recovery of a real primary loss acknowledged an unrelated failure: %v", s.lost)
 	}
 }
 

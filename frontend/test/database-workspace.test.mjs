@@ -192,6 +192,115 @@ function pooled(t, run, maxConnections = 5) {
   return ws
 }
 
+test('graph reads use only negotiated actions, reuse cached descriptions and preserve DDL and results', async t => {
+  const sent = []
+  const ws = pooled(t, async (_id, req) => {
+    sent.push(req)
+    return response({ foreignKeys: [], lane: req.lane, ddl: req.action === 'ddl' ? 'original DDL' : '' })
+  })
+  const editor = ws.tab.value
+  editor.sql = 'select 1'
+  editor.results.push({ id: 1, pages: [], page: 0 })
+  await ws.openObject(table, 'columns')
+  const tab = ws.tab.value
+  await ws.inspect(tab, 'ddl')
+  const original = tab.description
+  const signal = new AbortController().signal
+  assert.equal(await ws.loadRelations(table, false, signal), original)
+  await assert.rejects(ws.loadRelations(table, true, signal), /不支持/)
+  const next = { ...table, name: 'publisher' }
+  await ws.loadRelations(next, false, signal)
+  assert.deepEqual(sent.map(req => req.action), ['describe', 'ddl', 'describe'])
+  ws.session.connection.metadata = { exportedKeys: true, kinds: ['TABLE'], namespaces: [] }
+  ws.session.transaction = true
+  await ws.loadRelations(next, false, signal)
+  await ws.loadRelations(table, true, signal)
+  assert.deepEqual(sent.slice(-2).map(req => [req.action, req.table]), [['importedKeys', 'publisher'], ['exportedKeys', 'books']])
+  assert.ok(sent.every(req => req.lane === 'meta' && req.operationId && !req.sql))
+  assert.equal(ws.session.transaction, true)
+  assert.equal(ws.tab.value, tab)
+  assert.equal(tab.detail, 'ddl')
+  assert.equal(tab.ddl.ddl, 'original DDL')
+  assert.equal(tab.description, original)
+  assert.equal(editor.results.length, 1)
+  assert.equal(ws.history.value.length, 0)
+})
+
+test('closing a relation lookup cancels only the pending operation and rejects late replies', async t => {
+  const sent = []
+  let resolve
+  const ws = pooled(t, async (_id, req) => {
+    sent.push(req)
+    if (req.action === 'cancelOperation') { resolve(response()); return response() }
+    return new Promise(done => { resolve = done })
+  })
+  ws.session.connection.metadata = { exportedKeys: true }
+  const controller = new AbortController()
+  const pending = ws.loadRelations(table, true, controller.signal)
+  controller.abort()
+  await assert.rejects(pending, /停止/)
+  assert.deepEqual(sent.map(req => req.action), ['exportedKeys','cancelOperation'])
+  assert.equal(sent[0].operationId, sent[1].operationId)
+  assert.equal(ws.busy.value, false)
+  await assert.rejects(ws.loadRelations(table, false, controller.signal), /停止/)
+  assert.equal(sent.length, 2)
+})
+
+test('column lineage uses the metadata lane, never dispatches editor SQL or disturbs shared transactions', async t => {
+  const sent = []
+  const ws = pooled(t, async (_id, req) => {
+    sent.push(req)
+    return response({ lane:req.lane, ddl:'CREATE VIEW v AS SELECT 1' })
+  })
+  const editor = ws.tab.value
+  editor.sql = 'drop table books'
+  editor.results.push({ id:1, pages:[], page:0 })
+  ws.session.transaction = true
+  const signal = new AbortController().signal
+  const req = { action:'ddl', catalog:'shop', objectType:'VIEW', table:'v' }
+  await assert.rejects(ws.loadLineage({ ...req, action:'query', sql:editor.sql },signal), /仅允许/)
+  await assert.rejects(ws.loadLineage({ ...req, params:['a'] },signal), /仅允许/)
+  const view = await ws.loadLineage(req,signal)
+  assert.match(view.ddl,/CREATE VIEW/)
+  assert.equal(sent.length,1)
+  assert.equal(sent[0].lane,'meta')
+  assert.ok(sent[0].operationId && !('sql' in sent[0]))
+  assert.equal(ws.session.transaction,true)
+  assert.equal(ws.tab.value,editor)
+  assert.equal(editor.results.length,1)
+  assert.equal(ws.history.value.length,0)
+  const dependencies = { ...req, action:'viewSources' }
+  await assert.rejects(ws.loadLineage(dependencies,signal), /不支持/)
+  ws.session.connection.metadata = { viewSources:true }
+  await ws.loadLineage(dependencies,signal)
+  assert.equal(sent[1].action,'viewSources')
+  assert.equal(sent[1].lane,'meta')
+  ws.session.connection.maxConnections = 1
+  await assert.rejects(ws.loadLineage(req,signal), /无法独立读取/)
+  ws.session.connection.pooled = false
+  await assert.rejects(ws.loadLineage(req,signal), /无法独立读取/)
+  assert.equal(sent.length,2)
+})
+
+test('aborting a lineage read cancels only its own operation and discards the late metadata response', async t => {
+  const sent = []
+  let release
+  const ws = pooled(t, async (_id, req) => {
+    sent.push(req)
+    if (req.action === 'cancelOperation') { release(response()); return response() }
+    return new Promise(done => { release = done })
+  })
+  const controller = new AbortController()
+  const req = { action:'tables', objectType:'VIEW', catalog:'shop' }
+  const lookup = ws.loadLineage(req,controller.signal)
+  controller.abort()
+  await assert.rejects(lookup,/停止/)
+  await assert.rejects(ws.loadLineage(req,controller.signal),/停止/)
+  assert.deepEqual(sent.map(req=>req.action), ['tables','cancelOperation'])
+  assert.equal(sent[0].operationId,sent[1].operationId)
+  assert.equal(ws.busy.value,false)
+})
+
 test('Redis key writes respect the selected DB, connection state and existing command workspace', async t => {
   const sent = []
   const ws = open(t, async (id, request) => {
@@ -387,6 +496,105 @@ test('a lost transaction never silently becomes autocommit or replays a write', 
   assert.equal(ws.session.transaction, false)
   assert.equal(ws.transactionLost.value, false)
   assert.deepEqual(calls.map(q => q.action), ['begin', 'query', 'resetLane'])
+})
+
+test('manual auxiliary recovery preserves a shared transaction, USE scope and unrelated cursors', async t => {
+  for (const legacyResetHint of [false, true]) {
+    const calls = []
+    const ws = pooled(t, async (_, req) => {
+      calls.push(req)
+      if (req.action === 'tables') throw Object.assign(new DatabaseError('lost reader'), {
+        result: response({ lost: true, lane: 'meta', lostLanes: ['auxiliary'], resetRequired: legacyResetHint }),
+      })
+      if (req.action === 'connections') return response({ lostLanes: ['auxiliary'] })
+      if (req.action === 'resetLane') return response()
+      return response({ catalog: 'chosen', inTransaction: req.action === 'begin' || req.sql === 'SELECT 1',
+        cursor: req.sql === 'SELECT 1' ? 'shared-cursor' : '', more: req.sql === 'SELECT 1' })
+    })
+    ws.session.profile.pool = { disableReconnect: true }
+    const item = ws.tab.value
+    await ws.execute(item, splitSQL('USE chosen'), 'statement')
+    await ws.transaction('begin')
+    await ws.execute(item, splitSQL('SELECT 1'), 'statement')
+    await assert.rejects(ws.metadata({ action: 'tables' }), /lost reader/)
+    assert.equal(ws.auxiliaryLost.value, true)
+    assert.equal(ws.transactionLost.value, false)
+    assert.equal(ws.transactionBlocked.value, false)
+    await ws.checkConnections()
+    assert.equal(ws.auxiliaryLost.value, true)
+    await ws.resetLane(true)
+    assert.equal(calls.at(-1).lane, 'auxiliary')
+    assert.equal(ws.auxiliaryLost.value, false)
+    assert.equal(ws.session.connection.catalog, 'chosen')
+    assert.equal(ws.session.transaction, true)
+    assert.equal(item.results[0].cursor, 'shared-cursor')
+    await ws.transaction('rollback')
+    assert.equal(ws.session.transaction, false)
+    assert.deepEqual(calls.map(q => q.action), ['query', 'begin', 'query', 'tables', 'connections', 'resetLane', 'rollback'])
+  }
+})
+
+test('older Agent reset checks for a surviving shared transaction before clearing editor state', async t => {
+  for (const alive of [false, true]) {
+    const calls = []
+    const ws = pooled(t, async (_, req) => {
+      calls.push(req)
+      if (req.action === 'tables') throw Object.assign(new DatabaseError('lost connection'), {
+        result: response({ lost: true, lane: 'meta', resetRequired: true }),
+      })
+      if (req.action === 'connections') return response({ lostLanes: [''], connections: alive ? [{ lane: '', inTransaction: true }] : [] })
+      return response({ catalog: 'chosen', inTransaction: req.action === 'begin' })
+    })
+    ws.session.profile.pool = { disableReconnect: true }
+    await ws.execute(ws.tab.value, splitSQL('USE chosen'), 'statement')
+    await ws.transaction('begin')
+    await assert.rejects(ws.metadata({ action: 'tables' }), /lost connection/)
+    assert.equal(ws.transactionLost.value, true)
+    await ws.resetLane()
+    assert.equal(ws.transactionLost.value, false)
+    assert.equal(ws.session.connection.catalog, alive ? 'chosen' : 'shop')
+    assert.equal(ws.session.transaction, alive)
+    assert.deepEqual(calls.map(q => q.action), ['query', 'begin', 'tables', 'connections', 'resetLane'])
+    assert.equal(calls.at(-1).lane, '')
+  }
+})
+
+test('a delayed connection snapshot cannot undo auxiliary recovery', async t => {
+  const pending = Promise.withResolvers()
+  let reads = 0
+  const ws = pooled(t, async (_, req) => {
+    if (req.action === 'connections') return ++reads === 1 ? response({ lostLanes: ['auxiliary'] }) : pending.promise
+    assert.deepEqual(req, { action: 'resetLane', lane: 'auxiliary' })
+    return response()
+  })
+  await ws.checkConnections()
+  assert.equal(ws.auxiliaryLost.value, true)
+  const late = ws.checkConnections()
+  await ws.resetLane(true)
+  pending.resolve(response({ lostLanes: ['auxiliary'] }))
+  await late
+  assert.equal(ws.auxiliaryLost.value, false)
+  assert.equal(ws.transactionLost.value, false)
+})
+
+test('independent confirmation when both the shared and read connections failed', async t => {
+  const resets = []
+  const ws = pooled(t, async (_, req) => {
+    if (req.action === 'connections') return response({ lostLanes: ['', 'auxiliary'], connections: [] })
+    assert.equal(req.action, 'resetLane')
+    resets.push(req.lane)
+    return response()
+  })
+  ws.session.profile.pool = { disableReconnect: true }
+  await ws.checkConnections()
+  assert.equal(ws.transactionLost.value, true)
+  assert.equal(ws.auxiliaryLost.value, true)
+  await ws.resetLane()
+  assert.equal(ws.transactionLost.value, false)
+  assert.equal(ws.auxiliaryLost.value, true)
+  await ws.resetLane(true)
+  assert.equal(ws.auxiliaryLost.value, false)
+  assert.deepEqual(resets, ['', 'auxiliary'])
 })
 
 test('pinned context and pooled reads never overwrite shared context, SET keeps subsequent reads on main', async t => {
@@ -847,6 +1055,21 @@ test('a cancelled or failed refresh keeps the last page, and closes only the aba
   assert.deepEqual(ws.page.value.response.rows, [['1']])
 })
 
+test('production filters and ordering cannot silently invoke side-effecting functions', async t => {
+  const sent = []
+  const ws = open(t, async (_, req) => { sent.push(req.sql); return response() })
+  ws.session.profile.production = true
+  await ws.openObject(table, 'data')
+  sent.length = 0
+  const item = ws.tab.value
+  await ws.browse(item, "GET_LOCK('test', 1) = 1")
+  await ws.browse(item, '', "RELEASE_LOCK('test')")
+  assert.deepEqual(sent, [])
+  assert.match(ws.issue.value, /查询页/)
+  await ws.browse(item, 'get_lock = 1')
+  assert.match(sent[0], /WHERE get_lock = 1/)
+})
+
 test('recent conditions belong to one table tab and retain only distinct successful, bounded queries', async t => {
   const ws = open(t, async (_, req) => {
     if (req.sql?.includes('invalid_filter')) throw new Error('invalid filter')
@@ -1107,6 +1330,92 @@ test('PostgreSQL table browsing delegates paging to the Agent and keeps the exac
   ws.closeTab(tab)
   await ws.metadata({ action: 'tables' })
   assert.deepEqual(requests.at(-2), { action: 'release', cursor: 'pg-page' })
+})
+
+test('PostgreSQL worker refresh and resize quote the saved projection only outside transactions', async t => {
+  for (const engine of ['postgresql', 'highgo', 'cockroachdb']) {
+    const sent = []
+    let inTransaction = false
+    const columns = [{ name: 'id', type: 'INTEGER', primaryKey: true }, { name: 'odd"Name', type: 'VARCHAR' }]
+    const ws = open(t, async (_, req) => {
+      sent.push(req)
+      if (req.action === 'begin') inTransaction = true
+      if (req.action === 'rollback') inTransaction = false
+      return response({ columns, rows: [['1', 'text']], inTransaction })
+    })
+    ws.session.profile.engine = engine
+    const source = { ...table, schema: 'biz' }
+    await ws.openObject(source, 'data')
+    const tab = ws.tab.value
+    const refresh = () => ws.refreshResult(ws.result.value, new AbortController().signal, () => false, 'manual')
+    const all = 'SELECT * FROM "biz"."books"'
+    assert.equal(sent.at(-1).sql, all)
+    assert.equal(await refresh(), true)
+    assert.equal(sent.at(-1).sql, all)
+    const suffix = '\nWHERE id > 0 AND \'biz.books\' <> \'?\'\nORDER BY id DESC'
+    const display = 'SELECT id, "odd""Name" FROM biz.books' + suffix
+    const quoted = 'SELECT "id", "odd""Name" FROM "biz"."books"' + suffix
+    await ws.browse(tab, "id > 0 AND 'biz.books' <> '?'", 'id DESC', ['id', 'odd"Name'])
+    assert.equal(sent.at(-1).sql, quoted, engine)
+    tab.filter = 'id = 900'
+    tab.order = 'id ASC'
+    await ws.resizeResult(ws.result.value, 81)
+    assert.equal(sent.at(-1).sql, quoted)
+    assert.equal(sent.at(-1).limit, 81)
+    assert.equal(ws.result.value.sql, display)
+    await ws.transaction('begin')
+    assert.equal(await refresh(), true)
+    assert.deepEqual(sent.at(-1), { action: 'query', sql: display, limit: 81, timeout: 60 })
+    await ws.transaction('rollback')
+    assert.equal(await refresh(), true)
+    assert.deepEqual(sent.at(-1), { action: 'browse', sql: quoted, limit: 81, timeout: 60,
+      catalog: 'shop', schema: 'biz', table: 'books', objectType: 'TABLE' })
+    assert.equal(ws.result.value.sql, display)
+  }
+})
+
+test('HighGo opts into PostgreSQL JSON plans without enabling them for CockroachDB or YashanDB', async t => {
+  for (const engine of ['highgo', 'postgresql', 'cockroachdb', 'yashandb']) {
+    const sent = []
+    const ws = open(t, async (_, req) => { sent.push(req); return response() })
+    ws.session.profile.engine = engine
+    ws.tab.value.explainJSON = true
+    await ws.execute(ws.tab.value, splitSQL('SELECT * FROM books', dialect(engine).language), 'explain')
+    assert.equal(sent.at(-1).action, 'explain')
+    assert.equal(!!sent.at(-1).explainJSON, ['postgresql', 'highgo'].includes(engine))
+    assert.equal(!!ws.result.value.requestedJSONPlan, !!sent.at(-1).explainJSON)
+  }
+})
+
+test('plain plans returned by an older Agent report the actual format only after a JSON request', async t => {
+  const { default: QueryPlan } = await server.ssrLoadModule('/src/database/QueryPlan.vue')
+  for (const engine of ['mysql', 'postgresql']) {
+    let json = false
+    const calls = []
+    const ws = open(t, async (_, req) => {
+      calls.push(req)
+      if (json) return response({ columns: [{ name: 'EXPLAIN' }], rows: [[engine === 'mysql'
+        ? '{"query_block":{"table":{"table_name":"books","access_type":"ALL"}}}'
+        : '[{"Plan":{"Node Type":"Seq Scan","Relation Name":"books"}}]']] })
+      return engine === 'mysql'
+        ? response({ columns: [{ name: 'select_type' }, { name: 'table' }], rows: [['SIMPLE', 'books']] })
+        : response({ columns: [{ name: 'QUERY PLAN' }], rows: [['Seq Scan on books  (cost=0.00..1.01 rows=1 width=4)']] })
+    })
+    ws.session.profile.engine = engine
+    const tab = ws.tab.value
+    const execute = () => ws.execute(tab, splitSQL('SELECT * FROM books', dialect(engine).language), 'explain')
+    const render = () => renderWorkspace(h(QueryPlan, { tab, engine, sessionId: 's', result: ws.result.value }))
+    await execute()
+    tab.explainJSON = true
+    assert.doesNotMatch(await render(), /实际返回普通计划/)
+    await execute()
+    tab.explainJSON = false
+    assert.match(await render(), /实际返回普通计划/)
+    json = tab.explainJSON = true
+    await execute()
+    assert.doesNotMatch(await render(), /实际返回普通计划/)
+    assert.deepEqual(calls.map(q => [q.action, !!q.explainJSON]), [['explain', false], ['explain', true], ['explain', true]])
+  }
 })
 
 test('PostgreSQL keyless tables and views show the Agent preview warning without an unbounded retry', async t => {
@@ -1746,6 +2055,10 @@ test('whole exports require a single SELECT, preserve filters and distinguish a 
   assert.equal(replaySQL('mysql', 'SELECT 1; DELETE FROM books'), '')
   assert.equal(replaySQL('mysql', 'SELECT id INTO NEW_TABLE FROM demo'), '')
   assert.equal(replaySQL('mysql', 'select * from books FOR UPDATE'), '')
+  assert.equal(replaySQL('mysql', "SELECT GET_LOCK('lock',0)"), '')
+  assert.equal(replaySQL('postgresql', "SELECT pg_catalog.pg_notify ('channel','message')"), '')
+  assert.equal(replaySQL('sqlserver', 'SELECT NEXT VALUE FOR seq'), '')
+  assert.equal(replaySQL('mysql', 'SELECT get_lock FROM books'), 'SELECT get_lock FROM books')
   const sql = 'select\n* FROM books WHERE id=88 LIMIT 10;'
   const build = range => exportRequest('a', 'mysql', table, sql, response(), selection, exportOptions, range, true)
   assert.equal(build('query').sql, 'SELECT * FROM books WHERE id=88 LIMIT 10')
@@ -1757,6 +2070,9 @@ test('whole exports require a single SELECT, preserve filters and distinguish a 
   assert.equal(from('a').lane, 'pin:7')
   assert.equal(from('a').workerId, 'physical-1')
   assert.throws(() => from('b'), /独立连接已失效/)
+  for (const scope of ['table', 'query'])
+    assert.throws(() => exportRequest('b', 'mysql', table, sql, response(), selection, exportOptions, scope, true), /原连接已失效/)
+  assert.equal(exportRequest('b', 'mysql', table, sql, response(), selection, exportOptions, 'page', false).sql, '')
 })
 test('import mapping flags conflicting targets, generated columns, invalid values and skipped non-null fields', () => {
   const report = inspectMapping('mysql', rowColumns,
@@ -1774,6 +2090,41 @@ test('import mapping flags conflicting targets, generated columns, invalid value
   assert.equal(importPolicy('sqlite', false), 'atomic')
   assert.equal(importPolicy('opengauss', true), 'current')
   for (const engine of ['doris', 'starrocks', 'clickhouse']) assert.equal(importPolicy(engine, false), 'direct')
+})
+test('mock rules distinguish PostgreSQL bit strings, SQL intervals and integer fields', async () => {
+  const { makeRule } = await server.ssrLoadModule('/src/database/mockData.ts')
+  for (const engine of ['postgresql', 'highgo', 'gaussdb', 'opengauss', 'gaussdb-b', 'opengauss-b']) {
+    const five = makeRule(engine, { name: 'b', type: 'BIT', size: 5, jdbcType: -7 })
+    assert.equal(five.kind, 'constant')
+    assert.equal(five.value, '00000')
+    assert.equal(makeRule(engine, { name: 'bit', type: 'BIT', size: 1 }).kind, 'boolean')
+    for (const type of ['VARBIT', 'BIT VARYING'])
+      assert.equal(makeRule(engine, { name: 'bits', type, size: 5 }).kind, 'boolean')
+    assert.equal(makeRule(engine, { name: 'elapsed', type: 'INTERVAL', nullable: true }).kind, 'skip')
+    assert.equal(makeRule(engine, { name: 'elapsed', type: 'INTERVAL DAY TO SECOND' }).kind, 'constant')
+    assert.equal(makeRule(engine, { name: 'v', type: 'INT4' }).kind, 'integer')
+  }
+  assert.equal(makeRule('mysql', { name: 'b', type: 'BIT', size: 5 }).kind, 'boolean')
+})
+test('import preview checks live precision after column reordering without rejecting abbreviated cells', () => {
+  const columns = [
+    { name: 'amount', type: 'numeric', jdbcType: 2, size: 5, scale: 2, nullable: true },
+    { name: 'stamp', type: 'timestamptz', jdbcType: 93, scale: 3 },
+  ]
+  const mapping = ['stamp', '', 'amount']
+  const valid = ['2026-01-01 09:00:00.123000+05:45', 'skipped', '12300e-4']
+  const invalid = ['2026-01-01 09:00:00.123100+05:45', '', '1.234']
+  for (const engine of ['postgresql', 'highgo']) {
+    const rows = [valid, [valid[0], '', '1'.repeat(253) + ' …'], [valid[0], '', null], invalid]
+    const report = inspectMapping(engine, columns, mapping, rows)
+    assert.equal(report.errors.size, 2)
+    assert.match(report.errors.get(0), /第 4 行.*秒/)
+    assert.match(report.errors.get(2), /第 4 行.*精度/)
+    for (const raw of ['1…', '1 …', '1'.repeat(252) + ' …']) {
+      const literal = inspectMapping(engine, columns, mapping, [[valid[0], '', raw]])
+      assert.match(literal.errors.get(2), /第 1 行.*数值/)
+    }
+  }
 })
 
 function atMark(marked, engine = 'mysql') {
@@ -2275,6 +2626,8 @@ test('native keyword sources and real CodeMirror snippets across JDBC engines su
   const keywords = {
     doris: ['MATERIALIZED', 'BUCKETS', 'DISTRIBUTED', 'DUPLICATE', 'PROPERTIES', 'PARTITIONS', 'MV_INFOS'],
     postgresql: ['JSONB', 'UUID', 'TIMESTAMPTZ', 'RETURNING', 'CONFLICT'],
+    highgo: ['JSONB', 'UUID', 'TIMESTAMPTZ', 'RETURNING', 'CONFLICT'],
+    yashandb: ['LIMIT', 'OFFSET', 'IDENTITY', 'RAW', 'VARCHAR2', 'NUMBER', 'HEXTORAW', 'DBMS_LOB', 'ALL_TAB_COLUMNS'],
     opengauss: ['NVL', 'PG_GET_TABLEDEF', 'ORIENTATION', 'DISTRIBUTE'],
     'opengauss-b': ['IFNULL', 'GROUP_CONCAT', 'DUPLICATE', 'AUTO_INCREMENT'],
     gaussdb: ['NVL', 'PG_GET_TABLEDEF', 'PARTITION', 'MAXVALUE', 'TIMESTAMPTZ'],

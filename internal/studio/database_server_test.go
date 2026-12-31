@@ -3,14 +3,14 @@ package studio
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
-	"io/fs"
 	"net"
 	"os"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -21,13 +21,19 @@ import (
 	p "work-studio/pkg/agentprotocol"
 )
 
+// Each disposable agent has a unique ID. Keep the fixtures' driver directories
+// out of Studio and off the wire, even when the test exercises both routes.
+var databaseTestAgentRoots sync.Map
+
 func databaseTestAgent(t *testing.T, cfg agentruntime.DatabaseConfig) (*Studio, string, string) {
 	t.Helper()
 	root := t.TempDir()
-	if cache := os.Getenv("WORK_STUDIO_DATABASE_TEST_CACHE"); cfg.Enabled && cache != "" {
-		seedDatabaseTestDrivers(t, cache, root)
+	s, id, _ := databaseTestAgentAt(t, cfg, root)
+	if cfg.Enabled && os.Getenv("WORK_STUDIO_DATABASE_TEST_CACHE") != "" {
+		databaseTestAgentRoots.Store(id, root)
+		t.Cleanup(func() { databaseTestAgentRoots.Delete(id) })
 	}
-	return databaseTestAgentAt(t, cfg, root)
+	return s, id, root
 }
 
 // A locally authorized JDBC extension must already exist when the Agent starts.
@@ -75,11 +81,15 @@ func databaseTestAgentAt(t *testing.T, cfg agentruntime.DatabaseConfig, root str
 	return s, node.ID, root
 }
 
-// Repeated server suites can reuse pinned JARs without hitting the public
-// repositories for every temporary Agent. Do not copy credentials, local.json
-// or custom drivers. The Agent still checks each length and digest on open.
-func seedDatabaseTestDrivers(t *testing.T, cache, root string) {
+// Stage only this driver's JARs. Install still checks every length and digest
+// and downloads missing dependencies. Do not link to the original cache.
+func seedDatabaseTestDriver(t *testing.T, root, id string) {
 	t.Helper()
+	cache := os.Getenv("WORK_STUDIO_DATABASE_TEST_CACHE")
+	files := dbdrivers.BuiltinJarNames(id)
+	if cache == "" || len(files) == 0 {
+		return
+	}
 	source, err := os.OpenRoot(cache)
 	if err != nil {
 		t.Fatal(err)
@@ -94,16 +104,15 @@ func seedDatabaseTestDrivers(t *testing.T, cache, root string) {
 		t.Fatal(err)
 	}
 	defer dest.Close()
-	files, err := fs.ReadDir(source.FS(), ".")
-	if err != nil {
-		t.Fatal(err)
-	}
-	jar := regexp.MustCompile(`^[a-f0-9]{64}\.jar$`)
-	for _, f := range files {
-		if !jar.MatchString(f.Name()) || !f.Type().IsRegular() {
+	for _, name := range files {
+		info, err := source.Lstat(name)
+		if errors.Is(err, os.ErrNotExist) || err == nil && !info.Mode().IsRegular() {
 			continue
 		}
-		if err := copyFileEntry(t.Context(), source, f.Name(), dest, f.Name()); err != nil {
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := copyFileEntry(t.Context(), source, name, dest, name); err != nil && !errors.Is(err, os.ErrExist) {
 			t.Fatal(err)
 		}
 	}
@@ -111,13 +120,15 @@ func seedDatabaseTestDrivers(t *testing.T, cache, root string) {
 
 func TestSeedDatabaseTestDrivers(t *testing.T) {
 	cache, root := t.TempDir(), t.TempDir()
-	name := strings.Repeat("a", 64) + ".jar"
-	for _, entry := range []string{name, "local.json", "vendor.jar", "server.key"} {
+	t.Setenv("WORK_STUDIO_DATABASE_TEST_CACHE", cache)
+	name := dbdrivers.BuiltinJarNames(genericTestH2)[0]
+	for _, entry := range []string{name, strings.Repeat("a", 64) + ".jar", "local.json", "vendor.jar", "server.key"} {
 		if err := os.WriteFile(filepath.Join(cache, entry), []byte("test"), 0600); err != nil {
 			t.Fatal(err)
 		}
 	}
-	seedDatabaseTestDrivers(t, cache, root)
+	seedDatabaseTestDriver(t, root, genericTestH2)
+	seedDatabaseTestDriver(t, root, genericTestH2)
 	files, err := os.ReadDir(filepath.Join(root, "database", "drivers"))
 	if err != nil || len(files) != 1 || files[0].Name() != name {
 		t.Fatal("unexpected test cache contents", files, err)
@@ -175,6 +186,11 @@ func connectTestDatabase(t *testing.T, s *Studio, agentID string, cfg databaseSe
 	}
 	driver := drivers[index]
 	if !driver.Installed {
+		if agentID == agentruntime.LocalDatabaseID {
+			seedDatabaseTestDriver(t, s.root, driver.ID)
+		} else if root, ok := databaseTestAgentRoots.Load(agentID); ok {
+			seedDatabaseTestDriver(t, root.(string), driver.ID)
+		}
 		var received int64
 		err = s.DatabaseInstall(ctx, agentID, driver.ID, func(value agentwire.DatabaseDownload) { received = value.Done })
 		if err != nil {
@@ -213,7 +229,7 @@ func connectTestDatabase(t *testing.T, s *Studio, agentID string, cfg databaseSe
 func databaseTestTable(engine, name string) (string, bool) {
 	prefix := "CREATE TABLE " + name
 	switch engine {
-	case "starrocks", "doris":
+	case "starrocks", "doris", "selectdb":
 		return prefix + ` (id INT NOT NULL, label VARCHAR(100)) DUPLICATE KEY(id) DISTRIBUTED BY HASH(id) BUCKETS 1 PROPERTIES("replication_num"="1")`, true
 	case "clickhouse":
 		return prefix + " (id Int32, label Nullable(String)) ENGINE=MergeTree ORDER BY id", true
@@ -278,7 +294,7 @@ func testDatabaseServer(t *testing.T, s *Studio, agentID string, cfg databaseSer
 		t.Fatalf("missing DDL for %s: %s", name, ddl.DDL)
 	}
 	t.Logf("metadata %d columns, %d indexes, primary=%v, native DDL=%v (%d bytes)", len(described.Columns), len(described.Indexes), described.Columns[0].PrimaryKey, ddl.NativeDDL, len(ddl.DDL))
-	if slices.Contains([]string{"sqlite", "h2", "duckdb", "trino", "opengauss", "doris", "starrocks", "clickhouse", "mysql", "mariadb", "tidb", "hive"}, cfg.Engine) && !ddl.NativeDDL {
+	if slices.Contains([]string{"sqlite", "h2", "duckdb", "trino", "opengauss", "doris", "selectdb", "cockroachdb", "yashandb", "starrocks", "clickhouse", "mysql", "mariadb", "tidb", "hive"}, cfg.Engine) && !ddl.NativeDDL {
 		t.Error("expected native DDL")
 	}
 	if !analytical {
@@ -309,6 +325,20 @@ func testDatabaseServer(t *testing.T, s *Studio, agentID string, cfg databaseSer
 			t.Errorf("incorrect foreign key metadata: %+v", key)
 		} else {
 			t.Log("foreign key columns, target and delete rule passed")
+		}
+		if slices.Contains([]string{"mysql", "mariadb", "tidb", "postgresql", "cockroachdb", "highgo", "yashandb", "h2"}, cfg.Engine) {
+			if opened.Metadata == nil || !opened.Metadata.ExportedKeys {
+				t.Fatal("missing exported-key capability")
+			}
+			back := run(p.DBRequest{Action: "exportedKeys", Lane: "meta", Catalog: obj.Catalog, Schema: obj.Schema, Table: obj.Name, ObjectType: obj.Type})
+			if len(back.ForeignKeys) != 1 || !strings.EqualFold(back.ForeignKeys[0].Table, childName) ||
+				!strings.EqualFold(strings.Join(back.ForeignKeys[0].Columns, ","), "parent_id") ||
+				!strings.EqualFold(strings.Join(back.ForeignKeys[0].ReferencedColumns, ","), "id") ||
+				!strings.EqualFold(back.ForeignKeys[0].OnDelete, "CASCADE") {
+				t.Errorf("incorrect reverse foreign keys: %+v", back)
+			} else {
+				t.Log("scoped reverse foreign keys via Agent metadata lane passed")
+			}
 		}
 	}
 	insert := "INSERT INTO " + name + " (id,label) VALUES (?,?)"

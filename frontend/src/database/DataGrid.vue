@@ -10,31 +10,33 @@ const transposedViews = new WeakSet<object>()
 </script>
 
 <script setup lang="ts">
-import { computed, inject, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, inject, nextTick, onBeforeUnmount, onMounted, reactive, ref, shallowReactive, shallowRef, watch, type Ref } from 'vue'
 import { ArrowDown, ArrowLeftRight, ArrowUp, ArrowUpDown, Braces, Check, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Columns3, Copy, CopyPlus,
   Download, Eye, EyeOff, FileText, KeyRound, Maximize2, Pencil, Pin, PinOff, Plus, RefreshCw, Search,
-  Sigma, Table2, Trash2, Upload, X } from 'lucide-vue-next'
+  ClipboardPlus, Redo2, Sigma, SquarePen, Table2, Trash2, Undo2, Upload, X } from 'lucide-vue-next'
 import Modal from '../components/Modal.vue'
 import { copyText, errorText, useStudio } from '../studio'
 import type { Column, DBObject, Profile, Response } from './api'
 import { completeColumns } from './workspace'
-import { baseTable, quote, sqlEngine, tableSQL, viewKind } from './dialect'
+import { analytical, baseTable, quote, sqlEngine, tableSQL, viewKind } from './dialect'
 import { columnWindow, copyRange, filterDraft, gridLayout, gutter, headerHeight, inside, measuredWidth, rectangle,
-  prettyJSON, revealOffset, rowHeight, rowWindow, searchRows, selectionStats, sortedPage, transposedLayout,
+  prettyJSON, revealOffset, rowHeight, rowWindow, searchIndex, selectionStats, sortedPage, transposedLayout,
   type CopyFormat, type GridSort, type LayoutColumn, type Point } from './grid'
 import { copyInClause, copyInserts, formatOrder, parseOrder, updateOrder } from './gridSql'
 import PageSizeSelect from './PageSizeSelect.vue'
 import SortChoice from './SortChoice.vue'
 import { isView } from './tableActions'
-import { editBlock, type EditMode } from './gridEdit'
-import GridRowEditor from './GridRowEditor.vue'
-import TransferDialog from './TransferDialog.vue'
+import { editBlock, fieldChanged, locked, type EditMode } from './gridEdit'
+import { GridDraft, gridDraftBlock, type DraftSource, type DraftValue } from './gridDraft'
+const GridChangePreview = defineAsyncComponent(() => import('./GridChangePreview.vue'))
+const GridRowEditor = defineAsyncComponent(() => import('./GridRowEditor.vue'))
+const TransferDialog = defineAsyncComponent(() => import('./TransferDialog.vue'))
 
 const props = defineProps<{
   result: Response; profile: Profile; sessionId: string; table?: DBObject; description?: Response
   viewOwner?: object
-  mainBusy?: boolean; transferBusy?: boolean
-  loadingColumns?: boolean; columnsError?: string; previousSession?: boolean
+  mainBusy?: boolean; transferBusy?: boolean; gridEdits?: boolean
+  loadingColumns?: boolean; columnsError?: string; previousSession?: boolean; replayBlocked?: boolean
   order?: string; appliedOrder?: string; projected?: boolean; pageSize?: number; cachedOnly?: boolean
   sourceSql?: string; references?: string[][]; busy: boolean; page: number; canPrevious: boolean; inTransaction: boolean
 }>()
@@ -45,6 +47,7 @@ const emit = defineEmits<{
 }>()
 const store = useStudio()
 const databaseActive = inject('databaseActive', computed(() => true))
+const databaseVisible = inject('databaseVisible', databaseActive)
 const viewport = ref<HTMLElement>()
 const columnBox = ref<HTMLInputElement>()
 const searchBox = ref<HTMLInputElement>()
@@ -66,7 +69,17 @@ const inspecting = ref(false)
 const statsOpen = ref(false)
 const pretty = ref(true)
 const transfer = ref<'import' | 'export'>()
-const editing = ref<EditMode>()
+const editing = shallowRef<{ mode: EditMode; row: number; source: DraftSource; selected?: number[] }>()
+const draft = shallowRef<GridDraft>()
+const draftGuard = inject<{ editing: Ref<boolean>; running: Readonly<Ref<boolean>>; disabled: Readonly<Ref<boolean>> } | undefined>('databaseGridDraft', undefined)
+const preview = shallowRef<ReturnType<GridDraft['plan']>>()
+const editCell = ref<{ row: number; index: number; value: DraftValue }>()
+const input = ref<HTMLTextAreaElement>()
+const draftProblem = ref('')
+const draftFailure = ref('')
+const draftDialog = ref<'fill' | 'append' | 'discard'>()
+const draftColumn = ref(0)
+const draftValue = ref<DraftValue>({ kind: 'value', text: '' })
 const insertTarget = ref<string>()
 const targetPath = computed(() => insertTarget.value?.split('.').map(part => part.trim()))
 const pageSort = ref<GridSort[]>([])
@@ -88,7 +101,8 @@ function directionOf(field: LayoutColumn, applied = false) {
   const index = sortIndex(field)
   return terms?.find(term => term.index === index)?.direction
 }
-const rows = computed(() => props.table ? props.result.rows : sortedPage(props.result.rows, props.result.columns, pageSort.value))
+const pageDraft = computed(() => draft.value?.source.result === props.result ? draft.value : undefined)
+const rows = computed(() => pageDraft.value?.current.rows ?? (props.table ? props.result.rows : sortedPage(props.result.rows, props.result.columns, pageSort.value)))
 const displayed = computed(() => rows.value === props.result.rows ? props.result : { ...props.result, rows: rows.value })
 const menu = ref<{ x: number; y: number }>()
 const menuPanel = ref<HTMLElement>()
@@ -144,12 +158,54 @@ const lines = computed(() => {
   ]
 })
 const pinWidth = computed(() => layout.value.fields[0]?.index === pin.value ? layout.value.fields[0].width : 0)
-const hasRows = computed(() => !!props.result.rows.length)
+const hasRows = computed(() => !!rows.value.length)
 const writable = computed(() => !props.projected && baseTable(props.table)
   && !props.profile.readOnly && !props.result.readOnly && !props.description?.readOnly)
 const metadata = computed(() => props.description?.columns ?? [])
 const ready = computed(() => writable.value && !props.previousSession && !props.loadingColumns &&
   completeColumns(props.description, props.result))
+const upgradeGrid = '当前 Agent 不支持批量编辑，请先升级 Agent'
+// Analytical drivers never advertise editRows, even on a current Agent.
+const draftBlock = computed(() => !props.gridEdits && !analytical.has(engine.value) ? upgradeGrid :
+  !ready.value ? '请先读取完整表结构' : gridDraftBlock(engine.value, metadata.value, props.result))
+function captureSource(table: DBObject): DraftSource {
+  return { engine: engine.value, table, columns: metadata.value, result: props.result, profileId: props.profile.id,
+    sessionId: props.sessionId, inTransaction: props.inTransaction }
+}
+function sourceChanged(source: DraftSource) {
+  return !ready.value || source.result !== props.result || source.sessionId !== props.sessionId || source.table !== props.table ||
+    source.profileId !== props.profile.id || source.columns !== metadata.value || source.engine !== engine.value ||
+    source.inTransaction !== props.inTransaction
+}
+// The dialog may still be loading when the next auto-refresh or click arrives.
+// Hold the exact rows chosen at the time of the action throughout that delay.
+function openEditor(mode: EditMode) {
+  if (!props.table || !ready.value || editing.value || draft.value || props.busy || props.mainBusy) return
+  editing.value = { mode, row: focus.value.row, source: captureSource(props.table),
+    selected: mode === 'delete' ? selectedIndexes.value : undefined }
+}
+const editorStale = computed(() => {
+  const initial = editing.value
+  if (!initial) return false
+  const selected = initial.selected
+  return sourceChanged(initial.source) || initial.row !== focus.value.row ||
+    !!selected && (selected.length !== selectedIndexes.value.length || selected.some((r,i) => selectedIndexes.value[i] !== r))
+})
+const draftStale = computed(() => {
+  const source = draft.value?.source
+  if (!source) return ''
+  if (!props.gridEdits) return upgradeGrid
+  if (sourceChanged(source))
+    return '连接、事务或表结构已改变，请放弃变更后刷新'
+  if (draftGuard?.disabled.value || props.mainBusy || (props.busy && !draftGuard?.editing.value)) return '当前连接不可用或正在写入'
+  return ''
+})
+const draftDisabled = computed(() => !!(draftFailure.value || draftStale.value))
+const amounts = computed(() => {
+  const total = { insert: 0, update: 0, delete: 0 }
+  draft.value?.current.changes.forEach(item => total[item.mode]++)
+  return total
+})
 const stalePage = computed(() => props.previousSession || completeColumns(props.description) && !completeColumns(props.description, props.result))
 const columnsNotice = computed(() => props.previousSession ? '当前页来自上次连接' : props.loadingColumns ? '正在读取列定义…'
   : stalePage.value ? '当前页与表结构不一致' : props.columnsError || '列定义不完整，暂时只读')
@@ -158,8 +214,9 @@ const blocked = computed(() => !selectedCount.value ? '请先选择记录' :
   editBlock(engine.value, metadata.value, props.result, focus.value.row))
 const deleteReason = computed(() => wholeColumn.value ? '请点击行号选择要删除的记录' : blocked.value)
 const deleteLabel = computed(() => selectedCount.value > 1 ? `删除选中的 ${selectedCount.value} 行` : '删除行')
-const canDelete = computed(() => ready.value && !props.busy && !props.mainBusy && !deleteReason.value)
-const hitList = computed(() => searchRows(rows.value, layout.value.fields, filter.value))
+const canDelete = computed(() => draft.value ? !draftDisabled.value && !wholeColumn.value && !!selectedCount.value :
+  ready.value && !props.busy && !props.mainBusy && !deleteReason.value)
+const hitList = computed(() => searchIndex(rows.value, layout.value.fields, filter.value))
 const namedColumns = computed(() => {
   const q = columnQuery.value.trim().toLowerCase()
   return props.result.columns.map((column, index) => ({ column, index }))
@@ -173,7 +230,7 @@ const jsonText = computed(() => prettyJSON(cell.value ?? ''))
 
 const dragging = ref(false)
 defineExpose({ focusGrid: () => viewport.value?.focus({ preventScroll: true }),
-  editing: computed(() => !!(editing.value || transfer.value || inspecting.value || statsOpen.value ||
+  editing: computed(() => !!(draft.value || editing.value || transfer.value || inspecting.value || statsOpen.value ||
   menu.value || insertTarget.value !== undefined || dragging.value || (writable.value && selectedCount.value > 1 && !wholeColumn.value))) })
 let resizing: { index: number; origin: number; width: number } | undefined
 let searchTimer: ReturnType<typeof setTimeout>
@@ -205,6 +262,7 @@ onMounted(() => {
   window.addEventListener('blur', stopDrag)
 })
 onBeforeUnmount(() => {
+  if (draft.value && draftGuard) draftGuard.editing.value = false
   gridViews.set(props.result, {
     top: pos.top, left: pos.left, anchor: anchor.value, focus: focus.value, widths: widths.value,
     hidden: hidden.value, pin: pin.value, sort: pageSort.value, draft: draftSort.value,
@@ -222,7 +280,7 @@ function place(point: Point, extend = false, reveal: boolean | 'row' = false) {
   wholeRows.value = undefined
   wholeColumn.value = false
   if (!extend) explicitCells = false
-  const row = Math.max(0, Math.min(props.result.rows.length - 1, point.row))
+  const row = Math.max(0, Math.min(rows.value.length - 1, point.row))
   const col = Math.max(0, Math.min(layout.value.fields.length - 1, point.col))
   if (!extend) anchor.value = { row, col }
   focus.value = { row, col }
@@ -286,7 +344,7 @@ function selectRow(row: number, event: MouseEvent | KeyboardEvent, reveal = fals
 function whole(col = -1) {
   viewport.value?.focus({ preventScroll: true })
   place({ row: 0, col: Math.max(col, 0) })
-  place({ row: props.result.rows.length - 1, col: col < 0 ? layout.value.fields.length - 1 : col }, true)
+  place({ row: rows.value.length - 1, col: col < 0 ? layout.value.fields.length - 1 : col }, true)
   wholeColumn.value = col >= 0
   explicitCells = !wholeColumn.value
 }
@@ -304,6 +362,7 @@ function rowMemo(index: number, cells: { f: LayoutColumn }[]) {
   const marked = rowMarked(index)
   const deps: unknown[] = [filter.value, pin.value, pin.value < 0 ? 0 : pos.left, layout.value.fields.length,
     focus.value.row === index ? focus.value.col : -1, marked ? range.value.left : -1, marked ? range.value.right : -1]
+  deps.push(pageDraft.value?.current.changes.get(index))
   for (const { f } of cells) deps.push(f.index, f.order, f.left, f.width, row[f.index])
   return deps
 }
@@ -351,7 +410,7 @@ function find(step: number) {
   const hits = hitList.value
   if (!hits.length) return
   match.value = (match.value + step + hits.length) % hits.length
-  place(hits[match.value], false, true)
+  place(hits.at(match.value), false, true)
 }
 watch(keyword, text => {
   clearTimeout(searchTimer)
@@ -490,6 +549,157 @@ function openMenu(event: MouseEvent, row?: number, col?: number) {
   })
   viewport.value?.focus({ preventScroll: true })
 }
+// Stage edits against the exact original response. The per-session guard
+// prevents a timer, filter or tab close from replacing that page mid-edit.
+watch(draft, editing => {
+  if (draftGuard) draftGuard.editing.value = !!editing
+}, { flush: 'sync' })
+// A dismissed dialog must not retain its entire TSV after undo or discard.
+watch(draftDialog, () => { draftValue.value = { kind: 'value', text: '' } }, { flush: 'sync' })
+function beginEditing() {
+  menu.value = undefined
+  if (draft.value) return draft.value
+  if (draftBlock.value || !props.table || editing.value || props.busy || props.mainBusy || props.transferBusy || !databaseActive.value) return
+  try {
+    draft.value = shallowReactive(new GridDraft(captureSource(props.table)))
+    viewport.value?.focus({ preventScroll: true })
+    return draft.value
+  } catch (error) { store.tell(errorText(error)) }
+}
+function endEditing() {
+  draftDialog.value = undefined
+  preview.value = undefined
+  editCell.value = undefined
+  draft.value = undefined
+  draftFailure.value = draftProblem.value = ''
+  place(focus.value)
+  viewport.value?.focus({ preventScroll: true })
+}
+function askDiscard() {
+  if (!databaseVisible.value || draftGuard?.running?.value) return
+  if (draft.value?.current.changes.size || editCell.value) draftDialog.value = 'discard'
+  else endEditing()
+}
+function change(action: (draft: GridDraft) => void) {
+  if (!draft.value || draftDisabled.value || !databaseActive.value) return false
+  draftProblem.value = ''
+  try {
+    action(draft.value)
+    return true
+  } catch (error) {
+    draftProblem.value = errorText(error)
+    return false
+  }
+}
+function undo(redo = false) {
+  if (change(d => redo ? d.redo() : d.undo())) place(focus.value)
+}
+function changedCell(row: number, index: number) {
+  const item = pageDraft.value?.current.changes.get(row)
+  return item?.mode === 'update' && !!item.fields[index] && fieldChanged(item.fields[index])
+}
+function beginCell(row: number, order: number) {
+  const field = layout.value.fields[order]
+  if (!field || !hasRows.value) return
+  if (editCell.value && !acceptCell()) return
+  place({ row, col: order }, false, true)
+  const index = field.index
+  if (!draft.value && (draftBlock.value || blocked.value ||
+    locked(engine.value, 'update', metadata.value.find(c => c.name === field.column.name) ?? field.column))) {
+    inspecting.value = true
+    return
+  }
+  const d = beginEditing()
+  if (!d || !d.editable(row, index) || draftDisabled.value) { inspecting.value = true; return }
+  const staged = d.current.changes.get(row)?.fields[index]
+  const original = d.current.rows[row][index]
+  editCell.value = {
+    row, index, value: staged ? { kind: staged.kind, text: staged.text } :
+      { kind: original === null ? 'null' : 'value', text: original ?? '' },
+  }
+  draftProblem.value = ''
+  void nextTick(() => {
+    input.value?.focus({ preventScroll: true })
+    input.value?.select?.()
+  })
+}
+const editPosition = computed(() => {
+  const target = editCell.value
+  if (!target) return
+  const f = layout.value.fields.find(f => f.index === target.index)
+  if (!f) return
+  if (transposed.value) return {
+    ...recordStyle(target.row), top: (1 + f.order) * headerHeight + (f.index === pin.value ? pos.top : 0) + 'px',
+    height: headerHeight + 'px',
+  }
+  return { ...fieldStyle(f), top: headerHeight + target.row * rowHeight + 'px', height: rowHeight + 'px' }
+})
+function acceptCell() {
+  const target = editCell.value
+  if (!target) return true
+  if (!change(d => d.fill([target.row], target.index, target.value))) return false
+  editCell.value = undefined
+  return true
+}
+function cellKey(event: KeyboardEvent) {
+  if (event.isComposing) return
+  if (event.key === 'Escape') {
+    editCell.value = undefined
+    draftProblem.value = ''
+  } else if ((event.key === 'Enter' && !event.shiftKey) || event.key === 'Tab') {
+    event.preventDefault()
+    if (!acceptCell()) return
+    if (event.key === 'Tab') place({ ...focus.value, col: focus.value.col + (event.shiftKey ? -1 : 1) }, false, true)
+  } else return
+  event.preventDefault()
+  viewport.value?.focus({ preventScroll: true })
+}
+function paste(event: ClipboardEvent) {
+  if (editCell.value || !event.clipboardData || !props.table || !writable.value) return
+  event.preventDefault()
+  event.stopPropagation()
+  if (!draft.value && draftBlock.value) { store.tell(draftBlock.value); return }
+  if (!beginEditing()) return
+  const text = event.clipboardData.getData('text/plain')
+  if (!text) { draftProblem.value = '请复制要粘贴的表格文本'; return }
+  if (wholeRows.value) { draftProblem.value = '请先选择粘贴起点单元格。按行填充请使用“批量填充”。'; return }
+  const columns = layout.value.fields.slice(range.value.left).map(f => f.index)
+  change(d => d.paste(range.value.top, columns, text))
+}
+function newDraftRow() {
+  if (!acceptCell() || !change(d => d.add())) return
+  const row = rows.value.length - 1
+  const first = layout.value.fields.find(f => draft.value?.editable(row, f.index) && !draft.value.columns[f.index].autoIncrement)
+  place({ row, col: first?.order ?? 0 }, false, true)
+  if (first) beginCell(row, first.order)
+}
+function configureDraft(mode: 'append' | 'fill') {
+  const d = acceptCell() && beginEditing()
+  if (!d || draftDisabled.value) return
+  const fields = layout.value.fields
+  const col = fields.find(f => mode === 'append' ? !d.columns[f.index].autoIncrement &&
+    !locked(engine.value, 'insert', d.columns[f.index]) : d.editable(focus.value.row, f.index))
+  const target = mode === 'fill' && !wholeRows.value && focused.value && d.editable(focus.value.row, focused.value.index)
+    ? focused.value : col
+  if (!target) { draftProblem.value = '没有可编辑的可见字段'; return }
+  draftColumn.value = target.order
+  draftProblem.value = ''
+  draftDialog.value = mode
+}
+function applyDraft() {
+  const fields = layout.value.fields.slice(draftColumn.value).map(f => f.index)
+  const first = rows.value.length
+  const append = draftDialog.value === 'append'
+  if (!change(d => append ? d.paste(0, fields, draftValue.value.text, true) :
+    d.fill(selectedIndexes.value, fields[0], draftValue.value))) return
+  draftDialog.value = undefined
+  if (append) void nextTick(() => place({ row: first, col: draftColumn.value }, false, true))
+}
+function showDraft() {
+  if (!acceptCell()) return
+  change(d => { preview.value = d.plan() })
+}
+
 function key(e: KeyboardEvent) {
   if (e.isComposing || (e.altKey && e.key === 'ArrowLeft')) return
   const ctrl = e.ctrlKey || e.metaKey
@@ -499,6 +709,8 @@ function key(e: KeyboardEvent) {
   const down = transposed.value ? 'col' : 'row'
   const jumpRows = Math.max(1, Math.floor((pos.height - headerHeight) / (transposed.value ? headerHeight : rowHeight)))
   if (ctrl && key === 'c') void copy(e.shiftKey ? 'tsv' : 'value')
+  else if (ctrl && draft.value && (key === 'z' || key === 'y')) undo(key === 'y' || e.shiftKey)
+  else if (ctrl && draft.value && key === 's') showDraft()
   else if (ctrl && key === 'a') whole()
   else if (ctrl && key === 'f') toggleFind()
   else if (ctrl && key === 'g') toggleColumns()
@@ -511,7 +723,8 @@ function key(e: KeyboardEvent) {
     place(target)
   }
   else if (key === 'enter' && !ctrl && hasRows.value) inspecting.value = true
-  else if (key === 'f2' && ready.value && !blocked.value && !props.busy && !props.mainBusy) editing.value = 'update'
+  else if (key === 'f2' && draft.value) beginCell(focus.value.row, focus.value.col)
+  else if (key === 'f2' && ready.value && !blocked.value && !props.busy && !props.mainBusy) openEditor('update')
   else {
     if (key === 'arrowup') target[down]--
     else if (key === 'arrowdown') target[down]++
@@ -522,7 +735,7 @@ function key(e: KeyboardEvent) {
     else if (key === 'home') { target[across] = 0; if (ctrl) target[down] = 0 }
     else if (key === 'end') {
       if (!transposed.value || ctrl) target.col = layout.value.fields.length - 1
-      if (transposed.value || ctrl) target.row = props.result.rows.length - 1
+      if (transposed.value || ctrl) target.row = rows.value.length - 1
     }
     else return
     if (wholeRows.value && e.shiftKey && target.row !== focus.value.row) selectRow(target.row, e, true)
@@ -534,10 +747,15 @@ function key(e: KeyboardEvent) {
 function confirmDelete() {
   if (!canDelete.value) return
   menu.value = undefined
-  editing.value = 'delete'
+  if (draft.value) {
+    if (acceptCell() && change(d => d.remove(selectedIndexes.value))) place(focus.value)
+    return
+  }
+  openEditor('delete')
 }
 function saved() {
-  if (editing.value === 'delete') place(focus.value)
+  if (draft.value) endEditing()
+  if (editing.value?.mode === 'delete') place(focus.value)
   editing.value = undefined
   transfer.value = undefined
   emit('refresh')
@@ -546,7 +764,7 @@ function sqlForColumns() {
   if (props.table) emit('sql', tableSQL(engine.value, props.table, layout.value.fields.slice(range.value.left, range.value.right + 1).map(f => f.column.name)))
   menu.value = undefined
 }
-function draft(direction?: 'ASC' | 'DESC') {
+function draftClause(direction?: 'ASC' | 'DESC') {
   menu.value = undefined
   if (!props.table || !focused.value) return
   const column = focused.value.column
@@ -560,19 +778,34 @@ function draft(direction?: 'ASC' | 'DESC') {
 <template>
   <section ref="surface" class="db-grid">
     <div class="tools">
-      <button v-if="table" title="刷新表数据" aria-label="刷新表数据" :disabled="busy" @click="emit('refresh', 'toolbar')"><RefreshCw :size="14" /></button>
+      <button v-if="table && !draft" title="刷新表数据" aria-label="刷新表数据" :disabled="busy" @click="emit('refresh', 'toolbar')"><RefreshCw :size="14" /></button>
       <button v-if="projected" :disabled="busy" title="保留已应用的筛选和排序，重新查询全部字段" @click="emit('allFields')">恢复全部字段</button>
       <button v-if="!table && hidden.size && pageSort.length" @click="hidden.clear()">显示全部字段</button>
       <template v-if="!table && pending">
         <button class="active" @click="draftSort.length ? chooseFields = true : applyPageSort(false)"><Check :size="14" />应用排序</button>
         <button @click="draftSort = pageSort">撤销排序更改</button>
       </template>
-      <template v-if="writable">
-        <button title="新增行" aria-label="新增行" :disabled="!ready || busy || mainBusy" @click="editing = 'insert'"><Plus :size="15" /></button>
-        <button :title="blocked || '编辑行 · F2'" aria-label="编辑行" :disabled="!ready || busy || mainBusy || !!blocked" @click="editing = 'update'"><Pencil :size="14" /></button>
-        <button title="复制为新行" aria-label="复制为新行" :disabled="!ready || busy || mainBusy || !selectedCount || result.truncated" @click="editing = 'duplicate'"><CopyPlus :size="15" /></button>
+      <template v-if="draft">
+        <button title="在末尾插入记录" aria-label="暂存新行" :disabled="draftDisabled" @click="newDraftRow"><Plus :size="15" />新增行</button>
+        <button title="粘贴多条新记录" aria-label="粘贴新行" :disabled="draftDisabled" @click="configureDraft('append')"><ClipboardPlus :size="14" />粘贴新行</button>
+        <button title="为选中行的指定列设置同一个值" aria-label="批量填充" :disabled="draftDisabled || !selectedCount" @click="configureDraft('fill')"><SquarePen :size="14" />批量填充</button>
+        <button title="将选中的记录标记为待删除 · Delete" class="danger" aria-label="暂存删除" :disabled="!canDelete" @click="confirmDelete">
+          <Trash2 :size="14" />删除</button>
+        <i />
+        <button title="撤销变更 · Ctrl+Z" aria-label="撤销网格变更" :disabled="draftDisabled || !draft.canUndo" @click="undo()"><Undo2 :size="15" /></button>
+        <button title="重做变更 · Ctrl+Y" aria-label="重做网格变更" :disabled="draftDisabled || !draft.canRedo" @click="undo(true)"><Redo2 :size="15" /></button>
+        <i />
+      </template>
+      <template v-else-if="writable">
+        <button title="新增行" aria-label="新增行" :disabled="!ready || busy || mainBusy" @click="openEditor('insert')"><Plus :size="15" /></button>
+        <button :title="blocked || '编辑行 · F2'" aria-label="编辑行" :disabled="!ready || busy || mainBusy || !!blocked" @click="openEditor('update')"><Pencil :size="14" /></button>
+        <button title="复制为新行" aria-label="复制为新行" :disabled="!ready || busy || mainBusy || !selectedCount || result.truncated" @click="openEditor('duplicate')"><CopyPlus :size="15" /></button>
         <button :title="deleteReason || deleteLabel + ' · Delete'" :aria-label="deleteLabel" class="danger" :disabled="!canDelete" @click="confirmDelete">
           <Trash2 :size="14" /><span v-if="selectedCount > 1 && !wholeColumn">{{ selectedCount }} 行</span>
+        </button>
+        <button :title="draftBlock || '双击修改单元格，或 Ctrl+V 粘贴 Excel 数据。确认前仅在本地暂存。'"
+          aria-label="批量编辑" :disabled="!!draftBlock || busy || mainBusy || transferBusy" @click="beginEditing">
+          <SquarePen :size="14" />批量编辑
         </button>
         <i />
       </template>
@@ -588,8 +821,8 @@ function draft(direction?: 'ASC' | 'DESC') {
         @click="menu ? menu = undefined : openMenu($event)"><Copy :size="14" />复制<ChevronDown :size="11" /></button>
       <button title="查看单元格 · Enter" aria-label="查看单元格" :disabled="!hasRows" @click="inspecting = true"><Maximize2 :size="14" /></button>
       <span class="spacer" />
-      <button v-if="writable" :disabled="!ready || busy || mainBusy || transferBusy" title="从 CSV 或 JSON 导入" @click="transfer = 'import'"><Upload :size="14" />导入</button>
-      <button :disabled="busy || transferBusy" title="导出 CSV 或 JSON" @click="transfer = 'export'"><Download :size="14" />导出</button>
+      <button v-if="writable && !draft" :disabled="!ready || busy || mainBusy || transferBusy" title="从 CSV、JSON 或 XLSX 导入" @click="transfer = 'import'"><Upload :size="14" />导入</button>
+      <button v-if="!draft" :disabled="busy || transferBusy" title="导出 CSV、JSON 或 XLSX" @click="transfer = 'export'"><Download :size="14" />导出</button>
     </div>
     <div v-if="showSearch" class="find">
       <Search :size="14" />
@@ -600,9 +833,9 @@ function draft(direction?: 'ASC' | 'DESC') {
       <button aria-label="关闭查找" @click="toggleFind"><X :size="14" /></button>
     </div>
     <div class="grid-body">
-      <div ref="viewport" tabindex="0" role="grid" :aria-rowcount="transposed ? layout.fields.length : result.rows.length"
-        :aria-colcount="transposed ? result.rows.length : layout.fields.length" :aria-label="transposed ? '转置查询数据' : '查询数据'"
-        aria-multiselectable="true" class="viewport" @scroll="measure(); menu = undefined" @keydown="key">
+      <div ref="viewport" tabindex="0" role="grid" :aria-rowcount="transposed ? layout.fields.length : rows.length"
+        :aria-colcount="transposed ? rows.length : layout.fields.length" :aria-label="transposed ? '转置查询数据' : '查询数据'"
+        aria-multiselectable="true" class="viewport" @scroll="measure(); menu = undefined" @keydown="key" @paste="paste">
         <div class="sheet" :class="{ transposed }" :style="sheet">
           <div v-for="line in lines" :key="line.index" v-memo="rowMemo(line.index, line.cells)"
             role="row" :aria-rowindex="line.index >= 0 ? line.index + 1 : undefined"
@@ -641,12 +874,19 @@ function draft(direction?: 'ASC' | 'DESC') {
             <div v-for="{ row, f } in line.cells" :key="transposed ? row : f.index" role="gridcell" :aria-colindex="transposed ? row+1 : f.order+1" class="field value"
               :aria-selected="cellMarked(row, f.order)" :style="transposed ? recordStyle(row) : fieldStyle(f)"
               :class="{ pinned: !transposed && f.index === pin, current: focus.row === row && focus.col === f.order, nil: rows[row][f.index] === null,
+                inserted: pageDraft?.current.changes.get(row)?.mode === 'insert', removed: pageDraft?.current.changes.get(row)?.mode === 'delete',
+                edited: draft && changedCell(row, f.index),
                 found: filter && (rows[row][f.index] ?? 'NULL').toLowerCase().includes(filter.toLowerCase()) }"
               @pointerdown.prevent="select(row, f.order, $event)" @pointerenter="dragging && place({ row, col: f.order }, true)"
-              @contextmenu.prevent="openMenu($event, row, f.order)" @dblclick="inspecting = true">
-              {{ rows[row][f.index] === null ? 'NULL' : rows[row][f.index]?.slice(0, 500) }}
+              @contextmenu.prevent="openMenu($event, row, f.order)" @dblclick="beginCell(row, f.order)">
+              {{ pageDraft?.current.changes.get(row)?.fields[f.index]?.kind === 'default' ? 'DEFAULT' : rows[row][f.index] === null ? 'NULL' : rows[row][f.index]?.slice(0, 500) }}
             </div>
           </div>
+          <textarea v-if="editCell && editPosition && pageDraft" ref="input" class="inline-cell" :style="editPosition" :value="editCell.value.text"
+            :placeholder="editCell.value.kind === 'value' ? '' : editCell.value.kind.toUpperCase()" spellcheck="false" rows="1"
+            aria-label="编辑单元格" :disabled="draftDisabled"
+            @input="editCell.value = { kind: 'value', text: ($event.target as HTMLTextAreaElement).value }"
+            @blur="acceptCell" @keydown.stop="cellKey" @paste.stop />
         </div>
         <div v-if="!hasRows && !transposed" class="empty">查询完成，没有匹配的行</div>
       </div>
@@ -682,7 +922,22 @@ function draft(direction?: 'ASC' | 'DESC') {
         </div>
       </aside>
     </div>
-    <footer class="grid-footer">
+    <footer v-if="draft" class="grid-footer changes">
+      <div class="grid-status">
+        <b class="added">新增 {{ amounts.insert }}</b>
+        <b class="modified">修改 {{ amounts.update }}</b>
+        <b class="removed">删除 {{ amounts.delete }}</b>
+        <span v-if="draftFailure || draftStale || draftProblem" role="alert" class="warn" :title="draftFailure || draftStale || draftProblem">{{ draftFailure || draftStale || draftProblem }}</span>
+        <span v-else>本页暂存 · 双击编辑 · Ctrl+V 粘贴 · Enter 确认输入 · Esc 取消输入</span>
+      </div>
+      <button v-if="editCell && draftProblem" @click="editCell = undefined; draftProblem = ''">取消输入</button>
+      <button aria-label="退出批量编辑" :disabled="draftGuard?.running?.value" @click="askDiscard"><X :size="14" />{{ draft.current.changes.size ? '放弃' : '退出' }}</button>
+      <button aria-label="核对网格变更" class="review" title="核对所有待提交变更与 SQL · Ctrl+S"
+        :disabled="draftDisabled || (!draft.current.changes.size && !editCell)" @click="showDraft">
+        <Check :size="14" />核对变更 {{ draft.current.changes.size || '' }}
+      </button>
+    </footer>
+    <footer v-else class="grid-footer">
       <div class="grid-status">
         <span>本页 {{ result.rows.length.toLocaleString() }} 行 · {{ layout.fields.length }} 列</span>
         <span v-if="pending" class="light">排序待应用</span>
@@ -711,11 +966,14 @@ function draft(direction?: 'ASC' | 'DESC') {
     <SortChoice v-if="chooseFields && databaseActive" local :names="draftSort.map(t => result.columns[t.index].name)"
       @cancel="chooseFields = false" @apply="applyPageSort" />
     <div v-if="menu" ref="menuPanel" class="grid-menu" :style="{ left: menu.x + 'px', top: menu.y + 'px' }">
+      <button v-if="writable && !draftBlock" :disabled="draftDisabled || !selectedCount" @click="configureDraft('fill')">
+        <SquarePen :size="13" />批量填充选中行
+      </button>
       <template v-if="table && focused">
-        <button :disabled="busy || !hasRows || result.truncated || range.left !== range.right" @click="draft()">用选中值填入筛选条件</button>
+        <button :disabled="busy || !hasRows || result.truncated || range.left !== range.right" @click="draftClause()">用选中值填入筛选条件</button>
         <div class="sort-actions">
-          <button :disabled="busy" @click="draft('ASC')"><ChevronUp :size="13" />填入升序</button>
-          <button :disabled="busy" @click="draft('DESC')"><ChevronDown :size="13" />填入降序</button>
+          <button :disabled="busy" @click="draftClause('ASC')"><ChevronUp :size="13" />填入升序</button>
+          <button :disabled="busy" @click="draftClause('DESC')"><ChevronDown :size="13" />填入降序</button>
         </div>
       </template>
       <button :disabled="!selectedCount" @click="copy()"><Copy :size="13" />复制选区 <kbd>Ctrl+C</kbd></button>
@@ -782,11 +1040,53 @@ function draft(direction?: 'ASC' | 'DESC') {
         <el-button type="primary" @click="copy('value', cell ?? 'NULL')"><Copy :size="14" />复制原始值</el-button>
       </template>
     </Modal>
-    <GridRowEditor v-if="editing && table && ready" :mode="editing" :result="result" :row="focus.row" :table="table"
-      :delete-rows="editing === 'delete' ? selectedIndexes : undefined" :disabled="busy || mainBusy"
-      :columns="metadata" :session-id="sessionId" :profile="profile" :in-transaction="inTransaction"
+    <GridChangePreview v-if="draft && preview" :plan="preview" :source="draft.source" :profile="profile"
+      :disabled="draftDisabled || preview.snapshot !== draft.current"
+      @running="emit('running', $event)" @transaction="emit('transaction', $event)" @saved="saved" @close="preview = undefined"
+      @blocked="draftFailure = $event" />
+    <Modal v-if="draftDialog === 'discard' && databaseVisible" title="放弃本页网格变更" @close="draftDialog = undefined">
+      <p>退出后将清除所有未提交的网格变更以及撤销记录。已写入的数据库事务不受影响。</p>
+      <template #footer>
+        <el-button @click="draftDialog = undefined">继续编辑</el-button>
+        <el-button type="danger" aria-label="确认放弃网格变更" @click="endEditing">放弃变更</el-button>
+      </template>
+    </Modal>
+    <Modal v-else-if="draft && pageDraft && draftDialog && databaseActive"
+      :title="draftDialog === 'append' ? '粘贴新行' : '批量填充 · ' + selectedCount + ' 行'" @close="draftDialog = undefined">
+      <div class="patch-fields">
+        <label>{{ draftDialog === 'append' ? '起始列' : '要填充的列' }}
+          <select v-model="draftColumn" aria-label="选择写入列">
+            <option v-for="f in layout.fields" :key="f.index" :value="f.order"
+              :disabled="draftDialog === 'append' ? locked(engine, 'insert', draft.columns[f.index]) : !draft.editable(focus.row, f.index)">
+              {{ f.column.name }} · {{ f.column.type }}
+            </option>
+          </select>
+        </label>
+        <label v-if="draftDialog === 'fill'">值类型
+          <select v-model="draftValue.kind" aria-label="批量填充值类型">
+            <option value="value">输入值</option>
+            <option v-if="draft.columns[layout.fields[draftColumn]?.index]?.nullable" value="null">NULL</option>
+            <option v-if="engine !== 'sqlite' || focus.row >= result.rows.length" value="default">默认值</option>
+          </select>
+        </label>
+        <textarea v-if="draftValue.kind === 'value'" v-model="draftValue.text" :rows="draftDialog === 'append' ? 8 : 3"
+          aria-label="填写网格数据" :placeholder="draftDialog === 'append' ? '粘贴 Excel 数据，不含标题行'
+            : engine === 'yashandb' ? '请输入值，空值请选择 NULL' : '留空按空字符串填充'" />
+        <p v-if="draftDialog === 'append'">从起始列按当前可见字段顺序填写，制表符分列，换行分行。用 \N 表示 NULL，\\N 表示原文 \N。未填写的字段沿用新增行默认值。</p>
+        <p v-else>选中记录会使用相同的值。暂存后可撤销，核对并确认提交后才会写入数据库。</p>
+        <p v-if="draftProblem || draftStale" role="alert">{{ draftProblem || draftStale }}</p>
+      </div>
+      <template #footer>
+        <el-button @click="draftDialog = undefined; draftProblem = ''">取消</el-button>
+        <el-button type="primary" aria-label="暂存网格数据" :disabled="draftDisabled || (draftDialog === 'append' && !draftValue.text)" @click="applyDraft">暂存</el-button>
+      </template>
+    </Modal>
+    <GridRowEditor v-if="editing" :mode="editing.mode" :result="editing.source.result" :row="editing.row" :table="editing.source.table"
+      :delete-rows="editing.selected" :disabled="busy || mainBusy" :stale="editorStale"
+      :columns="editing.source.columns" :session-id="sessionId" :profile="profile" :in-transaction="inTransaction"
       @running="emit('running', $event)" @transaction="emit('transaction', $event)" @saved="saved" @close="editing = undefined" />
     <TransferDialog v-if="transfer && (transfer === 'export' || ready)" :mode="transfer" :profile="profile" :session-id="sessionId" :result="displayed"
+      :replay-blocked="previousSession || replayBlocked"
       :source-sql="sourceSql || ''" :selection="selection" :columns="metadata" :table="table" :in-transaction="inTransaction"
       @running="emit('running', $event)" @transaction="emit('transaction', $event)" @saved="saved" @close="transfer = undefined" />
   </section>
@@ -866,6 +1166,25 @@ function draft(direction?: 'ASC' | 'DESC') {
 .value[aria-selected=true] { background: #edeaff; }
 .value.found { background: #fff0c2; }
 .value.current { box-shadow: inset 0 0 0 1.5px #7162db; }
+.value.inserted { background: #e7f9ef; border-bottom-color: #c0e4d3; }
+.value.edited { background: #fff3cf; border-bottom-color: #edd79e; }
+.value.removed { background: #ffebee; color: #a62842; text-decoration: line-through; }
+.value:is(.inserted,.edited,.removed)[aria-selected=true] { outline: 1px solid #9286e7; outline-offset: -1px; }
+.inline-cell { position: absolute; z-index: 3; box-sizing: border-box; padding: 4px 7px; font: 12px/16px Consolas, monospace;
+  border: 2px solid var(--accent); resize: none; outline: 0; border-radius: 3px; color: var(--text); background: white; }
+.grid-footer.changes { background: #f6f5ff; min-height: 36px; }
+.changes .added { color: #1b7557; }
+.changes .modified { color: #92510c; }
+.changes .removed { color: #a62842; }
+.changes [role=alert] { min-width: 85px; color: #a62842; }
+.db-grid .changes button.review { color: white; background: var(--accent); }
+.db-grid .changes button.review:enabled:hover { color: white; background: var(--accent-dark); }
+.patch-fields { display: grid; gap: 12px; font-size: 12px; }
+.patch-fields label { display: flex; align-items: center; gap: 10px; }
+.patch-fields textarea, .patch-fields select { padding: 7px; border: 1px solid var(--line); border-radius: 5px; flex: 1; min-width: 0; color: var(--text); }
+.patch-fields textarea { font-family: Consolas, monospace; resize: vertical; max-height: 34vh; }
+.patch-fields p { color: var(--muted); line-height: 1.6; }
+.patch-fields [role=alert] { color: #a62842; }
 .empty { position: sticky; left: 0; color: var(--muted); padding: 20px; text-align: center; }
 .grid-footer { border-bottom: 0; border-top: 1px solid var(--line); min-width: 0; min-height: 30px; padding-block: 1px; font-size: 11px; color: #69738a; gap: 7px; white-space: nowrap; }
 .grid-footer > :deep(.ep-dropdown), .grid-footer > span { flex: none; }

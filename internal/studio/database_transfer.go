@@ -2,6 +2,8 @@ package studio
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -9,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"work-studio/internal/dbdrivers"
@@ -38,12 +41,14 @@ type DatabaseImport struct {
 }
 
 type DatabasePreview struct {
-	Name    string         `json:"name"`
-	Token   string         `json:"token"`
-	Size    int64          `json:"size"`
-	Columns []string       `json:"columns"`
-	Rows    [][]*string    `json:"rows"`
-	Options dbfile.Options `json:"options"`
+	Name       string         `json:"name"`
+	Token      string         `json:"token"`
+	Size       int64          `json:"size"`
+	Columns    []string       `json:"columns"`
+	Rows       [][]*string    `json:"rows"`
+	Options    dbfile.Options `json:"options"`
+	Sheets     []string       `json:"sheets,omitempty"`
+	SheetError string         `json:"sheetError,omitempty"`
 }
 
 type DatabaseFileProgress struct {
@@ -63,46 +68,159 @@ type DatabaseFileProgress struct {
 // A preview grants access only to the exact selected file and format. The
 // path and its identity are retained by the desktop, never by the webview.
 type DatabaseSource struct {
-	path    string
-	stat    os.FileInfo
-	options dbfile.Options
+	path        string
+	stat        os.FileInfo
+	options     dbfile.Options
+	unavailable bool
+	header      [sha256.Size]byte
+}
+
+// The grant and mapping refer to a specific column order. A file with
+// reordered fields can have both the original size and modification time.
+// Keep only a fixed-size digest, not a second copy of a large header.
+func sourceHeader(columns []string) [sha256.Size]byte {
+	h := sha256.New()
+	var n [4]byte
+	for _, column := range columns {
+		binary.BigEndian.PutUint32(n[:], uint32(len(column)))
+		h.Write(n[:])
+		io.WriteString(h, column)
+	}
+	return [sha256.Size]byte(h.Sum(nil))
+}
+
+// Capture the identity at selection time. On Windows, os.Stat and os.Lstat
+// can defer loading the file ID until the first SameFile call, by which time
+// the selected path may identify a different file. Root.Lstat uses a handle
+// there, without holding a descriptor for the lifetime of the selection.
+func databaseFileIdentity(path string) (os.FileInfo, error) {
+	dir, err := os.OpenRoot(filepath.Dir(path))
+	if err != nil {
+		return nil, err
+	}
+	defer dir.Close()
+	return dir.Lstat(filepath.Base(path))
+}
+
+func sameSource(current, original os.FileInfo) bool {
+	return current != nil && original != nil && current.Mode().IsRegular() && os.SameFile(current, original) &&
+		current.Size() == original.Size() && current.ModTime().Equal(original.ModTime())
+}
+
+func (src *DatabaseSource) verify() error {
+	info, err := os.Stat(src.path)
+	if err != nil || !sameSource(info, src.stat) {
+		return errors.New("源文件已更改或无法读取，请重新预览")
+	}
+	return nil
 }
 
 func PreviewDatabaseFile(path string, opt dbfile.Options) (*DatabaseSource, DatabasePreview, error) {
+	return PreviewDatabaseFileContext(context.Background(), path, opt)
+}
+
+func PreviewDatabaseFileContext(ctx context.Context, path string, opt dbfile.Options) (*DatabaseSource, DatabasePreview, error) {
+	return previewFile(ctx, path, opt, nil)
+}
+
+func (src *DatabaseSource) PreviewSheet(ctx context.Context, sheet string, header bool) (*DatabaseSource, DatabasePreview, error) {
+	if src == nil || src.options.Format != "xlsx" || sheet == "" {
+		return nil, DatabasePreview{}, errors.New("请选择有效的 Excel 工作表")
+	}
+	opt := src.options
+	opt.Sheet, opt.Header = sheet, header
+	return previewFile(ctx, src.path, opt, src.stat)
+}
+
+func openSource(path string, original os.FileInfo) (*os.File, os.FileInfo, error) {
 	f, err := os.Open(path)
+	if err != nil {
+		return nil, nil, databaseFileIOError(err)
+	}
+	stat, err := f.Stat()
+	if err != nil || !stat.Mode().IsRegular() {
+		_ = f.Close()
+		return nil, nil, errors.New("请选择普通数据文件")
+	}
+	if original != nil && !sameSource(stat, original) {
+		_ = f.Close()
+		return nil, nil, errors.New("源文件已更改，请重新预览")
+	}
+	return f, stat, nil
+}
+
+func previewFile(ctx context.Context, path string, opt dbfile.Options, original os.FileInfo) (*DatabaseSource, DatabasePreview, error) {
+	f, stat, err := openSource(path, original)
 	if err != nil {
 		return nil, DatabasePreview{}, err
 	}
 	defer f.Close()
-	stat, err := f.Stat()
-	if err != nil || !stat.Mode().IsRegular() {
-		return nil, DatabasePreview{}, errors.New("请选择普通数据文件")
+	view := DatabasePreview{Name: stat.Name(), Token: p.ID(), Size: stat.Size(), Options: opt}
+	var reader *dbfile.Reader
+	if opt.Format == "xlsx" {
+		book, e := dbfile.OpenWorkbook(ctx, f)
+		if e != nil {
+			return nil, DatabasePreview{}, databaseFileIOError(e)
+		}
+		view.Sheets = book.Sheets()
+		if view.Options.Sheet == "" {
+			view.Options.Sheet = view.Sheets[0]
+		}
+		reader, err = book.Reader(view.Options)
+	} else {
+		reader, err = dbfile.NewReaderContext(ctx, f, opt)
 	}
-	reader, err := dbfile.NewReader(f, opt)
+	if err == nil {
+		defer reader.Close()
+		err = view.sample(ctx, reader)
+	}
+	if ctx.Err() != nil {
+		return nil, DatabasePreview{}, ctx.Err()
+	}
 	if err != nil {
+		err = databaseFileIOError(err)
+		if len(view.Sheets) < 2 {
+			return nil, DatabasePreview{}, err
+		}
+		// An empty or formula-filled cover page must not hide other sheets.
+		// This token may select a new sheet, but it cannot authorize imports.
+		view.Columns, view.Rows, view.SheetError = nil, nil, err.Error()
+	}
+	src := &DatabaseSource{path: path, stat: stat, options: view.Options, unavailable: err != nil, header: sourceHeader(view.Columns)}
+	if err := src.verify(); err != nil {
 		return nil, DatabasePreview{}, err
 	}
-	view := DatabasePreview{Name: stat.Name(), Token: p.ID(), Size: stat.Size(), Columns: reader.Columns, Options: opt}
+	return src, view, nil
+}
+
+func (view *DatabasePreview) sample(ctx context.Context, reader *dbfile.Reader) error {
+	view.Columns = reader.Columns
 	for range 8 {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		row, err := reader.Read()
 		if err == io.EOF {
 			break
 		}
 		if err != nil {
-			return nil, DatabasePreview{}, err
+			return err
 		}
 		for i, v := range row {
 			if v != nil && len(*v) > 256 {
-				short := strings.ToValidUTF8((*v)[:256], "") + "…"
+				// The four-byte marker keeps a shortened value above 256
+				// bytes even if the cut removed three bytes of a rune.
+				// A complete value ending in an ellipsis remains distinct.
+				short := strings.ToValidUTF8((*v)[:256], "") + " …"
 				row[i] = &short
 			}
 		}
 		view.Rows = append(view.Rows, row)
 	}
 	if len(view.Rows) == 0 {
-		return nil, DatabasePreview{}, errors.New("文件中没有可导入的数据行")
+		return errors.New("没有可导入的数据行")
 	}
-	return &DatabaseSource{path, stat, opt}, view, nil
+	return nil
 }
 
 type databaseTransferKey struct{}
@@ -125,8 +243,18 @@ func (s *Studio) beginDatabaseTransfer(ctx context.Context, id string, report fu
 	if session == nil || link.ctx.Err() != nil {
 		return ctx, nil, errDatabaseGone
 	}
-	if len(session.active) != 0 || session.transfer != nil {
+	if session.closing || session.transfer != nil {
 		return ctx, nil, errors.New("当前数据库会话正在执行其他操作")
+	}
+	// Hold the reservation lock across both passes. Only timers may yield
+	// to a transfer. Leave every request alone if a real query is active.
+	for _, work := range session.active {
+		if !work.sample {
+			return ctx, nil, errors.New("当前数据库会话正在执行其他操作")
+		}
+	}
+	for _, work := range session.active {
+		work.cancel()
 	}
 	child, cancel := context.WithCancel(ctx)
 	t := &databaseTransfer{studio: s, cancel: cancel, link: link.ctx, stop: context.AfterFunc(link.ctx, cancel), session: session, report: report, start: time.Now()}
@@ -195,49 +323,113 @@ func (s *Studio) DatabaseExportTable(ctx context.Context, path, id string, table
 }
 
 func (s *Studio) exportDatabaseFile(ctx context.Context, path, id string, report func(DatabaseFileProgress), write func(context.Context, *databaseTransfer, *os.File) error) (DatabaseFileProgress, error) {
-	var empty DatabaseFileProgress
 	ctx, t, err := s.beginDatabaseTransfer(ctx, id, report)
 	if err != nil {
-		return empty, err
+		return DatabaseFileProgress{}, databaseFileIOError(err)
 	}
 	defer t.finish()
-	file, err := os.CreateTemp(filepath.Dir(path), ".database-export-*")
+	err = writeDatabaseOutput(ctx, path, func(f *os.File) error { return write(ctx, t, f) })
 	if err != nil {
-		return empty, err
-	}
-	temp := file.Name()
-	defer func() { _ = file.Close(); _ = os.Remove(temp) }()
-	if err = write(ctx, t, file); err != nil {
-		return empty, err
-	}
-	if err = file.Sync(); err != nil {
-		return empty, err
-	}
-	if err = file.Close(); err != nil {
-		return empty, err
-	}
-	if err = ctx.Err(); err != nil {
-		return empty, err
-	}
-	if err = os.Rename(temp, path); err != nil {
-		return empty, err
+		return DatabaseFileProgress{}, err
 	}
 	return t.update(0, true), nil
 }
 
+// SaveDatabaseText uses the same save-dialog semantics as an export for editor
+// scripts and relation diagrams. The path must come from the native picker.
+func SaveDatabaseText(path, text string) error {
+	return writeDatabaseOutput(context.Background(), path, func(f *os.File) error {
+		_, err := f.WriteString(text)
+		return err
+	})
+}
+
+func writeDatabaseOutput(ctx context.Context, path string, write func(*os.File) error) (err error) {
+	defer func() { err = databaseFileIOError(err) }()
+	root, err := os.OpenRoot(filepath.Dir(path))
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+	name := filepath.Base(path)
+	original, err := root.Lstat(name)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	if original != nil && !original.Mode().IsRegular() {
+		return errors.New("导出只能覆盖普通文件，请重新选择保存位置")
+	}
+	// Share the archive publisher's same-directory, no-replace operation
+	// and identity-checked cleanup. Existing export targets are handled
+	// separately because the save dialog permits an explicit overwrite.
+	part := ".database-export-" + p.ID()
+	file, err := root.OpenFile(part, os.O_CREATE|os.O_EXCL|os.O_RDWR, 0600)
+	if err != nil {
+		return err
+	}
+	info, err := file.Stat()
+	if err != nil {
+		_ = file.Close()
+		return err
+	}
+	out := backupOutput{root: root, name: name, part: part, file: file, info: info}
+	defer out.close()
+	if err = write(file); err != nil {
+		return err
+	}
+	if err = file.Sync(); err != nil {
+		return err
+	}
+	if err = file.Close(); err != nil {
+		return err
+	}
+	out.file = nil
+	return publishDatabaseExport(ctx, &out, original)
+}
+
+// Serialize just the final compare-and-rename of existing files. Two exports
+// may have started with the same destination, even through directory aliases.
+var databaseExportOverwrite sync.Mutex
+
+func publishDatabaseExport(ctx context.Context, out *backupOutput, original os.FileInfo) error {
+	if original != nil {
+		databaseExportOverwrite.Lock()
+		defer databaseExportOverwrite.Unlock()
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if !out.matches() {
+		return errors.New("导出临时文件已变更，保存已取消")
+	}
+	if original == nil {
+		if err := out.publishExclusive(); err != nil {
+			return errors.New("文件已存在或无法安全保存新文件，请确认目录权限或换用新文件名")
+		}
+		return nil
+	}
+	current, err := out.root.Lstat(out.name)
+	if err != nil || !sameSource(current, original) {
+		return errors.New("保存目标已变更或不可用，导出已取消，请重新选择文件")
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	return out.root.Rename(out.part, out.name)
+}
+
 func (t *databaseTransfer) exportRows(ctx context.Context, file *os.File, req DatabaseExport, render func([]p.DBColumn, [][]*string) error) error {
-	s := t.studio
 	var page p.DBResponse
 	var err error
 	if req.SQL != "" {
-		page, err = s.DatabaseRun(ctx, req.SessionID, p.DBRequest{Action: "export", SQL: req.SQL, Lane: req.Lane, WorkerID: req.WorkerID, Limit: 1000, Timeout: 600})
+		page, err = t.fileRequest(ctx, req.SessionID, p.DBRequest{Action: "export", SQL: req.SQL, Lane: req.Lane, WorkerID: req.WorkerID, Limit: 1000, Timeout: 600})
 		if err != nil {
 			return err
 		}
 		t.progress.InTransaction = page.InTransaction
 		defer func() {
 			if page.Cursor != "" {
-				_, _ = s.DatabaseRun(context.WithoutCancel(ctx), req.SessionID, p.DBRequest{Action: "release", Cursor: page.Cursor, Timeout: 10})
+				_, _ = t.fileRequest(context.WithoutCancel(ctx), req.SessionID, p.DBRequest{Action: "release", Cursor: page.Cursor, Timeout: 10})
 			}
 		}()
 		if render == nil {
@@ -285,7 +477,7 @@ func (t *databaseTransfer) exportRows(ctx context.Context, file *os.File, req Da
 		if len(page.Rows) == 0 || page.Cursor == "" {
 			return errors.New("数据库返回无效分页信息")
 		}
-		next, err := s.DatabaseRun(ctx, req.SessionID, p.DBRequest{Action: "fetch", Cursor: page.Cursor, Limit: 1000, Timeout: 600})
+		next, err := t.fileRequest(ctx, req.SessionID, p.DBRequest{Action: "fetch", Cursor: page.Cursor, Limit: 1000, Timeout: 600})
 		if err != nil {
 			return err
 		}
@@ -347,6 +539,10 @@ func databaseImportType(engine string, col p.DBColumn) (string, bool) {
 		return "BINARY", true
 	case 93:
 		if name == "DATE" {
+			if engine == "yashandb" {
+				// The worker binds a timestamp but checks DATE's second precision.
+				return "DATE", true
+			}
 			return "TIMESTAMP", true
 		}
 	}
@@ -384,34 +580,35 @@ func databaseInsert(engine, compatibility string, req DatabaseImport, columns []
 }
 
 func (s *Studio) DatabaseImport(ctx context.Context, src *DatabaseSource, req DatabaseImport, report func(DatabaseFileProgress)) (result DatabaseFileProgress, err error) {
-	if src == nil || req.Table.Name == "" || !strings.EqualFold(req.Table.Type, "TABLE") && !strings.EqualFold(req.Table.Type, "BASE TABLE") {
+	if src == nil || src.unavailable || req.Table.Name == "" || !strings.EqualFold(req.Table.Type, "TABLE") && !strings.EqualFold(req.Table.Type, "BASE TABLE") {
 		return result, errors.New("请重新选择导入文件和可写数据表")
 	}
-	f, err := os.Open(src.path)
+	f, _, err := openSource(src.path, src.stat)
 	if err != nil {
 		return result, err
 	}
 	defer f.Close()
-	stat, err := f.Stat()
-	if err != nil || !os.SameFile(stat, src.stat) || stat.Size() != src.stat.Size() || !stat.ModTime().Equal(src.stat.ModTime()) {
-		return result, errors.New("源文件已更改，请重新预览")
-	}
-	reader, err := dbfile.NewReader(f, src.options)
-	if err != nil {
-		return result, err
-	}
-	if len(reader.Columns) != len(req.Mapping) {
-		return result, errors.New("文件列数与映射不匹配")
-	}
 	ctx, t, err := s.beginDatabaseTransfer(ctx, req.SessionID, report)
 	if err != nil {
 		return result, err
 	}
 	defer t.finish()
+	reader, err := dbfile.NewReaderContext(ctx, f, src.options)
+	if err != nil {
+		return result, databaseFileIOError(err)
+	}
+	defer reader.Close()
+	if len(reader.Columns) != len(req.Mapping) {
+		return result, errors.New("文件列数与映射不匹配")
+	}
+	if src.header != sourceHeader(reader.Columns) {
+		return result, errors.New("源文件列名或顺序已更改，请重新预览并核对映射")
+	}
 	plan, err := t.prepareInsert(ctx, req, false)
 	if err != nil {
 		return result, err
 	}
+	plan.verifySource = src.verify
 	if err = t.writeRows(ctx, req, plan, reader.Read); err != nil {
 		return result, err
 	}
@@ -419,16 +616,17 @@ func (s *Studio) DatabaseImport(ctx context.Context, src *DatabaseSource, req Da
 }
 
 type databaseInsertPlan struct {
-	request p.DBRequest
-	columns []p.DBColumn
-	indexes []int
-	checks  databaseImportValidators
+	request      p.DBRequest
+	columns      []p.DBColumn
+	indexes      []int
+	checks       databaseImportValidators
+	verifySource func() error
 }
 
 // Validate the live table and transaction before consuming any rows. The
 // single-session transfer reservation is held until the final commit/rollback.
 func (t *databaseTransfer) prepareInsert(ctx context.Context, req DatabaseImport, forMock bool) (plan databaseInsertPlan, err error) {
-	describe, err := t.studio.DatabaseRun(ctx, req.SessionID, p.DBRequest{
+	describe, err := t.fileRequest(ctx, req.SessionID, p.DBRequest{
 		Action: "describe", Catalog: req.Table.Catalog, Schema: req.Table.Schema, Table: req.Table.Name, ObjectType: req.Table.Type,
 	})
 	if err != nil {
@@ -476,10 +674,9 @@ func (t *databaseTransfer) prepareInsert(ctx context.Context, req DatabaseImport
 // Both files and mock sources stream into the same size-bounded JDBC batches.
 // In batch mode the JDBC worker manages each batch independently.
 func (t *databaseTransfer) writeRows(ctx context.Context, req DatabaseImport, plan databaseInsertPlan, read func() ([]*string, error)) (err error) {
-	s := t.studio
 	request, indexes := plan.request, plan.indexes
 	if req.Mode == "atomic" {
-		if _, err = s.DatabaseRun(ctx, req.SessionID, p.DBRequest{Action: "begin"}); err != nil {
+		if _, err = t.fileRequest(ctx, req.SessionID, p.DBRequest{Action: "begin"}); err != nil {
 			return err
 		}
 		t.progress.InTransaction = true
@@ -490,7 +687,7 @@ func (t *databaseTransfer) writeRows(ctx context.Context, req DatabaseImport, pl
 			return
 		}
 		if req.Mode == "atomic" && t.progress.InTransaction {
-			_, rollback := s.DatabaseRun(context.WithoutCancel(ctx), req.SessionID, p.DBRequest{Action: "rollback"})
+			_, rollback := t.fileRequest(context.WithoutCancel(ctx), req.SessionID, p.DBRequest{Action: "rollback"})
 			if rollback != nil || committing {
 				t.progress.Outcome = "unknown"
 				if rollback == nil {
@@ -525,9 +722,9 @@ func (t *databaseTransfer) writeRows(ctx context.Context, req DatabaseImport, pl
 			return e
 		}
 		attempted = true
-		_, e := s.DatabaseRun(ctx, req.SessionID, request)
+		reply, e := t.fileRequest(ctx, req.SessionID, request)
 		if e != nil {
-			return fmt.Errorf("数据第 %d 至 %d 行: %w", t.progress.Rows+1, t.progress.Rows+int64(len(request.Batch)), e)
+			return fmt.Errorf("数据第 %d 至 %d 行%s: %w", t.progress.Rows+1, t.progress.Rows+int64(len(request.Batch)), plan.parameterHint(req, reply), e)
 		}
 		t.update(len(request.Batch), false)
 		request.Batch = nil
@@ -543,7 +740,7 @@ func (t *databaseTransfer) writeRows(ctx context.Context, req DatabaseImport, pl
 			break
 		}
 		if readErr != nil {
-			return readErr
+			return databaseFileIOError(readErr)
 		}
 		if err = plan.checks.validate(row, t.progress.Rows+int64(len(request.Batch))+1); err != nil {
 			return err
@@ -570,8 +767,22 @@ func (t *databaseTransfer) writeRows(ctx context.Context, req DatabaseImport, pl
 		size += len(data) + 1
 		request.Batch = append(request.Batch, values)
 	}
+	// A writer may have modified or replaced the file while earlier
+	// batches were in flight. Check at EOF before sending the final batch.
+	if plan.verifySource != nil {
+		if err = plan.verifySource(); err != nil {
+			return err
+		}
+	}
 	if err = flush(); err != nil {
 		return err
+	}
+	// A change while the last batch was executing must be reported even
+	// when the caller controls the transaction or writes were direct.
+	if plan.verifySource != nil {
+		if err = plan.verifySource(); err != nil {
+			return err
+		}
 	}
 	if err = ctx.Err(); err != nil {
 		return err
@@ -579,7 +790,7 @@ func (t *databaseTransfer) writeRows(ctx context.Context, req DatabaseImport, pl
 	if req.Mode == "atomic" {
 		// Once the transaction is being committed, await the definitive result.
 		committing = true
-		if _, err = s.DatabaseRun(context.WithoutCancel(ctx), req.SessionID, p.DBRequest{Action: "commit"}); err != nil {
+		if _, err = t.fileRequest(context.WithoutCancel(ctx), req.SessionID, p.DBRequest{Action: "commit"}); err != nil {
 			return err
 		}
 		t.progress.InTransaction = false

@@ -14,15 +14,23 @@ export const prompts: Partial<Record<Kind, string>> = {
   decimal: '整数边界，例如 0,100', constant: '固定值，留空为空字符串',
 }
 
+const pgBitStrings = new Set(['postgresql', 'highgo', 'gaussdb', 'opengauss', 'gaussdb-b', 'opengauss-b'])
+
 function infer(engine: string, col: Column): Kind {
   if (col.type?.trim().toUpperCase() === 'UUID') return 'uuid'
   const type = paramType(col, engine)
   if (/^(UUID|UNIQUEIDENTIFIER)$/.test(type)) return 'uuid'
+  if (/^INTERVAL\b/.test(type)) return col.nullable ? 'skip' : 'constant'
+  if (pgBitStrings.has(engine) && /^(BIT|VARBIT|BIT VARYING)$/.test(type)) {
+    // The boolean generator produces "0" or "1". Only a single bit or
+    // variable width field can accept that representation without padding.
+    return type === 'BIT' && col.size > 1 ? 'constant' : 'boolean'
+  }
   if (/^(BOOL|BOOLEAN|BIT)$/.test(type) || col.jdbcType === 16) return 'boolean'
   if (/^(DATETIME|TIMESTAMP|SMALLDATETIME)/.test(type) || [93,2014].includes(col.jdbcType)) return 'datetime'
   if (/^TIME/.test(type) || [92,2013].includes(col.jdbcType)) return 'time'
   if (type === 'DATE' || col.jdbcType === 91) return 'date'
-  if (/^(BIG|SMALL|TINY|MEDIUM|U)?INT|^SERIAL/.test(type) || [-6,5,4,-5].includes(col.jdbcType))
+  if (/^(?:(?:BIG|SMALL|TINY|MEDIUM|U)?INT(?:EGER|\d+)?(?: UNSIGNED)?|(?:BIG|SMALL)?SERIAL)$/.test(type) || [-6,5,4,-5].includes(col.jdbcType))
     return col.primaryKey ? 'sequence' : 'integer'
   if (/^(FLOAT|DECIMAL|NUMERIC|NUMBER|REAL|DOUBLE|MONEY)/.test(type) || [2,3,6,7,8].includes(col.jdbcType))
     return col.primaryKey ? 'sequence' : 'decimal'
@@ -36,7 +44,10 @@ export function makeRule(engine: string, column: Column): FieldRule {
   const locked = !!column.autoIncrement || generated(engine, column)
   const required = !locked && !column.nullable && !column.default
   const kind = locked || column.default ? 'skip' : infer(engine, column)
-  return { column, locked, required, kind, value: kind === 'text' && (!column.size || column.size >= 14) ? 'mock_' : '' }
+  let value = kind === 'text' && (!column.size || column.size >= 14) ? 'mock_' : ''
+  if (kind === 'constant' && paramType(column, engine) === 'BIT' && Number.isInteger(column.size) &&
+      column.size > 1 && column.size <= 4096) value = '0'.repeat(column.size)
+  return { column, locked, required, kind, value }
 }
 export function mockColumns(fields: FieldRule[]): DatabaseMockColumn[] {
   return fields.filter(f => !f.locked && f.kind !== 'skip').map(f => ({

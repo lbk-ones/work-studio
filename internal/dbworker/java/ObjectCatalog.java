@@ -18,6 +18,16 @@ final class ObjectCatalog {
 
     static SQLException unsupported() { return new SQLException("当前驱动不支持此对象目录","0A000"); }
 
+    void timeSeries() throws SQLException {
+        if (kind.equals("NODE")) {
+            boolean td = m.db.engine.equals("tdengine");
+            m.select(td ? "SHOW DNODES" : "SHOW DATANODES",
+                row -> m.add("","",row.getString(1),kind,row.getString(td ? 2 : 3) + " · " + row.getString(td ? 5 : 2)));
+        } else if (kind.equals("FUNCTION")) {
+            m.select("SHOW FUNCTIONS", row -> m.add(m.catalog,"",row.getString(1),kind,""));
+        } else throw unsupported();
+    }
+
     // MetadataAdapter.check has already validated the kind against this
     // connection's manifest. Server objects never inherit a database or schema.
     void load(Reader local) throws SQLException {

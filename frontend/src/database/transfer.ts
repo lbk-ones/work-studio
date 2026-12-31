@@ -19,7 +19,7 @@ export function importPolicy(engine: string, inTransaction: boolean): ImportPoli
 export function replaySQL(engine: string, source: string) {
   if (!/^\s*SELECT\s+/i.test(source)) return ''
   const items = splitSQL(source, dialect(engine).language)
-  if (items.length !== 1 || items[0].verb !== 'SELECT' || items[0].write) return ''
+  if (items.length !== 1 || items[0].verb !== 'SELECT' || items[0].write || items[0].sideEffect) return ''
   return items[0].sql.replace(/^SELECT\s+/i, 'SELECT ')
 }
 
@@ -41,6 +41,8 @@ export function exportRequest(
       if (!page.workerId || page.sessionId !== sessionId) throw new Error('原独立连接已失效，请重新查询后再导出')
       req.lane = page.lane
       req.workerId = page.workerId
+    } else if (page.sessionId && page.sessionId !== sessionId) {
+      throw new Error('原连接已失效，请重新查询后再导出')
     }
     return req
   }
@@ -63,6 +65,8 @@ export interface MappingReport {
   used: Map<string, number>
 }
 
+const previewEncoder = new TextEncoder()
+
 export function inspectMapping(engine: string, columns: Column[], mapping: string[], rows: Cell[][]): MappingReport {
   const targets = new Map(columns.map(c => [c.name, c]))
   const errors = new Map<number, string>()
@@ -81,9 +85,9 @@ export function inspectMapping(engine: string, columns: Column[], mapping: strin
     used.set(name, i)
     for (let n = 0; n < rows.length; n++) {
       const value = rows[n][i]
-      // The desktop shortens preview cells to 256 bytes. Do not validate
-      // truncated JSON/decimal/hex prefixes as though they were complete input.
-      if (value?.endsWith('…')) continue
+      // The desktop appends a four-byte marker after a UTF-8-safe cut.
+      // Complete values are at most 256 bytes, even when ending in " …".
+      if (value?.endsWith(' …') && previewEncoder.encode(value).length > 256) continue
       const message = validateField(engine, {
         column, text: value ?? '', kind: value == null ? 'null' : 'value',
       })

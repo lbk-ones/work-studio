@@ -1,9 +1,9 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, toRaw } from 'vue'
+import { computed, defineAsyncComponent, onMounted, ref, toRaw } from 'vue'
 import { storeToRefs } from 'pinia'
 import { useRoute, useRouter } from 'vue-router'
 import { ElDropdown, ElDropdownItem, ElDropdownMenu, type FormInstance } from 'element-plus'
-import { Copy, Folder, FolderGit2, FolderKanban, GitBranch, GitFork, GripVertical, MoreHorizontal, Play, Plus, Search, Settings2, Star, Trash2 } from 'lucide-vue-next'
+import { Copy, Database, Folder, FolderGit2, FolderKanban, GitBranch, GitFork, GripVertical, MoreHorizontal, Play, Plus, Search, Settings2, Star, Trash2 } from 'lucide-vue-next'
 import Modal from '../components/Modal.vue'
 import PipelineTagBadge from '../components/PipelineTagBadge.vue'
 import ProjectSidebar from '../components/ProjectSidebar.vue'
@@ -11,6 +11,8 @@ import { useTagGroups } from '../tagGroups'
 import { api, defaultTagID, errorText, kinds, pairText, parsePairs, requiredField, scriptTools, useStudio, type Pipeline, type PipelineTag, type Project, type Tool } from '../studio'
 
 const store = useStudio()
+const DatabaseTools = defineAsyncComponent(() => import('../database/DatabaseTools.vue'))
+const environmentProject = ref('')
 const folderProjectKinds = Object.entries(kinds).filter(([id]) => id !== 'pipeline')
 const route = useRoute()
 const router = useRouter()
@@ -299,6 +301,7 @@ async function remove() {
                     <el-dropdown-item @click="pipelinePicker = { project: p, mode: 'create', query: '' }"><GitFork :size="15" />新建流水线</el-dropdown-item>
                     <el-dropdown-item @click="open(p, true)"><Copy :size="15" />复制项目</el-dropdown-item>
                     <el-dropdown-item @click="open(p)"><Settings2 :size="15" />项目配置</el-dropdown-item>
+                    <el-dropdown-item @click="environmentProject = p.id"><Database :size="15" />数据库环境</el-dropdown-item>
                     <el-dropdown-item divided @click="removal = p; problem = ''"><Trash2 :size="15" />移除项目</el-dropdown-item>
                   </el-dropdown-menu>
                 </template>
@@ -310,6 +313,7 @@ async function remove() {
       <div v-else class="card empty-state"><span class="empty-icon"><FolderGit2 :size="24" /></span><strong>{{ allProjects.length ? '未找到匹配项目' : '还没有项目' }}</strong><p>{{ allProjects.length ? '试试其他搜索词或标签。' : '添加本地目录、Git 仓库或流水线项目以开始构建。' }}</p><el-button v-if="!allProjects.length" type="primary" @click="store.importOpen = true"><Plus :size="16" />添加项目</el-button></div>
     </div>
   </div>
+  <DatabaseTools v-if="environmentProject" :initial-project="environmentProject" @close="environmentProject = ''" />
   <Modal v-if="pipelinePicker" :title="pipelinePicker.mode === 'run' ? '执行流水线' : '选择流水线模板'"
     wide @close="pipelinePicker = undefined">
     <div class="form-stack">

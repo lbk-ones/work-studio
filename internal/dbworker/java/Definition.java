@@ -23,6 +23,8 @@ final class Definition {
             return ObjectDefinition.load(meta);
         // PostgreSQL has pg_get_viewdef but no pg_get_tabledef. Calling
         // the latter even as a probe would abort an open transaction.
+        if (db.cockroach) return Cockroach.definition(meta,view);
+        if (db.engine.equals("tdengine") || db.engine.equals("iotdb")) return TimeSeries.definition(meta);
         if (db.engine.equals("postgresql")) return Postgres.definition(meta);
         if (db.engine.equals("kingbase") || (view && (db.engine.equals("gbase") || db.engine.equals("shenzhou"))))
             CatalogDefinition.checkContext(meta);
@@ -135,6 +137,7 @@ final class Definition {
             case "trino": return meta.scalar("SHOW CREATE " + type + " " + name,1);
             case "clickhouse": return meta.scalar("SHOW CREATE TABLE " + name,1);
             case "oracle":
+            case "yashandb":
             case "dm":
                 return meta.scalar("SELECT DBMS_METADATA.GET_DDL('" + type
                     + "', ?, COALESCE(?, USER)) FROM DUAL",1,req.table,meta.schema);

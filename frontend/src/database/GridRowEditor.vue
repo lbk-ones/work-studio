@@ -5,6 +5,7 @@ import Modal from '../components/Modal.vue'
 import { errorText, useStudio } from '../studio'
 import { db, DatabaseError, type Column, type DBObject, type Profile, type Response } from './api'
 import { analytical, qualified, sqlEngine } from './dialect'
+import { isProduction } from './production'
 import {
   deleteRowsPlan, editRequest, fieldChanged, fieldHint, fieldsFor, generated, locked, paramType, validateField,
   type EditMode, type GridField,
@@ -16,6 +17,7 @@ const props = defineProps<{
   row: number
   deleteRows?: number[]
   disabled?: boolean
+  stale?: boolean
   table: DBObject
   columns: Column[]
   sessionId: string
@@ -46,6 +48,10 @@ const submitted = ref(false)
 const saving = ref(false)
 const blocked = ref(false)
 const problem = ref('')
+const typed = ref('')
+const production = computed(() => isProduction(props.profile))
+const verified = computed(() => !production.value || typed.value === initial.table.name)
+watch([databaseActive, production], () => { typed.value = '' })
 // Snapshot the typed parameters at confirmation time, independent of later
 // scroll, sort or page changes. The preview uses these exact row identities.
 function prepareDeletion() {
@@ -66,7 +72,8 @@ const matching = computed(() => {
 const pageCount = computed(() => Math.max(1, Math.ceil(matching.value.length / pageSize)))
 const visible = computed(() => matching.value.slice(current.value * pageSize, (current.value + 1) * pageSize))
 const editable = (field: GridField) => !locked(engine, props.mode, field.column)
-const fieldType = (field: GridField) => paramType(field.column, engine)
+const fieldType = (field: GridField) => engine === 'yashandb' && /^DATE$/i.test(field.column.type)
+  ? 'DATE' : paramType(field.column, engine)
 const previous = (field: GridField) => field.original === null ? 'NULL' : field.original === '' ? "''" : field.original
 const oracle = ['oracle', 'dm'].includes(engine) ||
   (['opengauss', 'gaussdb'].includes(engine) && (!props.result.compatibility || props.result.compatibility === 'A'))
@@ -79,10 +86,12 @@ const sql = computed(() => {
 watch([search, changedOnly], () => { current.value = 0 }, { flush: 'sync' })
 watch(pageCount, count => { current.value = Math.min(current.value, count - 1) })
 function revert(field: GridField) {
+  typed.value = ''
   field.kind = field.original === null ? 'null' : 'value'
   field.text = field.original ?? ''
 }
 function input(field: GridField, event: Event) {
+  typed.value = ''
   field.kind = 'value'
   field.text = (event.target as HTMLTextAreaElement).value
 }
@@ -99,8 +108,9 @@ function setTransaction(active: boolean) {
   if (active !== props.inTransaction) emit('transaction', active)
 }
 async function save() {
-  if (saving.value || blocked.value || props.disabled) return
+  if (!databaseActive.value || saving.value || blocked.value || props.disabled || props.stale || !verified.value) return
   submitted.value = true
+  typed.value = ''
   problem.value = ''
   if (sessionId !== props.sessionId || initial.result !== props.result || initial.row !== props.row ||
       initial.table !== props.table || initial.columns !== props.columns || props.profile.readOnly || props.result.readOnly ||
@@ -172,6 +182,11 @@ async function save() {
 <template>
   <Modal v-if="databaseActive" :title="title" width="min(890px, calc(100vw - 44px))" :busy="saving" @close="emit('close')">
     <div class="row-editor">
+      <label v-if="production" class="row-warning">
+        <AlertTriangle :size="16" />生产环境 · {{ profile.name }} · {{ qualified(engine, table, true) }}
+        <span>输入表名确认</span>
+        <input v-model="typed" :placeholder="table.name" autocomplete="off" aria-label="输入生产表名确认" :disabled="saving || blocked" />
+      </label>
       <p v-if="multiple" class="row-warning">
         <AlertTriangle :size="16" />确认删除本页选中的 {{ selected.length }} 行？{{ inTransaction ? '写入当前事务，不会自动提交。' : '全部匹配后将一次提交。' }}
       </p>
@@ -182,6 +197,7 @@ async function save() {
         <KeyRound :size="15" />将插入一条新记录。自增列和生成列使用数据库默认值，手动维护的主键请填写新值。
       </p>
       <p v-if="analytical.has(engine)" class="row-warning">此引擎不保证事务回滚。写入前请核对数据。</p>
+      <p v-if="stale" class="row-problem" role="alert"><CircleAlert :size="15" />连接、事务、数据或选区已改变，请关闭窗口后重新选择。</p>
       <p v-if="problem" class="row-problem" role="alert"><CircleAlert :size="15" /><span>{{ problem }}</span></p>
       <div v-if="deletion" class="delete-preview">
         <table>
@@ -223,7 +239,7 @@ async function save() {
               <small v-else-if="updating && fieldChanged(field)" class="truncate" :title="previous(field)">原值　{{ previous(field) }}</small>
             </div>
             <div class="field-controls">
-              <select v-model="field.kind" :aria-label="field.column.name + ' 值类型'" :disabled="saving || blocked">
+              <select v-model="field.kind" :aria-label="field.column.name + ' 值类型'" :disabled="saving || blocked" @change="typed = ''">
                 <option value="value">输入值</option>
                 <option v-if="field.column.nullable" value="null">NULL</option>
                 <option v-if="!updating || engine !== 'sqlite'" value="default">默认值</option>
@@ -236,7 +252,7 @@ async function save() {
         <p v-if="!visible.length" class="no-fields">没有匹配的字段</p>
       </div>
       <small v-if="!deleting" class="row-help">
-        NULL 表示空值，默认值由数据库处理。{{ oracle ? '部分兼容模式会将空字符串转换为 NULL。' : '输入值为空时表示空字符串。' }}
+        NULL 表示空值，默认值由数据库处理。{{ engine === 'yashandb' ? '崖山默认模式将空字符串视为 NULL，请明确选择 NULL。' : oracle ? '部分兼容模式会将空字符串转换为 NULL。' : '输入值为空时表示空字符串。' }}
       </small>
       <small v-if="updating || deleting" class="row-help">将按完整主键和原始行值校验，数据发生变化时可能需要重新加载。</small>
       <pre v-if="preview" class="edit-preview">{{ sql }}</pre>
@@ -246,7 +262,7 @@ async function save() {
         <el-button v-if="!multiple || deletion" text @click="preview = !preview"><FileCode2 :size="14" />{{ preview ? '收起 SQL' : '预览参数化 SQL' }}</el-button>
         <span>{{ inTransaction ? '写入当前事务' : '自动提交' }}</span>
         <el-button :disabled="saving" @click="emit('close')">{{ blocked ? '关闭' : '取消' }}</el-button>
-        <el-button :type="deleting ? 'danger' : 'primary'" :loading="saving" :disabled="disabled || blocked || (updating && !changed)" @click="save">
+        <el-button :type="deleting || production ? 'danger' : 'primary'" :loading="saving" :disabled="disabled || stale || blocked || !verified || (updating && !changed)" @click="save">
           {{ multiple ? '确认删除 ' + selected.length + ' 行' : deleting ? '确认删除' : updating ? '保存修改' : '插入新行' }}
         </el-button>
       </div>
@@ -258,6 +274,8 @@ async function save() {
 .row-editor { display: flex; flex-direction: column; gap: 10px; min-height: 120px; max-height: 65dvh; font-size: 12px; }
 .row-warning, .row-problem, .row-tools, .field-controls, .row-actions { display: flex; gap: 8px; align-items: center; }
 .row-warning, .row-problem { padding: 9px 12px; background: #fff8e8; color: #996014; border-radius: 6px; line-height: 1.6; }
+label.row-warning { flex-wrap: wrap; overflow-wrap: anywhere; background: #fff0f2; color: #a8223b; }
+label.row-warning input { color: inherit; padding: 6px; border: 1px solid #ddadb5; border-radius: 5px; }
 .row-problem { background: #fff0f2; color: #a8223b; }
 .row-problem span { overflow-wrap: anywhere; max-height: 88px; overflow: auto; }
 .row-problem svg, .row-warning svg { flex-shrink: 0; }

@@ -17,7 +17,7 @@ import (
 // an empty index/collection that must be visible before the first document.
 func TestNativeCreateObject(t *testing.T) {
 	cfg := databaseServerFixture(t, "")
-	if cfg.Probe != "" || cfg.ReadOnly || (cfg.Engine != "mongodb" && cfg.Engine != "elasticsearch") {
+	if cfg.Probe != "" || cfg.ReadOnly || (cfg.Engine != "mongodb" && dbdrivers.ClientEngine(cfg.Engine) != "elasticsearch") {
 		t.Skip("requires a writable MongoDB or Elasticsearch test service")
 	}
 	s, node, _ := databaseTestAgent(t, agentruntime.DatabaseConfig{
@@ -117,12 +117,16 @@ func TestNativeDatabase(t *testing.T) {
 				}
 				return res
 			}
-			if cfg.Engine != "elasticsearch" {
+			client := dbdrivers.ClientEngine(cfg.Engine)
+			if (cfg.Engine == "valkey" && info.Product != "Valkey") || (cfg.Engine == "opensearch" && info.Product != "OpenSearch") {
+				t.Fatalf("wrong server %q %q for %s", info.Product, info.Version, cfg.Engine)
+			}
+			if client != "elasticsearch" {
 				call(p.DBRequest{Action: "catalogs"})
 			}
 			name := "ws_" + strings.ToLower(p.ID()[:10])
 			var write, query, cleanup, kind string
-			switch cfg.Engine {
+			switch client {
 			case "redis":
 				snapshot := call(p.DBRequest{Action: "nativeRead", SQL: "INFO", ObjectType: "REDIS MONITOR", Limit: 1000})
 				if len(snapshot.Rows) == 0 || snapshot.Columns[0].Name != "node" || cellAt(snapshot, 0, 1) == "" {
@@ -210,7 +214,7 @@ func TestNativeDatabase(t *testing.T) {
 			if len(page.Rows) != 1 || len(page.Columns) == 0 {
 				t.Fatalf("missing row for %s", query)
 			}
-			if cfg.Engine == "redis" || cfg.Engine == "mongodb" {
+			if client == "redis" || client == "mongodb" {
 				if page.Cursor == "" || len(call(p.DBRequest{Action: "fetch", Cursor: page.Cursor, Limit: 1}).Rows) != 1 {
 					t.Fatal("missing second row")
 				}
@@ -238,7 +242,7 @@ func TestNativeDatabase(t *testing.T) {
 			if r, err := s.DatabaseRun(t.Context(), ro.SessionID, p.DBRequest{Action: "query", SQL: query}); err != nil || len(r.Rows) == 0 {
 				t.Fatalf("read-only query failed: %v %s", err, r.Error)
 			}
-			if cfg.Engine == "redis" {
+			if client == "redis" {
 				edit := p.DBRequest{Action: "query", Catalog: info.Catalog, ObjectType: "REDIS KEY",
 					SQL: fmt.Sprintf(`{"op":"update","type":"hash","key":%q,"field":"a","previous":"1","value":"changed"}`, name)}
 				if r, err := s.DatabaseRun(t.Context(), ro.SessionID, edit); err == nil && r.Error == "" {

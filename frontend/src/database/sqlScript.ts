@@ -12,6 +12,7 @@ export interface Statement {
   verb: string
   write: boolean
   unsafeReplay?: boolean
+  sideEffect?: boolean
   references: string[][]
   aliases?: { name: string, path: string[] }[]
 }
@@ -19,7 +20,8 @@ export interface Statement {
 const read = /^(SELECT|VALUES|SHOW|DESCRIBE|DESC|EXPLAIN|TABLE|WITH)$/
 const mutation = /^(CREATE|ALTER|RENAME|TRUNCATE|DROP|INSERT|UPDATE|DELETE|MERGE|REPLACE|UPSERT|CALL|EXEC|EXECUTE|COPY|INTO|LOCK|GRANT|REVOKE|SET|NEXTVAL|SETVAL)$/
 // A SELECT can change session state, take locks, use a sequence or write files.
-// This guard is for automatic repeats. It does not restrict deliberate runs.
+// Automatic repeats use the conservative name check. Production review
+// looks for a call or sequence expression to avoid flagging ordinary names.
 const sideEffect = /^(NEXTVAL|SETVAL|PG_(?:TRY_)?ADVISORY_\w+|PG_NOTIFY|PG_CANCEL_BACKEND|PG_TERMINATE_BACKEND|SET_CONFIG|GET_LOCK|RELEASE_LOCK|RELEASE_ALL_LOCKS|UPDLOCK|XLOCK|HOLDLOCK|FILE_WRITE|CSVWRITE|WRITEFILE|LOAD_EXTENSION|RUNSCRIPT|SHUTDOWN|OUTFILE|DUMPFILE)$/
 const hiveUnsafe = /^(TRANSFORM|USING|REFLECT|REFLECT2|JAVA_METHOD|IN_FILE|DFS|EXPORT|IMPORT|OVERWRITE)$/
 const ident = /[\p{L}_][\p{L}\p{N}_$#]*/uy
@@ -76,7 +78,8 @@ function scanSQL(text: string, language: EditorLanguage, tokens?: Token[], visit
   let codeFrom: number | undefined
   let component = false, writes = false, block = false, level = 0
   let routine = false, afterEnd = false
-  let unsafeReplay = false, nextWord = false
+  let unsafeReplay = false, nextWord = false, nextValue = false
+  let effectCall = false, hasEffect = false
   let inspection = false, gaussDefinition = false
   let readArgument: 'function' | 'object' | 'column' | undefined
 
@@ -94,10 +97,11 @@ function scanSQL(text: string, language: EditorLanguage, tokens?: Token[], visit
           (hive && sql.includes('${')),
         references: refs.filter(parts => parts.length), aliases })
       if (unsafeReplay) statements[statements.length - 1].unsafeReplay = true
+      if (hasEffect) statements[statements.length - 1].sideEffect = true
       if (lineCommentEnd >= from + sql.length) statements[statements.length - 1].endsInLineComment = true
     }
     start = i = end
-    unsafeReplay = nextWord = false
+    unsafeReplay = nextWord = nextValue = effectCall = hasEffect = false
     codeFrom = undefined
     writes = block = component = inspection = gaussDefinition = false
     readArgument = undefined
@@ -145,8 +149,11 @@ function scanSQL(text: string, language: EditorLanguage, tokens?: Token[], visit
   }
   function identifier(name: string, from: number, to: number, quoted = false) {
     const word = name.toUpperCase()
-    unsafeReplay ||= (nextWord && word === 'VALUE') || sideEffect.test(word)
-    nextWord = word === 'NEXT'
+    effectCall = sideEffect.test(word)
+    unsafeReplay ||= (nextWord && word === 'VALUE') || effectCall
+    if (!quoted && nextValue && word === 'FOR') hasEffect = true
+    nextValue = !quoted && nextWord && word === 'VALUE'
+    nextWord = !quoted && word === 'NEXT'
     // PostgreSQL folds bare names to lower case and preserves quoted ones.
     // Keep the distinction when both "Orders" and orders are present.
     if (postgres && language !== 'duckdb' && !quoted) name = name.toLowerCase()
@@ -175,7 +182,7 @@ function scanSQL(text: string, language: EditorLanguage, tokens?: Token[], visit
       else if (olap && words[0] === 'SHOW' && words.length === 2 && /^(CREATE|ALTER|DELETE|LOAD|BACKUP|ANALYZE)$/.test(word)) inspection = true
       else if (language === 'doris' && word === 'ANALYZE' && words.join(' ') === 'SHOW AUTO ANALYZE') return
       else if (inspection && word === 'LOAD' && /^SHOW (?:CREATE ROUTINE|ROUTINE|STREAM) LOAD$/.test(words.join(' '))) return
-      else if ((mysql || hive || clickhouse) && word === 'CREATE' && words.length === 2 && words[0] === 'SHOW') readArgument = 'object'
+      else if ((mysql || hive || clickhouse || language === 'iotdb') && word === 'CREATE' && words.length === 2 && words[0] === 'SHOW') readArgument = 'object'
       else writes = true
     }
     if (word === 'FROM') fromDepths.add(depth)
@@ -252,6 +259,12 @@ function scanSQL(text: string, language: EditorLanguage, tokens?: Token[], visit
       continue
     }
 
+    // A separator, literal or delimited identifier interrupts NEXT VALUE FOR.
+    if ((nextWord || nextValue) && !/[a-z]/i.test(c)) nextWord = nextValue = false
+    if (effectCall) {
+      if (c === '(') hasEffect = true
+      effectCall = false
+    }
     // Skip intervening comments, then distinguish REPLACE(...) and
     // SHOW CREATE TABLE/VIEW from similarly named writes, as the Agent does.
     if (readArgument) {

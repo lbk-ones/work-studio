@@ -37,6 +37,7 @@ export default createRouter({
     { path: '/agent-monitor', component: AgentMonitor, meta: { title: '主机监控' } },
     { path: '/agent-shell', component: AgentShell, meta: { title: 'Agent Shell' } },
     { path: '/agent-database', component: AgentDatabase, meta: { title: 'Agent 数据库', embeddedTitlebar: true } },
+    { path: '/middleware', component: () => import('./views/Middleware.vue'), meta: { title: '中间件' } },
     { path: '/database', component: AgentDatabase, props: { local: true }, meta: { title: '本地数据库', embeddedTitlebar: true } },
     { path: '/ssh-shell', component: SshShell, meta: { title: 'SSH 终端' } },
     { path: '/credentials', component: Credentials, meta: { title: '凭证管理' } },

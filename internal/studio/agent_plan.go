@@ -327,6 +327,9 @@ func (s *Studio) startRemote(ctx context.Context, run *Execution, plan Plan, tim
 	}
 	positions := make([]int, len(plan.Steps))
 	for i, step := range plan.Steps {
+		if step.Component == databaseCheckComponent {
+			return errCheckLocal
+		}
 		if step.Local {
 			continue
 		}

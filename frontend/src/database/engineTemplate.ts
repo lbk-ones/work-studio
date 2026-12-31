@@ -3,7 +3,7 @@ import type { DBNamespace, Driver, Profile } from './api'
 import type { SqlLanguage } from 'sql-formatter'
 
 export type Namespace = 'catalog' | 'schema' | 'both'
-export type EditorLanguage = SqlLanguage | 'doris' | 'starrocks' | 'iris' | 'dm' | 'opengauss' | 'opengauss-b'
+export type EditorLanguage = SqlLanguage | 'doris' | 'starrocks' | 'iris' | 'dm' | 'opengauss' | 'opengauss-b' | 'iotdb'
 type Syntax = {
   dialect: EditorLanguage
   snippets: string
@@ -14,7 +14,7 @@ type Syntax = {
   builtin?: string
 }
 type Engine = Syntax & {
-  id: string; name: string; aliases?: string
+  id: string; name: string; aliases?: string; client?: string; workspace?: string
   protocol: string; scope: string; folders: string; analytical?: boolean; omitUpdate?: boolean
   globals?: Record<string, 'server' | 'storage' | 'database'>
   database?: string; user?: string; label?: string; placeholder?: string
@@ -50,6 +50,10 @@ export function engineTemplate(engine: string) {
 
 export function sqlEngine(input: string | Pick<Profile, 'engine' | 'driverId'>, compatibility?: string) {
   const engine = typeof input === 'string' ? input : profileEngine(input)
+  // Keep the profile's own driver, icon and credential identity. Only the
+  // command/metadata UI uses the shared native client vocabulary.
+  const client = presets.get(engine)?.client
+  if (client) return client
   const mode = compatibility?.toLowerCase()
   return mode && presets.has(engine + '-' + mode) ? engine + '-' + mode : engine
 }
@@ -68,6 +72,11 @@ export function metadataTemplate(engine: string) {
 }
 
 export const nativeEngine = (id: string) => engineTemplate(id).protocol === 'builtin'
+export const middlewareEngine = (id: string) => engineTemplate(id).workspace === 'middleware'
+export const modelWorkspace = (profile: Pick<Profile, 'engine' | 'driverId'>) => {
+  const { workspace } = engineTemplate(profileEngine(profile))
+  return workspace === 'vector' || workspace === 'graph' ? workspace : undefined
+}
 
 export function connectionTemplate(engine: string, driver?: Pick<Driver, 'urlPrefix'>) {
   const preset = engineTemplate(engine)

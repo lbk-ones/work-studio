@@ -228,6 +228,7 @@ func (s *Studio) execute(j *job) {
 			s.update(*run)
 			output.Note("%s / %s", step.Stage, step.Name)
 			exitCode, err := executeStep(stepCtx, stepExecution{
+				result: record,
 				studio: s,
 				plan:   j.plan,
 				run:    *run,

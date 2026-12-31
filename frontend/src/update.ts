@@ -2,6 +2,7 @@ import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
 import type { UpdateInfo } from '../bindings/work-studio/internal/desktop/models'
 import { api, errorText } from './studio'
+import { flushRecoveries } from './database/recoveryLifecycle'
 
 type UpdateStage = 'idle' | 'checking' | 'current' | 'available' | 'downloading' | 'ready' | 'restarting'
 
@@ -74,6 +75,7 @@ export const useUpdate = defineStore('update', () => {
     }
     stage.value = 'restarting'
     try {
+      await flushRecoveries()
       await api.RestartForUpdate()
     } catch (reason) {
       stage.value = 'ready'

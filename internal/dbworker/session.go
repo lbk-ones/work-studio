@@ -13,6 +13,7 @@ import (
 	"sync"
 	"time"
 
+	"work-studio/internal/dbdrivers"
 	"work-studio/internal/process"
 	"work-studio/internal/queryclock"
 	p "work-studio/pkg/agentprotocol"
@@ -31,6 +32,7 @@ type Config struct {
 
 type Session struct {
 	engine      string
+	viewSources bool
 	cancelGrace time.Duration
 	in, out     *os.File
 	stop        context.CancelFunc
@@ -129,6 +131,8 @@ func Open(ctx context.Context, cfg Config) (*Session, p.DBResponse, error) {
 		s.Close()
 		return nil, res, err
 	}
+	s.viewSources = supportsViewSources(cfg.Engine, res.Version)
+	res.Metadata.ViewSources = s.viewSources
 	for i, level := range res.Metadata.Namespaces {
 		if level.Field == "database" || (level.Kind == "DATABASE" && !level.Selectable && res.Catalog == "") {
 			res.Metadata.Namespaces[i].Name = cfg.Database
@@ -154,13 +158,58 @@ func (s *Session) Close() {
 
 var errClosed = errors.New("数据库连接已关闭，请重新连接")
 
+func supportsExportedKeys(engine string) bool {
+	switch engine {
+	case "mysql", "mariadb", "tidb", "postgresql", "cockroachdb", "h2", "highgo", "yashandb":
+		return true
+	}
+	return false
+}
+
 // Call serializes access to the JDBC Connection while allowing the caller to
 // cancel an individual operation without canceling the session's context.
 func (s *Session) Call(ctx context.Context, req p.DBRequest) (p.DBResponse, error) {
 	var empty p.DBResponse
 	switch req.Action {
-	case "validate", "pooledRead", "query", "browse", "export", "fetch", "release", "batch", "deleteRows", "begin", "commit", "rollback",
+	case "validate", "pooledRead", "query", "browse", "export", "fetch", "release", "batch", "deleteRows", "editRows", "begin", "commit", "rollback",
+		"beginSnapshot", "beginRestore",
 		"catalogs", "schemas", "tables", "objects", "describe", "ddl", "explain", "setScope":
+	case "viewSources":
+		if !s.viewSources || !dbdrivers.ValidViewSources(s.engine, req) {
+			return empty, errors.New("此连接不支持指定的视图依赖查询")
+		}
+		req.Timeout = 5
+	case "importedKeys", "exportedKeys":
+		if !supportsExportedKeys(s.engine) || req.Table == "" || req.SQL != "" {
+			return empty, errors.New("此连接不支持指定的外键查询")
+		}
+	case "scriptBatch":
+		if (s.engine != "mysql" && s.engine != "postgresql") || req.SQL != "" || req.Cursor != "" ||
+			req.ObjectType != "" && (req.ObjectType != "SELECT" || len(req.Batch) != 1) ||
+			len(req.Params)+len(req.ParamTypes)+len(req.Edits) != 0 || len(req.Batch) == 0 || len(req.Batch) > 500 {
+			return empty, errors.New("脚本批次无效")
+		}
+		bytes := 0
+		for _, row := range req.Batch {
+			if len(row) != 1 || row[0] == nil || *row[0] == "" {
+				return empty, errors.New("脚本批次行无效")
+			}
+			bytes += len(*row[0])
+			if bytes > 1<<20 {
+				return empty, errors.New("脚本批次超过 1 MiB")
+			}
+		}
+	case "instanceMonitor":
+		if !dbdrivers.InstanceMonitorEngine(s.engine) || req.SQL != "" ||
+			len(req.Params)+len(req.ParamTypes)+len(req.Batch)+len(req.Edits) != 0 || req.Cursor != "" {
+			return empty, errors.New("实例监控只支持内置诊断")
+		}
+		switch req.ObjectType {
+		case "summary", "sessions", "slow", "locks":
+			req.Timeout, req.Limit = 5, 100
+		default:
+			return empty, errors.New("不支持的实例诊断类型")
+		}
 	default:
 		return empty, errors.New("不支持的数据库操作")
 	}

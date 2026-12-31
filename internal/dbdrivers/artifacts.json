@@ -1,4 +1,12 @@
 {
+  "com.highgo:HgdbJdbc:6.2.5": {"size": 1063689, "sha256": "189e2559967c895955a0d2d41d1a6dbdf9b4271a5ddf6bcf045fceba830b5538"},
+  "com.highgo:HgdbJdbc:6.2.4": {"size": 1053981, "sha256": "6f7395ceb5294fd9561c46da6c1fdedefe9f7137299792434b670c7cc7c48c0f"},
+  "com.yashandb:yashandb-jdbc:1.10.19": {"size": 542601, "sha256": "8858d381801d82930b2f7ea378e50abcc4ee265fe5d35e073c8d08a379c301bc"},
+  "com.yashandb:yashandb-jdbc:1.9.27": {"size": 501885, "sha256": "68bd0e25383289b0a50c96d859766bdfcdd975f549ae12bfa220048bed56df10"},
+  "com.taosdata.jdbc:taos-jdbcdriver:3.10.1:dist": {"size": 25612562, "sha256": "6c7b744c73e3ea342663b93beda3a37af3677c01b116a9e8f7da3d248c9f9c51"},
+  "com.taosdata.jdbc:taos-jdbcdriver:3.8.5:dist": {"size": 25553663, "sha256": "3b36438e0bbc824510081aaaab540931dbec2b212b526e48d653e51ff99f6755"},
+  "org.apache.iotdb:iotdb-jdbc:2.0.12:jar-with-dependencies": {"size": 23511049, "sha256": "0947e82028e48861d416e37ad1dafe9b049d3d6e9f01d91325e3c8fccb734c47"},
+  "org.apache.iotdb:iotdb-jdbc:2.0.11:jar-with-dependencies": {"size": 23264079, "sha256": "1c75c22aa1d2f561d1aab854cb836865f22a7b614dc2a3dfe481fcff786b9d41"},
   "cn.com.kingbase:kingbase8:8.6.1": {"size": 1206340, "sha256": "952e4c9f07a9d5abf30d72e26066926c27906fe297761f08d8673b44ea816991"},
   "cn.com.kingbase:kingbase8:9.0.1": {"size": 1223788, "sha256": "662ad6f0646cc3fb9b552c9fff93e09bf9eb12e4a9f33f0dec18a624cb48104c"},
   "cn.com.vastdata:vastbase-jdbc:2.15v": {"size": 990781, "sha256": "a1ad519c13d3e34543ebff1afdf3d26010adcbbc713c1b8e5c4f2d8dea901f6d"},

@@ -2,6 +2,7 @@ import type { Column } from './api'
 import { dialect, forceQuote, quote } from './dialect.ts'
 import { numericColumn } from './grid.ts'
 import { literal } from './gridSql.ts'
+import { yashanLob } from './yashan.ts'
 
 export type FilterRule = { field: string, op: string, value: string, upper: string }
 type Join = 'AND' | 'OR'
@@ -34,6 +35,7 @@ const matches = ['CONTAINS', 'STARTS WITH', 'ENDS WITH']
 const backslashLike = new Set(['doris', 'starrocks', 'clickhouse', 'hive'])
 const numberToken = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?/
 const encodedToken = /^(?:CONVERT\(X'(?:[\da-f]{2})+' USING utf8mb4\)|decode\('[\da-fA-F]*', 'hex'\)|(?:unhex|HEXTORAW)\('[\da-fA-F]*'\)|0x[\da-fA-F]*)/
+const yashanZoneToken = /^TO_TIMESTAMP_TZ\('[\d :.+-]{26,36}', 'YYYY-MM-DD HH24:MI:SS(?:\.FF)? TZH:TZM'\)/
 const scalarToken = /^(?:TRUE\b|FALSE\b|(?:[BENX]|DATE |TIMESTAMP )?'(?:''|[^'])*')/
 
 function valueSQL(engine: string, column: Column, value: string, pattern = false) {
@@ -74,6 +76,12 @@ function condition(engine: string, { field, op, value, upper }: FilterRule, colu
   const name = quote(engine, field)
   const sql = (v: string) => valueSQL(engine, column, v, op === 'LIKE' || op === 'NOT LIKE' || matches.includes(op))
   if (!filterValueCount(op)) return name + ' ' + op
+  if (engine === 'yashandb' && (!value || (op === 'BETWEEN' && !upper)))
+    throw new Error('崖山默认模式将空字符串视为 NULL，请选择 IS NULL 或 IS NOT NULL')
+  if (engine === 'yashandb' && yashanLob(column)) {
+    if (op !== '=' && op !== '<>') throw new Error('崖山大对象仅支持等于、不等于和空值筛选，其他条件请使用 SQL 表达式')
+    return 'DBMS_LOB.COMPARE(' + name + ', ' + sql(value) + ') ' + op + ' 0'
+  }
   if (op === 'BETWEEN') return name + ' BETWEEN ' + sql(value) + ' AND ' + sql(upper)
   if (op === 'IN' || op === 'NOT IN') {
     const values = value.split(',').map(v => v.trim())
@@ -105,6 +113,7 @@ export function formatFilter(engine: string, rules: FilterRule[], join: Join, co
 // Decode only the literal forms emitted by gridSql.literal. Never interpret a
 // function call, expression, identifier, comment or parameter as a text value.
 function decodeValue(engine: string, source: string) {
+  if (engine === 'yashandb' && source.startsWith("TO_TIMESTAMP_TZ('")) return source.split("'")[1]
   if (source.startsWith("CONVERT(X'")) {
     const hex = source.split("'")[1]
     const bytes = Uint8Array.from(hex.match(/../g)!, pair => parseInt(pair, 16))
@@ -143,23 +152,35 @@ export function parseFilter(engine: string, clause: string, columns: Column[]): 
   // left-to-right so that BETWEEN's AND and quoted 'AND' remain part of it.
   try {
     while (rest) {
+      const lobCompare = engine === 'yashandb' && take(/^DBMS_LOB\.COMPARE\(/)
       const name = take(/^(?:"(?:""|[^"])+"|\[(?:\]\]|[^\]])+\]|`(?:``|[^`])+`|[a-zA-Z_][a-zA-Z_0-9]*)/)
       if (!name) return
       const field = /^[a-zA-Z_]/.test(name) ? name : name.slice(1, -1).replaceAll(name.at(-1)!.repeat(2), name.at(-1)!)
       const column = filterColumn(engine, field, columns)
       if (quote(engine, field) !== name && forceQuote(engine, field) !== name) return
-      const op = take(/^(?:IS (?:NOT )?NULL\b|(?:NOT )?(?:IN|LIKE)\b|BETWEEN\b|<>|<=|>=|[=<>])/i)?.toUpperCase()
-      if (!op) return
-      const rule = { field, op, value: '', upper: '' }
-      const pattern = op === 'LIKE' || op === 'NOT LIKE'
-      const read = () => {
-        const raw = take(encodedToken) || take(numberToken) || take(scalarToken)
+      const read = (pattern = false) => {
+        const raw = take(encodedToken) || take(numberToken) || take(scalarToken) || (engine === 'yashandb' && take(yashanZoneToken))
         if (!raw) throw new Error()
         const value = decodeValue(engine, raw)
         if (valueSQL(engine, column, value, pattern) !== raw) throw new Error()
         return value
       }
-      if (op === 'IN' || op === 'NOT IN') {
+      // Recognize only the exact scalar form emitted above, never an
+      // arbitrary function, expression, third argument or alternate package.
+      let compared = ''
+      if (lobCompare) {
+        if (!yashanLob(column) || !take(/^,/)) return
+        compared = read()
+        if (!take(/^\)/)) return
+      }
+      const op = take(/^(?:IS (?:NOT )?NULL\b|(?:NOT )?(?:IN|LIKE)\b|BETWEEN\b|<>|<=|>=|[=<>])/i)?.toUpperCase()
+      if (!op) return
+      const rule = { field, op, value: '', upper: '' }
+      if (lobCompare) {
+        if ((op !== '=' && op !== '<>') || !take(/^0\b/)) return
+        rule.value = compared
+      } else if (engine === 'yashandb' && yashanLob(column) && filterValueCount(op)) return
+      else if (op === 'IN' || op === 'NOT IN') {
         if (!take(/^\(/)) return
         const list = [read()]
         while (take(/^,/)) list.push(read())
@@ -167,7 +188,7 @@ export function parseFilter(engine: string, clause: string, columns: Column[]): 
         rule.value = list.join(', ')
       } else if (filterValueCount(op)) {
         const wrapped = op === 'LIKE' && backslashLike.has(engine) && take(/^\(/)
-        rule.value = read()
+        rule.value = read(op === 'LIKE' || op === 'NOT LIKE')
         if (op === 'BETWEEN') {
           if (!take(/^AND\b/i)) return
           rule.upper = read()

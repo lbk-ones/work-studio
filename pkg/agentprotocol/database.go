@@ -1,5 +1,7 @@
 package agentprotocol
 
+import "strings"
+
 // Database messages are scoped to a live, authenticated connection. They must
 // never enter the durable command, event or retry queues.
 const (
@@ -10,33 +12,46 @@ const (
 	DatabaseExpired      = "database.expired"
 	DatabasePageLimit    = 1000
 	DatabasePayloadLimit = 2800 << 10
+	// This lane is reserved for best-effort instance overview timers.
+	DatabaseSampleLane = "read:sample"
 )
 
 // DBRequest carries typed parameters separately from SQL. A nil cell means
 // SQL NULL. Strings preserve precision for decimals and 64-bit identifiers.
 type DBRequest struct {
-	Sticky       bool        `json:"sticky,omitempty"`
-	Lane         string      `json:"lane,omitempty"`
-	Label        string      `json:"label,omitempty"`
-	OperationID  string      `json:"operationId,omitempty"`
-	WorkerID     string      `json:"workerId,omitempty"`
-	LastActive   int64       `json:"lastActive,omitempty"`
-	Action       string      `json:"action"`
-	SQL          string      `json:"sql"`
-	Catalog      string      `json:"catalog"`
-	Schema       string      `json:"schema"`
-	Table        string      `json:"table"`
-	ObjectType   string      `json:"objectType"`
-	OwnerTable   string      `json:"ownerTable,omitempty"`
-	SpecificName string      `json:"specificName,omitempty"`
-	Cursor       string      `json:"cursor"`
-	Search       string      `json:"search"`
-	Params       []*string   `json:"params"`
-	Batch        [][]*string `json:"batch"`
-	ParamTypes   []string    `json:"paramTypes"`
-	Limit        int         `json:"limit"`
-	Offset       int         `json:"offset"`
-	Timeout      int         `json:"timeout"`
+	ExplainJSON       bool         `json:"explainJSON,omitempty"`
+	Sticky            bool         `json:"sticky,omitempty"`
+	Lane              string       `json:"lane,omitempty"`
+	Label             string       `json:"label,omitempty"`
+	OperationID       string       `json:"operationId,omitempty"`
+	WorkerID          string       `json:"workerId,omitempty"`
+	LastActive        int64        `json:"lastActive,omitempty"`
+	Action            string       `json:"action"`
+	SQL               string       `json:"sql"`
+	Catalog           string       `json:"catalog"`
+	Schema            string       `json:"schema"`
+	Table             string       `json:"table"`
+	ObjectType        string       `json:"objectType"`
+	OwnerTable        string       `json:"ownerTable,omitempty"`
+	SpecificName      string       `json:"specificName,omitempty"`
+	Cursor            string       `json:"cursor"`
+	Search            string       `json:"search"`
+	Params            []*string    `json:"params"`
+	Batch             [][]*string  `json:"batch"`
+	ParamTypes        []string     `json:"paramTypes"`
+	Edits             []DBGridEdit `json:"edits,omitempty"`
+	ExpectTransaction bool         `json:"expectTransaction,omitempty"`
+	Limit             int          `json:"limit"`
+	Offset            int          `json:"offset"`
+	Timeout           int          `json:"timeout"`
+}
+
+// DBGridEdit groups adjacent changes with the same prepared SQL. Ordering
+// across groups matters for unique keys, triggers and conflict reporting.
+type DBGridEdit struct {
+	SQL        string      `json:"sql"`
+	ParamTypes []string    `json:"paramTypes"`
+	Rows       [][]*string `json:"rows"`
 }
 
 // DBTiming contains nested monotonic durations, never wall clock timestamps.
@@ -108,10 +123,26 @@ type DBResponse struct {
 // Kinds are supported object types, independent of UI groups. Globals
 // distinguishes database-wide, server and storage kinds from schema objects.
 type DBMetadata struct {
-	Namespaces  []DBNamespace     `json:"namespaces"`
-	Kinds       []string          `json:"kinds"`
-	Definitions []string          `json:"definitions,omitempty"`
-	Globals     map[string]string `json:"globals,omitempty"`
+	// GridEdits enables the atomic editRows protocol. A missing flag must
+	// not disable single-row editing or the original deleteRows action.
+	GridEdits bool `json:"gridEdits,omitempty"`
+	// ScriptBatch executes one DML statement per Batch row or streams and
+	// discards one SELECT in the caller's transaction. Affected counts
+	// successful statements, not result rows.
+	ScriptBatch bool `json:"scriptBatch,omitempty"`
+	// InstanceMonitor supports only fixed, bounded diagnostics selected by
+	// ObjectType. The Agent never accepts a monitor SQL string.
+	InstanceMonitor bool `json:"instanceMonitor,omitempty"`
+	// ViewSources allows a targeted MySQL VIEW_TABLE_USAGE lookup. Opening
+	// or describing a view alone never requests these dependencies.
+	ViewSources bool `json:"viewSources,omitempty"`
+	// ExportedKeys also enables the lightweight importedKeys action. Older
+	// Agents return only outgoing references as part of describe.
+	ExportedKeys bool              `json:"exportedKeys,omitempty"`
+	Namespaces   []DBNamespace     `json:"namespaces"`
+	Kinds        []string          `json:"kinds"`
+	Definitions  []string          `json:"definitions,omitempty"`
+	Globals      map[string]string `json:"globals,omitempty"`
 }
 
 // DBNamespace describes one step from the connection to an object. Field
@@ -156,7 +187,9 @@ type DBIndex struct {
 }
 
 // DBForeignKey lists local and referenced columns in constraint order.
-// Catalog, Schema and Table identify the referenced object.
+// Catalog, Schema and Table identify the referenced object in describe and
+// importedKeys, or the referencing child in exportedKeys. Column direction
+// is always child -> parent, including composite keys.
 type DBForeignKey struct {
 	Name              string   `json:"name"`
 	Catalog           string   `json:"catalog"`
@@ -175,13 +208,34 @@ type DatabaseJDK struct {
 }
 
 type DatabasePolicy struct {
-	ManagedJDK   bool `json:"managedJdk,omitempty"`
-	RedisMonitor bool `json:"redisMonitor,omitempty"`
-	Pooled       bool `json:"pooled,omitempty"`
-	JDBCOptions  bool `json:"jdbcOptions,omitempty"`
-	Enabled      bool `json:"enabled"`
-	ReadOnly     bool `json:"readOnly"`
-	FileAccess   bool `json:"fileAccess"`
-	MaxSessions  int  `json:"maxSessions"`
-	IdleMinutes  int  `json:"idleMinutes"`
+	// Exact built-in client IDs in catalog order. A string keeps policies
+	// comparable and older Agents can omit this field altogether.
+	NativeEngines string `json:"nativeEngines,omitempty"`
+	ManagedJDK    bool   `json:"managedJdk,omitempty"`
+	RedisMonitor  bool   `json:"redisMonitor,omitempty"`
+	Pooled        bool   `json:"pooled,omitempty"`
+	JDBCOptions   bool   `json:"jdbcOptions,omitempty"`
+	Enabled       bool   `json:"enabled"`
+	ReadOnly      bool   `json:"readOnly"`
+	FileAccess    bool   `json:"fileAccess"`
+	MaxSessions   int    `json:"maxSessions"`
+	IdleMinutes   int    `json:"idleMinutes"`
+}
+
+func (d DatabasePolicy) SupportsNative(engine string) bool {
+	// Agents predating capability negotiation have exactly these built-ins.
+	// New products may share a protocol but require their own driver ID.
+	if d.NativeEngines == "" {
+		switch engine {
+		case "mongodb", "redis", "influxdb", "elasticsearch":
+			return true
+		}
+		return false
+	}
+	for id := range strings.SplitSeq(d.NativeEngines, ",") {
+		if id != "" && id == engine {
+			return true
+		}
+	}
+	return false
 }

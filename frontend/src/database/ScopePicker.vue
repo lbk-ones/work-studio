@@ -9,7 +9,9 @@ import type { Scope } from './metadata'
 const props = defineProps<{
   modelValue: string[]
   multiple?: boolean
-  action: 'catalogs' | 'schemas'
+  action: 'catalogs' | 'schemas' | 'tables'
+  selectionLabel?: string
+  listedOnly?: boolean
   label: string
   catalog?: string
   schema?: string
@@ -36,7 +38,7 @@ const scopeName = computed(() => [currentParent.value, props.modelValue[0]].filt
 const connection = computed(() => props.execution?.independent ? '独立连接' : '共享连接')
 const title = computed(() => props.execution
   ? connection.value + ' · 切换 SQL 执行' + props.label + (scopeName.value ? ' · ' + scopeName.value : '')
-  : '选择' + props.label + '，仅影响对象浏览器')
+  : '选择' + props.label + (props.selectionLabel ? ' · ' + (props.modelValue[0] || props.selectionLabel) : '，仅影响对象浏览器'))
 const nextOffset = ref(0)
 const previous: number[] = []
 const loading = ref(false)
@@ -85,10 +87,17 @@ async function load(start = 0) {
     const action = choosingParent.value ? (parent.value === 'catalog' ? 'catalogs' : 'schemas') : props.action
     const catalog = action === 'schemas' && !choosingParent.value ? (catalogName.value || props.catalog) : undefined
     const schema = action === 'catalogs' && !choosingParent.value ? (catalogName.value || (props.execution ? undefined : props.schema)) : undefined
-    const response = await props.request({ action, catalog, schema,
+    const address = action === 'tables' ? { catalog: props.catalog, schema: props.schema, objectType: 'TABLE' } : { catalog, schema }
+    const response = await props.request({ action, ...address,
       search: search.value.trim(), limit: pageSize, offset: start })
     if (token !== version) return
-    names.value = [...new Set(response.objects.map(item => item.name))]
+    if (props.listedOnly && (response.truncated || response.more && !response.objects.length))
+      throw new Error('对象列表不完整，请缩小搜索范围后重试')
+    const items = action === 'tables' ? response.objects.filter(item =>
+      /^(BASE |PARTITIONED )?TABLE$/i.test(item.type) &&
+      (!item.catalog || !props.catalog || item.catalog === props.catalog) &&
+      (!item.schema || !props.schema || item.schema === props.schema)) : response.objects
+    names.value = [...new Set(items.map(item => item.name).filter(Boolean))]
     nextOffset.value = response.more && response.objects.length ? start + response.objects.length : 0
   } catch (error) {
     if (token !== version) return
@@ -104,11 +113,13 @@ function close() {
   trigger.value?.focus()
 }
 function apply(values: string[]) {
+  if (!databaseActive.value || !visible.value || props.disabled) return
   close()
   emit('update:modelValue', values)
 }
 function toggle(name: string) {
-  if (!name || loading.value || props.disabled) return
+  if (!databaseActive.value || !visible.value || !name || loading.value || props.disabled ||
+      (props.listedOnly && !names.value.includes(name))) return
   if (choosingParent.value) {
     catalogName.value = name
     listLevel(false)
@@ -143,7 +154,8 @@ onBeforeUnmount(cancelPending)
         :aria-label="execution ? title : '切换' + label" :aria-expanded="visible" :title="title">
         <LoaderCircle v-if="execution?.loading" class="spin" :size="13" />
         <component v-else :is="action === 'catalogs' ? Database : BookOpenText" :size="13" />
-        <template v-if="execution">
+        <b v-if="selectionLabel" class="truncate">{{ modelValue[0] || selectionLabel }}</b>
+        <template v-else-if="execution">
           <small v-if="currentParent && modelValue[0]"><span class="truncate">{{ currentParent }}</span> /</small>
           <b class="truncate">{{ modelValue[0] || (execution.loading ? '正在选择…' : '选择' + label) }}</b>
         </template>
@@ -158,7 +170,7 @@ onBeforeUnmount(cancelPending)
       </button>
       <label class="scope-search">
         <Search :size="14" />
-        <input ref="input" v-model="search" :aria-label="'搜索' + level" :placeholder="'搜索或输入' + level + '名称'"
+        <input ref="input" v-model="search" :aria-label="'搜索' + level" :placeholder="(listedOnly ? '搜索' : '搜索或输入') + level + '名称'"
           @input="filter" @keydown.enter="!$event.isComposing && toggle(search.trim())" />
         <button v-if="search" type="button" aria-label="清空筛选" @click="search = ''; filter(); input?.focus()"><X :size="13" /></button>
       </label>
@@ -174,7 +186,7 @@ onBeforeUnmount(cancelPending)
             <span class="truncate">{{ name }}</span>
             <Check v-if="!multiple && selected.has(name)" :size="14" />
           </button>
-          <button v-if="search.trim() && !names.includes(search.trim())" class="scope-option manual" type="button"
+          <button v-if="!listedOnly && search.trim() && !names.includes(search.trim())" class="scope-option manual" type="button"
             :aria-pressed="selected.has(search.trim())" @click="toggle(search.trim())">
             <component :is="selected.has(search.trim()) ? Check : Plus" :size="14" />
             <span class="truncate">使用完整名称「{{ search.trim() }}」</span>

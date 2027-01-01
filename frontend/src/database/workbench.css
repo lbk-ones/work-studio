@@ -39,9 +39,11 @@ body:has(.database-studio) .studio-dialog .ep-dialog__footer > .ep-button + .ep-
 }
 .database-studio .db-btn {
   display: inline-flex; flex: 0 0 auto; align-items: center; justify-content: center; gap: 5px;
-  height: 26px; min-width: 24px; padding: 0 6px; border: 1px solid transparent; background: transparent;
-  border-radius: 5px; color: #4a536d; font-size: 12px; white-space: nowrap; font-weight: 500;
+  min-width: 24px; padding: 0 6px; border: 1px solid transparent; background: transparent;
+  border-radius: 5px; color: #4a536d; white-space: nowrap; font-weight: 500;
 }
+.database-studio :where(.db-btn:not(.ep-button)) { height: 26px; font-size: 12px; }
+.database-studio .db-btn > span { gap: inherit; min-width: 0; }
 .database-studio .db-btn:hover:not(:disabled), .database-studio .db-btn.picked { background: #ebe9fb; color: var(--accent-dark); }
 .database-studio .db-btn:disabled { cursor: default; opacity: .47; }
 .database-studio .db-search {
@@ -84,7 +86,7 @@ body:has(.database-studio) .studio-dialog .ep-dialog__footer > .ep-button + .ep-
 .database-studio .expired { color: var(--ep-color-danger); }
 .database-studio .new-profile { height: 30px; padding-inline: 11px; }
 .database-studio .db-tools-trigger { flex: none; gap: 4px; height: 30px; padding-inline: 8px; margin-inline: 4px; }
-@media (max-width: 1100px) { .database-studio .db-tools-trigger span { display: none; } }
+@media (max-width: 1100px) { .database-studio .db-tools-trigger > span > span { display: none; } }
 .database-studio .database-error { padding: 8px 14px; display: flex; align-items: center; background: #ffeff2; color: #a8223b; gap: 6px; }
 .database-studio .database-error span { flex: 1; max-height: 105px; overflow-y: auto; overflow-wrap: anywhere; }
 .database-home { flex: 1; min-height: 0; overflow-y: auto; container-type: inline-size; }

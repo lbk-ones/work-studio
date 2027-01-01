@@ -105,12 +105,12 @@ watch(() => props.nodes, () => {
       <RemoteCardGrid v-if="visible.length" :items="visible" :kind="shell ? 'shell' : 'agent'" action="查看详情" :disabled="disabled"
         :selected="runningIds?.values().next().value" :checked="checkedSet" @open="id => $emit('open', id)">
         <template v-if="shell" #actions="{ id }">
-          <el-button v-if="fileNodes.has(id) && !runningIds?.has(id)" text size="small" :disabled="disabled" @click="$emit('files', id)">
+          <el-button v-if="fileNodes.has(id) && !runningIds?.has(id)" text :disabled="disabled" @click="$emit('files', id)">
             <FolderOpen :size="14" />仅文件
           </el-button>
         </template>
         <template v-else #actions="{ item: { node } }">
-          <el-button v-if="supportsRemoteConfig(node)" text size="small" :disabled="disabled"
+          <el-button v-if="supportsRemoteConfig(node)" text :disabled="disabled"
             :aria-label="'远程配置 · ' + node.name" title="远程配置 · agent.json" @click="$emit('configure', node)">
             <FileCog :size="15" />
           </el-button>
@@ -140,7 +140,7 @@ watch(() => props.nodes, () => {
 .update-toolbar { flex-wrap: wrap; padding: 9px 14px; background: white; border: 1px solid var(--line); border-radius: 10px; }
 .bundle { margin-right: auto; overflow-wrap: anywhere; }
 .version-line { margin-top: 12px; gap: 7px; }
-.version-line .ep-checkbox { position: relative; z-index: 2; height: 22px; }
+.version-line .ep-checkbox { position: relative; z-index: 2; }
 .version { font-variant-numeric: tabular-nums; }
 .version-state { margin-left: auto; font-size: 11px; white-space: nowrap; }
 .upgrade { color: #6045bf; background: #efedff; padding: 3px 7px; border-radius: 6px; font-weight: 600; }

@@ -8,9 +8,9 @@ const label = computed(() => props.expanded ? '还原终端' : '窗口内放大�
 </script>
 
 <template>
-  <button type="button" :title="label + ' (Ctrl+Shift+Enter)'" :aria-label="label"
+  <el-button :title="label + ' (Ctrl+Shift+Enter)'" :aria-label="label"
     :aria-pressed="expanded" aria-keyshortcuts="Control+Shift+Enter" @click="$emit('toggle')">
     <Minimize2 v-if="expanded" :size="16" />
     <Maximize2 v-else :size="16" />
-  </button>
+  </el-button>
 </template>

@@ -21,7 +21,6 @@
   --accent-dark: #5141c4;
   --sidebar: #fff;
   --shadow: 0 2px 4px rgb(30 22 72 / 3%);
-  --ep-component-size: 35px;
 }
 
 *, *::before, *::after { box-sizing: border-box; }
@@ -210,15 +209,13 @@ code, pre, .script-input .ep-textarea__inner { font-family: "Cascadia Mono", "SF
 .button:hover { background: #f5f4fd; border-color: #d8d1f9; }
 .ep-button {
   gap: 5px;
-  font-size: 12px;
   font-weight: 650;
 
   & + & { margin-left: 0; }
   > span { display: inline-flex; align-items: center; gap: 7px; }
 
   &.icon-button {
-    width: 33px;
-    height: 33px;
+    width: var(--ep-component-size);
     padding: 0;
     flex-shrink: 0;
 
@@ -228,6 +225,13 @@ code, pre, .script-input .ep-textarea__inner { font-family: "Cascadia Mono", "SF
       svg { fill: #ffc567; }
     }
   }
+}
+.ep-checkbox.wrap-check {
+  height: auto;
+  min-width: 0;
+  margin-right: 0;
+  white-space: normal;
+  .ep-checkbox__label { line-height: 1.5; overflow-wrap: anywhere; }
 }
 .row-actions, .list-toolbar { display: flex; align-items: center; gap: 9px; }
 .list-toolbar { justify-content: space-between; }

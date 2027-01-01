@@ -72,7 +72,6 @@ async function grid(t, run) {
   const ui = mountClient(t, () => {
     const components = getCurrentInstance().appContext.components
     components['el-button'] ??= (_, { slots, attrs }) => h('button', attrs, slots.default?.())
-    components['el-input'] ??= () => null
     components['el-checkbox'] ??= () => null
     return h(Grid, { ...props, busy: props.busy || guard.editing.value, onRunning: active => events.push(active), onRefresh: () => events.push('refresh') })
   }, app => app.provide('databaseGridDraft', guard).provide('databaseActive', guard.active).provide('databaseVisible', guard.visible))

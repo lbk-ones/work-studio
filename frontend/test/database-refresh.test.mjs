@@ -26,7 +26,7 @@ test('immediate refresh works without a timer, prevents duplicate clicks and can
   globalThis.document = new EventTarget()
   const { all } = mountClient(t, () => visible.value
     ? h(Control, { result, tab, session, active: true, editing: editing.value, busy: false, refresh }) : null,
-  app => { for (const name of ['el-button', 'el-input-number']) app.component(name, () => null) })
+  app => app.component('el-input-number', () => null))
   t.after(() => { delete globalThis.document })
   const button = label => all().find(el => el.props['aria-label'] === label)
   const now = () => button('立即刷新')

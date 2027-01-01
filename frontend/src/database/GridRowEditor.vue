@@ -185,7 +185,7 @@ async function save() {
       <label v-if="production" class="row-warning">
         <AlertTriangle :size="16" />生产环境 · {{ profile.name }} · {{ qualified(engine, table, true) }}
         <span>输入表名确认</span>
-        <input v-model="typed" :placeholder="table.name" autocomplete="off" aria-label="输入生产表名确认" :disabled="saving || blocked" />
+        <el-input v-model="typed" :placeholder="table.name" autocomplete="off" aria-label="输入生产表名确认" :disabled="saving || blocked" />
       </label>
       <p v-if="multiple" class="row-warning">
         <AlertTriangle :size="16" />确认删除本页选中的 {{ selected.length }} 行？{{ inTransaction ? '写入当前事务，不会自动提交。' : '全部匹配后将一次提交。' }}
@@ -215,9 +215,9 @@ async function save() {
         <el-checkbox v-if="updating" v-model="changedOnly">仅显示修改 ({{ changed }})</el-checkbox>
         <span>{{ matching.length }} 列</span>
         <template v-if="pageCount > 1">
-          <button type="button" aria-label="上一页列" :disabled="current <= 0" @click="current--"><ChevronLeft :size="14" /></button>
+          <el-button text type="primary" aria-label="上一页列" :disabled="current <= 0" @click="current--"><ChevronLeft :size="14" /></el-button>
           <span>{{ current + 1 }} / {{ pageCount }}</span>
-          <button type="button" aria-label="下一页列" :disabled="current + 1 >= pageCount" @click="current++"><ChevronRight :size="14" /></button>
+          <el-button text type="primary" aria-label="下一页列" :disabled="current + 1 >= pageCount" @click="current++"><ChevronRight :size="14" /></el-button>
         </template>
       </div>
       <div v-if="!multiple" :key="current" class="row-fields" :class="{ deleting }">
@@ -275,7 +275,7 @@ async function save() {
 .row-warning, .row-problem, .row-tools, .field-controls, .row-actions { display: flex; gap: 8px; align-items: center; }
 .row-warning, .row-problem { padding: 9px 12px; background: #fff8e8; color: #996014; border-radius: 6px; line-height: 1.6; }
 label.row-warning { flex-wrap: wrap; overflow-wrap: anywhere; background: #fff0f2; color: #a8223b; }
-label.row-warning input { color: inherit; padding: 6px; border: 1px solid #ddadb5; border-radius: 5px; }
+label.row-warning .ep-input { width: min(240px, 100%); --ep-input-border-color: #ddacb5; }
 .row-problem { background: #fff0f2; color: #a8223b; }
 .row-problem span { overflow-wrap: anywhere; max-height: 88px; overflow: auto; }
 .row-problem svg, .row-warning svg { flex-shrink: 0; }
@@ -288,7 +288,7 @@ label.row-warning input { color: inherit; padding: 6px; border: 1px solid #ddadb
 .delete-preview td { min-width: 85px; white-space: pre-wrap; overflow-wrap: anywhere; font-family: Consolas, monospace; }
 .row-tools .ep-input { width: min(300px, 55%); }
 .row-tools > span:first-of-type { margin-left: auto; }
-.row-tools button, .field-controls button { height: 25px; width: 25px; display: grid; place-items: center; border: none; background: transparent; color: var(--accent); padding: 3px; }
+.field-controls button { height: 25px; width: 25px; display: grid; place-items: center; border: none; background: transparent; color: var(--accent); padding: 3px; }
 button:disabled { opacity: .4; cursor: default; }
 .row-fields { overflow: auto; flex: 1 1 auto; min-height: 66px; border: 1px solid var(--line); border-radius: 6px; }
 .row-field { padding: 9px 11px; display: grid; grid-template-columns: minmax(120px, 24%) minmax(0, 1fr) auto; align-items: center; gap: 14px; }

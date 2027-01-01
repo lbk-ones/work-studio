@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url'
 import { createServer } from 'vite'
 import vue from '@vitejs/plugin-vue'
 import { createSSRApp, effectScope, h, nextTick, reactive } from 'vue'
-import { ElButton, ElInput, ElOption, ElSelect, ID_INJECTION_KEY, ZINDEX_INJECTION_KEY } from 'element-plus'
+import { ElButton, ElCheckbox, ElInput, ElOption, ElSelect, ElSelectV2, ID_INJECTION_KEY, ZINDEX_INJECTION_KEY } from 'element-plus'
 import { renderToString } from 'vue/server-renderer'
 import { CompletionContext, snippet } from '@codemirror/autocomplete'
 import { keywordCompletionSource } from '@codemirror/lang-sql'
@@ -40,11 +40,17 @@ const server = await createServer({
 })
 after(() => server.close())
 
+function buttonDisabled(html, label) {
+  const button = html.match(/<button\b[^>]*>/g)?.find(tag => tag.includes(`aria-label="${label}"`))
+  assert.ok(button, `Missing button ${label}`)
+  return /\sdisabled\b/.test(button)
+}
+
 function renderWorkspace(node) {
   const app = createSSRApp(() => node)
   app.provide(ID_INJECTION_KEY, { prefix: 1, current: 0 })
   app.provide(ZINDEX_INJECTION_KEY, { current: 0 })
-  for (const component of [ElButton, ElInput, ElSelect, ElOption]) app.use(component)
+  for (const component of [ElButton, ElCheckbox, ElInput, ElSelect, ElSelectV2, ElOption]) app.use(component)
   return renderToString(app)
 }
 
@@ -1438,7 +1444,7 @@ test('PostgreSQL keyless tables and views show the Agent preview warning without
       session: ws.session, tab: ws.tab.value, busy: false, gridBusy: false, fullscreen: false, collapsed: false,
     }))
     assert.ok(html.includes(message))
-    assert.match(html, /aria-label="下一页" disabled/)
+    assert.ok(buttonDisabled(html, '下一页'))
     if (type !== 'TABLE') assert.doesNotMatch(html, /aria-label="编辑行"/)
   }
 })
@@ -1891,17 +1897,21 @@ test('an incomplete definition stays read-only and can be retried without discar
   const blocked = await render()
   assert.match(blocked, /字段截断/)
   assert.match(blocked, /重读列定义/)
-  assert.match(blocked, /aria-label="新增行" disabled/)
+  assert.ok(buttonDisabled(blocked, '新增行'))
   assert.equal(ws.tab.value.description, undefined)
   await ws.reloadColumns(ws.tab.value)
-  assert.doesNotMatch(await render(), /字段截断|重读列定义|aria-label="新增行" disabled/)
+  const ready = await render()
+  assert.doesNotMatch(ready, /字段截断|重读列定义/)
+  assert.ok(!buttonDisabled(ready, '新增行'))
   assert.deepEqual(sent, ['describe', 'browse', 'describe'])
   ws.session.connection = response({ sessionId: 'next-session' })
   await nextTick()
   assert.match(await render(), /当前页来自上次连接/)
-  assert.match(await render(), /aria-label="新增行" disabled/)
+  assert.ok(buttonDisabled(await render(), '新增行'))
   await ws.browse(ws.tab.value)
-  assert.doesNotMatch(await render(), /当前页来自上次连接|aria-label="新增行" disabled/)
+  const refreshed = await render()
+  assert.doesNotMatch(refreshed, /当前页来自上次连接/)
+  assert.ok(!buttonDisabled(refreshed, '新增行'))
 })
 
 test('column coverage requires nonempty unique names and tolerates only unambiguous JDBC case folding', () => {

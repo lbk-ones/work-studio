@@ -228,22 +228,22 @@ async function start() {
     <div class="file-panel">
       <div class="file-controls">
         <b>文件格式</b>
-        <el-radio-group v-model="options.format" :disabled="busy" size="small" aria-label="文件格式">
+        <el-radio-group v-model="options.format" :disabled="busy" aria-label="文件格式">
           <el-radio-button value="csv">CSV</el-radio-button>
           <el-radio-button value="json">JSON</el-radio-button>
           <el-radio-button value="xlsx">Excel (.xlsx)</el-radio-button>
         </el-radio-group>
         <template v-if="options.format === 'csv'">
-          <el-select v-model="options.delimiter" size="small" aria-label="CSV 分隔符" :disabled="busy" style="width: 116px">
+          <el-select v-model="options.delimiter" aria-label="CSV 分隔符" :disabled="busy" style="width: 116px">
             <el-option label="逗号 ," value="," /><el-option label="分号" value=";" /><el-option label="制表符 Tab" :value="'\t'" />
           </el-select>
         </template>
-        <el-checkbox v-if="options.format !== 'json'" :model-value="options.header" :disabled="busy" size="small"
+        <el-checkbox v-if="options.format !== 'json'" :model-value="options.header" :disabled="busy"
           @change="value => changeHeader(value === true)">{{ importing ? '首行为列名' : '包含列名' }}</el-checkbox>
-        <el-checkbox v-if="!importing && options.format === 'csv'" v-model="options.protect" :disabled="busy" size="small">防止表格公式执行</el-checkbox>
+        <el-checkbox v-if="!importing && options.format === 'csv'" v-model="options.protect" :disabled="busy">防止表格公式执行</el-checkbox>
         <span class="file-space" />
         <label v-if="importing" class="batch-count">每批行数
-          <el-select v-model="batchSize" size="small" :disabled="busy" aria-label="每批导入行数">
+          <el-select v-model="batchSize" :disabled="busy" aria-label="每批导入行数">
             <el-option v-for="n in [1,50,100,200,500]" :key="n" :value="n" :label="String(n)" />
           </el-select>
         </label>
@@ -270,7 +270,7 @@ async function start() {
           <span v-else>选择本机文件，先预览内容并确认列映射</span>
           <label v-if="preview?.sheets?.length" class="batch-count">工作表
             <el-select :model-value="preview.options.sheet" :disabled="busy" filterable aria-label="导入工作表"
-              size="small" style="width: 184px" @change="sheet => choose(sheet)">
+              style="width: 184px" @change="sheet => choose(sheet)">
               <el-option v-for="sheet in preview.sheets" :key="sheet" :value="sheet" :label="sheet" />
             </el-select>
           </label>
@@ -281,12 +281,12 @@ async function start() {
         <p class="file-note" :class="{ caution: policy !== 'atomic' }">
           <AlertTriangle v-if="policy !== 'atomic'" :size="14" /><Check v-else :size="14" />{{ modeText[policy] }}
         </p>
-        <el-checkbox v-if="preview && needsConfirmation" v-model="confirmed" size="small" :disabled="busy">
+        <el-checkbox v-if="preview && needsConfirmation" v-model="confirmed" :disabled="busy">
           {{ checkRetry ? '已核对上次导入结果，确认可重试' : '已核对将写入 ' + target + ' 的列映射与事务模式' }}
         </el-checkbox>
         <label v-if="production && preview && !preview.sheetError" class="file-note file-error production-confirm">
           <span><b>生产环境</b>　{{ profile.name }} · {{ target }}<br>请输入表名「{{ table?.name }}」确认导入</span>
-          <el-input v-model="targetCheck" :disabled="busy" autocomplete="off" aria-label="生产环境导入确认表名" size="small" />
+          <el-input v-model="targetCheck" :disabled="busy" autocomplete="off" aria-label="生产环境导入确认表名" />
         </label>
       </template>
 

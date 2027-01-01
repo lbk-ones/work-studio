@@ -7,7 +7,7 @@ const colors = { dev: 'primary', qa: 'success', pre: 'warning', prd: 'danger' } 
 </script>
 
 <template>
-  <el-tag class="pipeline-tag-badge" size="small" effect="light"
+  <el-tag class="pipeline-tag-badge" effect="light"
     :type="colors[tag?.id as keyof typeof colors] ?? 'info'" :title="tag ? `${tag.name} (${tag.code})` : '未标记'">
     {{ tag ? `${tag.name} (${tag.code})` : '未标记' }}
   </el-tag>

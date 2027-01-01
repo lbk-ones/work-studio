@@ -272,15 +272,15 @@ onBeforeUnmount(() => {
         <Database :size="17" />{{ local ? '本地数据库' : 'Agent 数据库' }}<span v-if="sessions.length">{{ sessions.length }}</span>
       </button>
       <SessionTabs v-model="current" :active="active" :sessions="sessions" :agent-name="agentName" @disconnect="disconnect" />
-      <button type="button" class="db-btn db-tools-trigger" title="数据库工具" aria-label="数据库工具" @click="showTools = true">
+      <el-button class="db-btn db-tools-trigger" title="数据库工具" aria-label="数据库工具" @click="showTools = true">
         <Wrench :size="15" /><span>工具</span>
-      </button>
+      </el-button>
       <RefreshTasks v-if="active" />
       <el-button type="primary" class="new-profile" @click="edit()"><Plus :size="15" />新建连接</el-button>
       <WindowControls embedded />
     </header>
     <div v-if="error" class="database-error" role="alert">
-      <CircleAlert :size="16" /><span>{{ error }}</span><button class="db-btn" aria-label="关闭提示" @click="error = ''"><X :size="15" /></button>
+      <CircleAlert :size="16" /><span>{{ error }}</span><el-button class="db-btn" aria-label="关闭提示" @click="error = ''"><X :size="15" /></el-button>
     </div>
     <section v-show="!current" class="database-home">
       <div class="home-inner">
@@ -313,9 +313,11 @@ onBeforeUnmount(() => {
                   <small class="truncate">{{ item.host ? (item.user ? item.user + '@' : '') + item.host + (item.port ? ':' + item.port : '') : item.user || item.driverId }}</small>
                 </div>
                 <div class="profile-actions" @dblclick.stop>
-                  <el-button v-if="!modelWorkspace(item)" text size="small" title="查看和编辑已保存的脚本，无需连接数据库" @click="library = item"><FileCode2 :size="14" />脚本库</el-button>
-                  <button class="db-btn" :disabled="!!getSession(item) || opening.has(item.id)" :title="getSession(item) ? '断开后可编辑' : '编辑连接'" :aria-label="'编辑 ' + item.name" @click="edit(item)"><Pencil :size="14" /></button>
-                  <button class="db-btn" :disabled="!!getSession(item) || opening.has(item.id)" :title="getSession(item) ? '断开后可删除' : '删除连接'" :aria-label="'删除 ' + item.name" @click="confirm = { profile: item }"><Trash2 :size="14" /></button>
+                  <el-button v-if="!modelWorkspace(item)" text title="查看和编辑已保存的脚本，无需连接数据库" @click="library = item"><FileCode2 :size="14" />脚本库</el-button>
+                  <el-button class="db-btn" :disabled="!!getSession(item) || opening.has(item.id)"
+                    :title="getSession(item) ? '断开后可编辑' : '编辑连接'" :aria-label="'编辑 ' + item.name" @click="edit(item)"><Pencil :size="14" /></el-button>
+                  <el-button class="db-btn" :disabled="!!getSession(item) || opening.has(item.id)"
+                    :title="getSession(item) ? '断开后可删除' : '删除连接'" :aria-label="'删除 ' + item.name" @click="confirm = { profile: item }"><Trash2 :size="14" /></el-button>
                   <el-button class="enter-profile" type="primary" plain :loading="opening.has(item.id)" @click="open(item)">
                     <template v-if="!opening.has(item.id)">
                       <ChevronRight v-if="getSession(item)" :size="14" /><PlugZap v-else :size="14" />

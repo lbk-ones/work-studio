@@ -280,16 +280,16 @@ onBeforeUnmount(() => {
 
     <div v-if="notice" class="inline-error" role="alert">
       <CircleAlert :size="15" /><span>{{ notice }}</span>
-      <button type="button" class="icon" aria-label="关闭提示" @click="notice = ''"><X :size="15" /></button>
+      <el-button text class="icon" aria-label="关闭提示" @click="notice = ''"><X :size="15" /></el-button>
     </div>
 
     <div class="panes">
       <aside class="card inventory" aria-label="中间件连接列表">
         <header>
           <h2>已保存连接 <small>{{ profiles.length }}</small></h2>
-          <button type="button" class="icon" aria-label="刷新连接列表" title="刷新连接列表" :disabled="loading" @click="refresh">
+          <el-button text class="icon" aria-label="刷新连接列表" title="刷新连接列表" :disabled="loading" @click="refresh">
             <RefreshCw :size="15" :class="{ spin: loading }" />
-          </button>
+          </el-button>
         </header>
         <el-input v-model="filter" :prefix-icon="Search" clearable aria-label="搜索中间件连接" placeholder="搜索连接、主机或 Agent" />
         <div class="connections">
@@ -307,15 +307,15 @@ onBeforeUnmount(() => {
               </small>
             </button>
             <div class="edit">
-              <button type="button" class="icon" :disabled="locked(p)" :aria-label="'编辑 ' + p.name"
-                :title="locked(p) ? '断开后可编辑' : '编辑连接'" @click="edit(p)"><Pencil :size="13" /></button>
-              <button type="button" class="icon danger" :disabled="locked(p)" :aria-label="'删除 ' + p.name"
-                :title="locked(p) ? '断开后可删除' : '删除连接'" @click="confirm = p"><Trash2 :size="13" /></button>
+              <el-button text class="icon" :disabled="locked(p)" :aria-label="'编辑 ' + p.name"
+                :title="locked(p) ? '断开后可编辑' : '编辑连接'" @click="edit(p)"><Pencil :size="13" /></el-button>
+              <el-button text class="icon danger" :disabled="locked(p)" :aria-label="'删除 ' + p.name"
+                :title="locked(p) ? '断开后可删除' : '删除连接'" @click="confirm = p"><Trash2 :size="13" /></el-button>
             </div>
           </div>
           <div v-if="!matches.length" class="no-match">
             <template v-if="loading">正在读取连接…</template>
-            <template v-else-if="filter"><span>没有匹配的连接</span><button class="link" @click="filter = ''">清除筛选</button></template>
+            <template v-else-if="filter"><span>没有匹配的连接</span><el-button link type="primary" class="link" @click="filter = ''">清除筛选</el-button></template>
             <template v-else>还没有保存的连接</template>
           </div>
         </div>
@@ -356,7 +356,7 @@ onBeforeUnmount(() => {
               </h2>
               <p>{{ [engineNames[product], session.connection.version, agentLabel(session.profile), address(session.profile), session.profile.database].filter(Boolean).join(' · ') }}</p>
             </div>
-            <el-button size="small" @click="switchTo()"><Unplug :size="14" />断开</el-button>
+            <el-button @click="switchTo()"><Unplug :size="14" />断开</el-button>
           </header>
           <nav class="tabs" aria-label="诊断视图">
             <button v-for="item in tabs" :key="item.id" :aria-pressed="page.tab === item.id" :disabled="reading" @click="chooseTab(item.id)">
@@ -365,7 +365,7 @@ onBeforeUnmount(() => {
           </nav>
 
           <div v-if="page.selected" class="trail">
-            <button class="link" :disabled="reading" @click="back"><ArrowLeft :size="14" />返回{{ tab?.title }}</button>
+            <el-button link type="primary" class="link" :disabled="reading" @click="back"><ArrowLeft :size="14" />返回{{ tab?.title }}</el-button>
             <span>{{ view?.title }}</span>
             <strong class="truncate" :title="page.selected.name">{{ page.selected.name }}</strong>
             <small v-if="page.selected.group" class="truncate" :title="page.selected.group">{{ page.selected.group }}</small>
@@ -377,13 +377,15 @@ onBeforeUnmount(() => {
               <el-input v-if="tab?.group && !page.selected" v-model="group" class="group" :disabled="reading" clearable
                 :maxlength="256" aria-label="Nacos 分组" placeholder="全部分组" @keyup.enter="applyFilters()" />
               <el-button :disabled="reading" type="primary" plain @click="applyFilters()">查询</el-button>
-              <button v-if="keyword || group || page.search || page.group" class="link" :disabled="reading" @click="applyFilters(true)">重置</button>
-              <button v-if="page.tab === 'topics' && !page.selected && keyword.trim()" class="link" :disabled="reading" @click="inspect([keyword.trim()])">按全名查看</button>
+              <el-button link type="primary" v-if="keyword || group || page.search || page.group" class="link"
+                :disabled="reading" @click="applyFilters(true)">重置</el-button>
+              <el-button link type="primary" v-if="page.tab === 'topics' && !page.selected && keyword.trim()" class="link"
+                :disabled="reading" @click="inspect([keyword.trim()])">按全名查看</el-button>
             </template>
             <span v-else class="caption">{{ page.selected ? '队列指标' : '服务概览' }}</span>
             <div class="push"></div>
-            <el-button v-if="reading" size="small" :disabled="stopping" @click="cancel"><Square :size="12" />{{ stopping ? '取消中' : '取消读取' }}</el-button>
-            <el-button v-else size="small" @click="filtersChanged ? applyFilters() : read(page)"><RefreshCw :size="13" />刷新</el-button>
+            <el-button v-if="reading" :disabled="stopping" @click="cancel"><Square :size="12" />{{ stopping ? '取消中' : '取消读取' }}</el-button>
+            <el-button v-else @click="filtersChanged ? applyFilters() : read(page)"><RefreshCw :size="13" />刷新</el-button>
           </div>
 
           <div v-if="problem" class="inline-error message" role="alert"><CircleAlert :size="15" />{{ problem }}</div>
@@ -426,9 +428,11 @@ onBeforeUnmount(() => {
             <small>{{ snapshot.time }} · {{ result.elapsedMs }} ms</small>
             <template v-if="!cards">
               <span class="push"></span><small v-if="result.rows.length">{{ page.offset + 1 }} – {{ page.offset + result.rows.length }} 条</small>
-              <button class="icon" aria-label="上一页" title="上一页" :disabled="!page.offset || filtersChanged" @click="step(-1)"><ChevronLeft :size="15" /></button>
+              <el-button text class="icon" aria-label="上一页" title="上一页" :disabled="!page.offset || filtersChanged"
+                @click="step(-1)"><ChevronLeft :size="15" /></el-button>
               <small>第 {{ page.offset / pageSize + 1 }} 页</small>
-              <button class="icon" aria-label="下一页" title="下一页" :disabled="!result.more || filtersChanged || page.offset >= 1000000" @click="step(1)"><ChevronRight :size="15" /></button>
+              <el-button text class="icon" aria-label="下一页" title="下一页"
+                :disabled="!result.more || filtersChanged || page.offset >= 1000000" @click="step(1)"><ChevronRight :size="15" /></el-button>
             </template>
           </footer>
         </template>
@@ -492,7 +496,7 @@ button:disabled { cursor: default; opacity: .55; }
 .rabbitmq { color: #b05014; }
 .rocketmq { color: #2868b2; }
 .edit { position: absolute; top: 6px; right: 5px; gap: 0; }
-.icon { width: 25px; height: 25px; border-radius: 5px; flex: none; color: var(--muted); }
+.icon.ep-button { padding: 0; width: var(--ep-component-size); border-radius: 5px; flex: none; color: var(--muted); }
 .icon:hover:not(:disabled), .link, .tabs button:hover:not(:disabled) { color: var(--accent-dark); }
 .icon.danger:hover:not(:disabled), .production, .warning { color: var(--ep-color-danger-dark-2, #a32642); }
 .link { font-weight: 600; font-size: 12px; white-space: nowrap; }

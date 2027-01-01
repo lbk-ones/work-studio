@@ -56,8 +56,8 @@ function submit() {
       <pre aria-label="即将执行的写入">{{ script }}</pre>
       <template v-if="review.preview">
         <div class="tools">
-          <el-button size="small" :disabled="loading" @click="preview(false)"><ScanEye :size="14" />查看命中样例</el-button>
-          <el-button size="small" :disabled="loading" @click="preview(true)">统计命中行</el-button>
+          <el-button :disabled="loading" @click="preview(false)"><ScanEye :size="14" />查看命中样例</el-button>
+          <el-button :disabled="loading" @click="preview(true)">统计命中行</el-button>
           <b v-if="match">当前条件命中 {{ match }}</b>
         </div>
         <small>只读查询可能扫描大表，最多统计 10,001 行。预览与实际写入间数据可能变化，未计触发器和级联影响。</small>

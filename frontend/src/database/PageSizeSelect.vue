@@ -30,10 +30,10 @@ function choose(size: number) {
 
 <template>
   <el-dropdown trigger="click" :disabled="disabled" placement="top-end" @command="choose">
-    <button type="button" class="page-size" :disabled="disabled" :aria-label="global ? '默认每页行数' : '当前结果每页行数'"
+    <el-button class="page-size" :disabled="disabled" :aria-label="global ? '默认每页行数' : '当前结果每页行数'"
       :title="help">
       {{ size }} 行 / 页 <ChevronDown :size="12" />
-    </button>
+    </el-button>
     <template #dropdown>
       <el-dropdown-menu>
         <el-dropdown-item v-for="n in presets" :key="n" :command="n">
@@ -56,7 +56,5 @@ function choose(size: number) {
 </template>
 
 <style scoped>
-.page-size { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; border: 1px solid var(--line); border-radius: 5px; padding: 4px 8px; font-size: 12px; background: white; color: #535d79; }
-.page-size:hover { background: #f0edff; color: var(--accent-dark); }
 p { color: #717994; font-size: 12px; }
 </style>

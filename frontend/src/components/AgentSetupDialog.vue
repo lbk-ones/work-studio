@@ -169,7 +169,7 @@ async function add(step: 'start' | 'overwrite' = 'start') {
           <div class="files">
             <div v-for="path in [setup.cert.certificatePath, setup.cert.keyPath]" :key="path">
               <code>{{ path }}</code>
-              <el-button text size="small" class="icon-button" title="复制本机路径" :aria-label="'复制 ' + path" @click="copy(path)"><Copy :size="14" /></el-button>
+              <el-button text class="icon-button" title="复制本机路径" :aria-label="'复制 ' + path" @click="copy(path)"><Copy :size="14" /></el-button>
             </div>
             <small>证书指纹 <code>{{ setup.cert.fingerprint }}</code></small>
           </div>
@@ -212,8 +212,8 @@ async function add(step: 'start' | 'overwrite' = 'start') {
           <el-input v-model="databaseHosts" :disabled="!!busy || !!taskID" aria-label="允许的数据库目标"
             placeholder="限制目标，如 db:3306, pg:5432" clearable />
           <div class="form-grid">
-            <label>物理连接上限 <el-input-number v-model="databaseMaxSessions" :min="1" :max="32" :precision="0" :disabled="!!busy || !!taskID" size="small" /></label>
-            <label>空闲分钟 <el-input-number v-model="databaseIdleMinutes" :min="1" :max="1440" :precision="0" :disabled="!!busy || !!taskID" size="small" /></label>
+            <label>物理连接上限 <el-input-number v-model="databaseMaxSessions" :min="1" :max="32" :precision="0" :disabled="!!busy || !!taskID" /></label>
+            <label>空闲分钟 <el-input-number v-model="databaseIdleMinutes" :min="1" :max="1440" :precision="0" :disabled="!!busy || !!taskID" /></label>
           </div>
           <small v-if="databaseIssue" class="warning" role="alert">{{ databaseIssue }}</small>
         </div>
@@ -222,7 +222,7 @@ async function add(step: 'start' | 'overwrite' = 'start') {
           <header>
             <strong><FileJson :size="15" />agent.json</strong>
             <small v-if="json">口令已隐藏，请使用「复制配置」</small>
-            <el-button size="small" :disabled="!json" @click="copy(json, true)">
+            <el-button :disabled="!json" @click="copy(json, true)">
               <Check v-if="json && copied === json" :size="14" /><Copy v-else :size="14" />{{ json && copied === json ? '已复制' : '复制配置' }}
             </el-button>
           </header>

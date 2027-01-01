@@ -99,15 +99,15 @@ onUnmounted(() => {
     <div v-if="selectedID" class="list-toolbar">
       <RouterLink class="text-link" to="/agent-monitor" replace><ArrowLeft :size="15" />全部主机</RouterLink>
       <div v-if="selected && nodes.length > 1" class="row-actions">
-        <el-button size="small" :disabled="!index" :title="nodes[index - 1]?.name" @click="select(nodes[index - 1].id)"><ChevronLeft :size="14" />上一台</el-button>
+        <el-button :disabled="!index" :title="nodes[index - 1]?.name" @click="select(nodes[index - 1].id)"><ChevronLeft :size="14" />上一台</el-button>
         <small>{{ index + 1 }} / {{ nodes.length }}</small>
-        <el-button size="small" :disabled="index === nodes.length - 1" :title="nodes[index + 1]?.name" @click="select(nodes[index + 1].id)">下一台<ChevronRight :size="14" /></el-button>
+        <el-button :disabled="index === nodes.length - 1" :title="nodes[index + 1]?.name" @click="select(nodes[index + 1].id)">下一台<ChevronRight :size="14" /></el-button>
       </div>
     </div>
     <header class="page-heading">
       <div v-if="selected" class="identity">
         <h1><span class="truncate" :title="selected.name">{{ selected.name }}</span>
-          <el-tag size="small" :type="error || selected.connection !== 'ONLINE' ? 'info' : 'success'">
+          <el-tag :type="error || selected.connection !== 'ONLINE' ? 'info' : 'success'">
             {{ error ? '状态未更新' : hostState(selected) }}
           </el-tag>
         </h1>

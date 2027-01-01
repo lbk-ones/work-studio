@@ -84,7 +84,7 @@ async function act(task: AgentSetupTask, action: 'confirm' | 'cancel' | 'test' |
     <header>
       <h2>后台任务</h2>
       <small>{{ running ? '切换页面后任务仍会继续' : '本次会话最近 10 次提交' }}，点击任务查看步骤</small>
-      <el-button text size="small" aria-label="刷新后台任务" @click="emit('reload')"><RefreshCw :size="14" /></el-button>
+      <el-button text aria-label="刷新后台任务" @click="emit('reload')"><RefreshCw :size="14" /></el-button>
     </header>
     <div v-if="loadError" role="alert" class="inline-error">读取后台任务失败 · {{ loadError }}</div>
     <div class="tasks">
@@ -94,9 +94,9 @@ async function act(task: AgentSetupTask, action: 'confirm' | 'cancel' | 'test' |
           <small>已结束 {{ group.done }} / {{ group.tasks.length }} · 失败 {{ group.failed.length }}
             <template v-if="group.waiting"> · 待确认 {{ group.waiting }}</template>
           </small>
-          <el-button v-if="group.canStop" size="small" :loading="busy.has(group.id)"
+          <el-button v-if="group.canStop" :loading="busy.has(group.id)"
             title="取消排队和等待核对指纹的任务，正在执行的节点会继续" @click="act(group.tasks[0], 'stop')">停止后续更新</el-button>
-          <el-button v-else-if="group.failed.length && !running" size="small" @click="emit('retry', group.failed)">重试失败节点</el-button>
+          <el-button v-else-if="group.failed.length && !running" @click="emit('retry', group.failed)">重试失败节点</el-button>
         </div>
         <div v-if="group.batch && errors.has(group.id)" class="issue" role="alert">{{ errors.get(group.id) }}</div>
         <article v-for="task in group.tasks" :key="task.id">
@@ -120,10 +120,10 @@ async function act(task: AgentSetupTask, action: 'confirm' | 'cancel' | 'test' |
             </button>
             <div v-if="!active(task)" class="actions">
               <el-button v-if="task.result.nodeId" link type="primary" @click="emit('open', task.result.nodeId)">查看节点</el-button>
-              <el-button v-if="isUpdate(task) && task.status === 'FAILED' && !running" size="small" @click="emit('retry', [task])">重试</el-button>
-              <el-button v-if="task.status === 'UNREACHABLE' && task.result.nodeId" size="small"
+              <el-button v-if="isUpdate(task) && task.status === 'FAILED' && !running" @click="emit('retry', [task])">重试</el-button>
+              <el-button v-if="task.status === 'UNREACHABLE' && task.result.nodeId"
                 :loading="busy.has(task.id)" @click="act(task, 'test')">重新测试</el-button>
-              <el-button text size="small" :disabled="busy.has(task.id)" :aria-label="'关闭' + operation(task) + '任务 ' + task.name"
+              <el-button text :disabled="busy.has(task.id)" :aria-label="'关闭' + operation(task) + '任务 ' + task.name"
                 title="关闭此任务记录" @click="act(task, 'dismiss')"><X :size="14" /></el-button>
             </div>
           </div>
@@ -132,8 +132,8 @@ async function act(task: AgentSetupTask, action: 'confirm' | 'cancel' | 'test' |
               {{ isUpdate(task) ? '请在 3 分钟内确认，本次核对仅对该节点的当前任务有效。' : '任务总时限为 3 分钟，含等待确认的时间。' }}</p>
             <code>{{ task.fingerprint }}</code>
             <div class="actions">
-              <el-button size="small" :disabled="busy.has(task.id)" @click="act(task, 'cancel')">取消{{ action(task) }}</el-button>
-              <el-button size="small" :type="task.overwrite ? 'danger' : 'primary'" :disabled="busy.has(task.id) || !task.sshHost || !task.fingerprint"
+              <el-button :disabled="busy.has(task.id)" @click="act(task, 'cancel')">取消{{ action(task) }}</el-button>
+              <el-button :type="task.overwrite ? 'danger' : 'primary'" :disabled="busy.has(task.id) || !task.sshHost || !task.fingerprint"
                 @click="act(task, 'confirm')">指纹一致，继续{{ task.overwrite ? '覆盖部署' : action(task) }}</el-button>
             </div>
           </div>

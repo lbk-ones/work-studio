@@ -233,8 +233,8 @@ const differentScope = computed(() => first.value && !!tab.value?.origin && tab.
 const mainRows = computed(() => {
   if (!first.value || fullscreen.value) return 'minmax(0,1fr)'
   if (collapse.value) return 'minmax(0,1fr) max-content'
-  // Compact results need 28px for the header, 76px for the grid and 30px for paging.
-  return `clamp(88px, calc((100% - 4px) * ${split.value / 100}), calc(100% - 138px)) 4px minmax(0,1fr)`
+  // Reserve the splitter, 34px header, 76px grid and 35px paging row.
+  return `clamp(88px, calc((100% - 4px) * ${split.value / 100}), calc(100% - 149px)) 4px minmax(0,1fr)`
 })
 function focus() { void nextTick(() => { if (databaseActive.value && commandActive.value) sqlEditor.value?.focus() }) }
 watch(commandActive, active => { if (active && query.value) focus() })
@@ -748,24 +748,24 @@ watch(databaseActive, active => {
     </div>
     <div v-if="session.expired" class="session-banner" role="alert">
       <Unplug :size="15" /><span>会话已断开，编辑内容已保留。{{ session.transaction || session.independentTransaction || session.unconfirmed ? '请核对原事务和写入结果，重新连接后无法继续原事务。' : '' }}</span>
-      <button class="db-btn" :disabled="session.closing || !!session.busy || session.reconnecting" @click="emit('reconnect')">
+      <el-button class="db-btn" :disabled="session.closing || !!session.busy || session.reconnecting" @click="emit('reconnect')">
         <RefreshCcw :size="13" :class="{ 'db-spin': session.reconnecting }" />{{ session.reconnecting ? '正在重连' : '重新连接' }}
-      </button>
+      </el-button>
     </div>
     <div v-else-if="transactionLost" class="session-banner" role="alert">
       <Unplug :size="15" /><span>{{ independent ? '脚本独立连接' : '共享连接' }}已失效，原事务无法继续，请核对执行结果。</span>
-      <button class="db-btn" :disabled="busy" @click="restore"><RefreshCcw :size="13" />恢复连接</button>
+      <el-button class="db-btn" :disabled="busy" @click="restore"><RefreshCcw :size="13" />恢复连接</el-button>
     </div>
     <div v-else-if="auxiliaryLost" class="session-banner" role="alert">
       <Unplug :size="15" /><span>辅助连接已断开。恢复后可按需新建读取连接，不会重跑查询或改变共享事务。</span>
-      <button class="db-btn" :disabled="busy || !!session.busy || !!metadataBusy" @click="resetLane(true)"><RefreshCcw :size="13" />恢复辅助连接</button>
+      <el-button class="db-btn" :disabled="busy || !!session.busy || !!metadataBusy" @click="resetLane(true)"><RefreshCcw :size="13" />恢复辅助连接</el-button>
     </div>
     <div v-if="issue" class="session-banner" role="alert">
-      <CircleAlert :size="15" /><span>{{ issue }}</span><button class="db-btn" aria-label="关闭提示" @click="issue = ''"><X :size="14" /></button>
+      <CircleAlert :size="15" /><span>{{ issue }}</span><el-button class="db-btn" aria-label="关闭提示" @click="issue = ''"><X :size="14" /></el-button>
     </div>
     <div v-if="commandActive && tab && differentScope" class="session-banner" role="status">
       <CircleAlert :size="15" /><span>这段 SQL 来自 {{ tab.origin }}，当前默认范围为 {{ scope || '数据库默认值' }}。执行前请核对未限定的表名。</span>
-      <button class="db-btn" @click="tab.origin = scope">使用当前范围</button>
+      <el-button class="db-btn" @click="tab.origin = scope">使用当前范围</el-button>
     </div>
     <div class="session-body" :style="{ gridTemplateColumns: searchSide ? 'min(' + sidebar + 'px, 38%) 4px minmax(0, 1fr)' : 'minmax(0, 1fr)' }">
       <ObjectBrowser ref="browser" :key="engine" v-show="searchSide" initially-collapsed :session="session" :revision="objectsRevision" :request="metadata" :disabled="navigationBlocked" :busy="metadataBlocked"
@@ -782,9 +782,10 @@ watch(databaseActive, active => {
           :active="databaseActive" :busy="metadataBlocked" :request="metadata" :write="writeRedisKey"
           @changed="(catalog, key) => browser?.redisChanged(catalog, key)" @restore="browser?.restoreRedisKey($event)">
         <header class="tabs-head">
-          <button v-if="!isRedis" class="db-btn" :title="searchSide ? '收起对象浏览器' : '展开对象浏览器'" aria-label="切换对象浏览器" :aria-expanded="searchSide" @click="searchSide = !searchSide">
+          <el-button v-if="!isRedis" class="db-btn" :title="searchSide ? '收起对象浏览器' : '展开对象浏览器'"
+            aria-label="切换对象浏览器" :aria-expanded="searchSide" @click="searchSide = !searchSide">
             <PanelLeftClose v-if="searchSide" :size="15" /><PanelLeftOpen v-else :size="15" />
-          </button>
+          </el-button>
           <TabStrip ref="strip" workspace :items="tabs" :current="tab" :active="active && commandActive" :disabled="gridBusy"
             :id-of="item => item.id" :title-of="tabLabel" :matches-text="matchesTab" @select="select">
             <template #default="{ choose, tabKey }">
@@ -812,7 +813,8 @@ watch(databaseActive, active => {
               <GitBranch v-else-if="item.transaction" :size="13" class="rollback" aria-label="事务中" />
             </template>
           </TabStrip>
-          <button class="db-btn" :title="shortcutTitle('新建查询', alt, 'T')" aria-label="新建查询" :disabled="gridBusy" @click="createQuery()"><Plus :size="16" /></button>
+          <el-button class="db-btn" :title="shortcutTitle('新建查询', alt, 'T')" aria-label="新建查询"
+            :disabled="gridBusy" @click="createQuery()"><Plus :size="16" /></el-button>
           <SqlTemplateMenu v-if="!first && databaseActive" :items="templates" :native="native" :target="editor?.title ?? ''"
             :disabled="gridBusy || !editor" @choose="insertQuery" />
           <span v-if="pooled || !first || scopeSpec" class="db-divider" />
@@ -823,9 +825,10 @@ watch(databaseActive, active => {
             :execution="{ independent, loading: switchingScope, parent: scopeSpec.parent }"
             :request="metadata" :revision="objectsRevision" :disabled="scopeBlocked" @switch="switchScope" />
           <el-dropdown v-if="tab && first && databaseActive && parallel && !native" trigger="click" placement="bottom-end" :disabled="busy || !!tab.transaction || transactionLost">
-            <button class="db-btn script-mode" :class="{ picked: mode.key !== 'auto' }" :title="mode.detail" aria-label="脚本连接模式" :disabled="busy || !!tab.transaction || transactionLost">
+            <el-button class="db-btn script-mode" :class="{ picked: mode.key !== 'auto' }"
+              :title="mode.detail" aria-label="脚本连接模式" :disabled="busy || !!tab.transaction || transactionLost">
               <GitBranch :size="14" />{{ mode.label }}<ChevronDown :size="12" />
-            </button>
+            </el-button>
             <template #dropdown>
               <el-dropdown-menu>
                 <el-dropdown-item v-for="m in connectionModes" :key="m.key" :disabled="m.key === mode.key" @click="chooseMode(m.key)">
@@ -834,54 +837,63 @@ watch(databaseActive, active => {
               </el-dropdown-menu>
             </template>
           </el-dropdown>
-          <button v-if="session.connection.metadata?.instanceMonitor && databaseActive" class="db-btn" :class="{ picked: monitorBackground }"
+          <el-button v-if="session.connection.metadata?.instanceMonitor && databaseActive" class="db-btn" :class="{ picked: monitorBackground }"
             aria-label="实例监控" :title="monitorBackground ? '实例监控 · 后台采样中' : '实例监控与诊断'"
-            @click="monitorStarted = monitorVisible = true"><Activity :size="14" />{{ monitorBackground ? '采样中' : '监控' }}</button>
+            @click="monitorStarted = monitorVisible = true"><Activity :size="14" />{{ monitorBackground ? '采样中' : '监控' }}</el-button>
           <ConnectionManager v-if="pooled && databaseActive" :session-id="session.connection.sessionId" @changed="checkConnections" @stopping="stopping" />
           <TransactionButtons v-if="!first && !analytical.has(engine)" :active="inTransaction" :disabled="transactionBlocked"
             :independent="independent" @begin="transaction('begin')" @confirm="confirmTransaction" />
         </header>
         <div v-if="tab && first" class="action-bar">
-          <button class="db-btn run" :disabled="busy || transactionLost || !tab.sql.trim()" :title="shortcutTitle('运行选中内容或当前语句', 'Enter')" @click="sqlEditor?.run()">
+          <el-button class="db-btn run" :disabled="busy || transactionLost || !tab.sql.trim()"
+            :title="shortcutTitle('运行选中内容或当前语句', 'Enter')" @click="sqlEditor?.run()">
             <Play :size="13" fill="currentColor" />{{ position.selection ? '运行选区' : '运行' }}
-          </button>
-          <button v-if="!native" class="db-btn" :disabled="busy || transactionLost || !tab.sql.trim()" :title="shortcutTitle('按顺序执行整个脚本', 'Shift', 'Enter')" @click="sqlEditor?.run('script')">
+          </el-button>
+          <el-button v-if="!native" class="db-btn" :disabled="busy || transactionLost || !tab.sql.trim()"
+            :title="shortcutTitle('按顺序执行整个脚本', 'Shift', 'Enter')" @click="sqlEditor?.run('script')">
             <Rows3 :size="14" />运行脚本
-          </button>
-          <button class="db-btn stop" title="停止当前执行" aria-label="停止" :disabled="!currentJob || cancelled || gridBusy" @click="stop"><Square :size="12" fill="currentColor" /></button>
+          </el-button>
+          <el-button class="db-btn stop" title="停止当前执行" aria-label="停止"
+            :disabled="!currentJob || cancelled || gridBusy" @click="stop"><Square :size="12" fill="currentColor" /></el-button>
           <TransactionButtons v-if="!analytical.has(engine)" :active="inTransaction" :disabled="transactionBlocked"
             :independent="independent" @begin="transaction('begin')" @confirm="confirmTransaction" />
           <span class="db-divider" />
-          <button v-if="!native" class="db-btn" :disabled="busy || transactionLost || !tab.sql.trim()" title="查看执行计划" aria-label="执行计划" @click="sqlEditor?.run('explain')"><Zap :size="14" /><span class="label">计划</span></button>
-          <button v-if="!native && query && databaseActive" class="db-btn" title="SQL 智能辅助 · 发送前确认" aria-label="SQL 智能辅助"
-            @click="assistant = { selection: sqlEditor ? sqlEditor.selectionOnly() : '' }"><Sparkles :size="14" /><span class="label">辅助</span></button>
-          <button v-if="!native" class="db-btn" :title="shortcutTitle('格式化 SQL', 'Shift', 'F')" aria-label="格式化" @click="sqlEditor?.format()"><AlignLeft :size="15" /><span class="label">格式化</span></button>
+          <el-button v-if="!native" class="db-btn" :disabled="busy || transactionLost || !tab.sql.trim()" title="查看执行计划"
+            aria-label="执行计划" @click="sqlEditor?.run('explain')"><Zap :size="14" /><span class="label">计划</span></el-button>
+          <el-button v-if="!native && query && databaseActive" class="db-btn" title="SQL 智能辅助 · 发送前确认" aria-label="SQL 智能辅助"
+            @click="assistant = { selection: sqlEditor ? sqlEditor.selectionOnly() : '' }"><Sparkles :size="14" /><span class="label">辅助</span></el-button>
+          <el-button v-if="!native" class="db-btn" :title="shortcutTitle('格式化 SQL', 'Shift', 'F')"
+            aria-label="格式化" @click="sqlEditor?.format()"><AlignLeft :size="15" /><span class="label">格式化</span></el-button>
           <SqlCleanupButtons :native="native" :disabled="!query || !tab.sql" :clean="sqlEditor?.cleanup" @clear="askClear" />
           <SqlTemplateMenu v-if="databaseActive" :items="templates" :native="native" :disabled="gridBusy" @choose="insertQuery" />
-          <button class="db-btn" :title="shortcutTitle('查找与替换', 'F')" aria-label="查找与替换" @click="sqlEditor?.find()"><Search :size="14" /></button>
-          <button class="db-btn" title="复制查询到新标签" aria-label="复制查询" :disabled="gridBusy" @click="createQuery(tab.sql)"><Copy :size="14" /></button>
-          <button class="db-btn" :class="{ picked: tab.split }" :title="tab.split ? '合并编辑窗口' : '左右拆分同一脚本'"
+          <el-button class="db-btn" :title="shortcutTitle('查找与替换', 'F')" aria-label="查找与替换" @click="sqlEditor?.find()"><Search :size="14" /></el-button>
+          <el-button class="db-btn" title="复制查询到新标签" aria-label="复制查询" :disabled="gridBusy" @click="createQuery(tab.sql)"><Copy :size="14" /></el-button>
+          <el-button class="db-btn" :class="{ picked: tab.split }" :title="tab.split ? '合并编辑窗口' : '左右拆分同一脚本'"
             :aria-label="tab.split ? '合并编辑窗口' : '拆分脚本'" :aria-pressed="!!tab.split" :disabled="gridBusy" @click="toggleSplit(tab)">
             <Columns2 :size="14" /><span class="label">{{ tab.split ? '合并' : '拆分' }}</span>
-          </button>
-          <button class="db-btn" :title="shortcutTitle('打开本地 SQL 文件', 'O')" aria-label="打开 SQL 文件" :disabled="choosingScript || gridBusy" @click="scriptFile(false)"><FolderOpen :size="14" /></button>
-          <button class="db-btn" :title="shortcutTitle('另存为本地 SQL 文件', 'Shift', 'S')" aria-label="保存 SQL 文件" :disabled="choosingScript || gridBusy || !tab.sql.trim()" @click="scriptFile(true)"><Download :size="14" /></button>
-          <button class="db-btn" :title="shortcutTitle('保存完整脚本', 'S')" aria-label="保存脚本" :disabled="saving || (!!tab.script && !tab.sql.trim())" @click="saveScript"><Save :size="14" /><span class="label">保存脚本</span></button>
+          </el-button>
+          <el-button class="db-btn" :title="shortcutTitle('打开本地 SQL 文件', 'O')" aria-label="打开 SQL 文件"
+            :disabled="choosingScript || gridBusy" @click="scriptFile(false)"><FolderOpen :size="14" /></el-button>
+          <el-button class="db-btn" :title="shortcutTitle('另存为本地 SQL 文件', 'Shift', 'S')"
+            aria-label="保存 SQL 文件" :disabled="choosingScript || gridBusy || !tab.sql.trim()" @click="scriptFile(true)"><Download :size="14" /></el-button>
+          <el-button class="db-btn" :title="shortcutTitle('保存完整脚本', 'S')" aria-label="保存脚本"
+            :disabled="saving || (!!tab.script && !tab.sql.trim())" @click="saveScript"><Save :size="14" /><span class="label">保存脚本</span></el-button>
           <span class="spacer" />
-          <button class="db-btn" title="收藏当前 SQL 或选区" aria-label="收藏当前 SQL" @click="favorite"><Star :size="14" /></button>
-          <button class="db-btn" title="收藏夹" aria-label="收藏夹" @click="notebook = 'favorites'"><BookOpen :size="14" /><span class="label">收藏</span></button>
-          <button class="db-btn" :title="session.recoveryStatus?.warning || '执行历史与本地记录设置'" aria-label="执行历史" @click="notebook = 'history'">
+          <el-button class="db-btn" title="收藏当前 SQL 或选区" aria-label="收藏当前 SQL" @click="favorite"><Star :size="14" /></el-button>
+          <el-button class="db-btn" title="收藏夹" aria-label="收藏夹"
+            @click="notebook = 'favorites'"><BookOpen :size="14" /><span class="label">收藏</span></el-button>
+          <el-button class="db-btn" :title="session.recoveryStatus?.warning || '执行历史与本地记录设置'" aria-label="执行历史" @click="notebook = 'history'">
             <CircleAlert v-if="session.recoveryStatus?.warning" :size="14" color="#b34a26" /><History v-else :size="14" /><span class="label">历史</span>
-          </button>
-          <button v-if="!native" class="db-btn" :class="{ picked: showPreview }" :title="shortcutTitle('结构预览', 'Shift', 'O')" aria-label="结构预览"
+          </el-button>
+          <el-button v-if="!native" class="db-btn" :class="{ picked: showPreview }" :title="shortcutTitle('结构预览', 'Shift', 'O')" aria-label="结构预览"
             :aria-expanded="showPreview" :disabled="gridBusy" @click="showPreview ? closePreview() : openPreview()">
             <TableProperties :size="15" /><span class="label">结构预览</span>
-          </button>
-          <button class="db-btn" title="查询设置" aria-label="查询设置" @click="settings = true"><Settings2 :size="14" /></button>
-          <button class="db-btn" :title="showList ? '收起脚本侧栏' : '展开脚本侧栏'" aria-label="切换脚本侧栏"
+          </el-button>
+          <el-button class="db-btn" title="查询设置" aria-label="查询设置" @click="settings = true"><Settings2 :size="14" /></el-button>
+          <el-button class="db-btn" :title="showList ? '收起脚本侧栏' : '展开脚本侧栏'" aria-label="切换脚本侧栏"
             :aria-expanded="showList" @click="toggleList">
             <PanelRightClose v-if="showList" :size="15" /><PanelRightOpen v-else :size="15" />
-          </button>
+          </el-button>
         </div>
         <div v-if="tab?.kind === 'table'" :key="tab.id" class="filter-bar" role="group" aria-label="筛选与排序">
           <ClauseInput ref="filterInput" v-model="tab.filter" :columns="filterColumns" :engine="engine" :active="databaseActive"
@@ -889,9 +901,9 @@ watch(databaseActive, active => {
           <ClauseInput v-model="tab.order" :columns="filterColumns" :engine="engine" :active="databaseActive"
             :disabled="filterBusy" :applied="result?.appliedOrder" order @apply="applyConditions" />
           <div class="filter-actions">
-            <button class="db-btn run" :title="shortcutTitle('应用筛选与排序', 'Enter')" :disabled="filterBusy" @click="applyConditions">应用</button>
+            <el-button class="db-btn run" :title="shortcutTitle('应用筛选与排序', 'Enter')" :disabled="filterBusy" @click="applyConditions">应用</el-button>
             <el-dropdown trigger="click" placement="bottom-end" :disabled="!tab.recentConditions?.length">
-              <button class="db-btn" title="最近使用的条件" aria-label="最近使用的条件" :disabled="!tab.recentConditions?.length"><History :size="14" /></button>
+              <el-button class="db-btn" title="最近使用的条件" aria-label="最近使用的条件" :disabled="!tab.recentConditions?.length"><History :size="14" /></el-button>
               <template #dropdown>
                 <el-dropdown-menu>
                   <el-dropdown-item v-for="(item, index) in tab.recentConditions" :key="index" @click="useCondition(item)">
@@ -904,14 +916,15 @@ watch(databaseActive, active => {
                 </el-dropdown-menu>
               </template>
             </el-dropdown>
-            <button type="button" class="db-btn" title="清空筛选和排序并重新查询" aria-label="清空条件" :disabled="filterBusy" @click="resetFilter"><RotateCcw :size="14" /></button>
+            <el-button class="db-btn" title="清空筛选和排序并重新查询" aria-label="清空条件" :disabled="filterBusy" @click="resetFilter"><RotateCcw :size="14" /></el-button>
             <span class="db-divider" />
-            <button type="button" class="db-btn" title="在编辑器打开当前查询" aria-label="生成查询" :disabled="gridBusy" @click="createQuery(tab.sql)"><FilePlus2 :size="14" /></button>
-            <button type="button" class="db-btn" title="查询设置" aria-label="查询设置" @click="settings = true"><Settings2 :size="14" /></button>
-            <button type="button" class="db-btn" :title="showScripts ? '收起脚本侧栏' : '展开脚本侧栏'" aria-label="切换脚本侧栏"
+            <el-button class="db-btn" title="在编辑器打开当前查询" aria-label="生成查询" :disabled="gridBusy"
+              @click="createQuery(tab.sql)"><FilePlus2 :size="14" /></el-button>
+            <el-button class="db-btn" title="查询设置" aria-label="查询设置" @click="settings = true"><Settings2 :size="14" /></el-button>
+            <el-button class="db-btn" :title="showScripts ? '收起脚本侧栏' : '展开脚本侧栏'" aria-label="切换脚本侧栏"
               :aria-expanded="showScripts" @click="showScripts = !showScripts">
               <PanelRightClose v-if="showScripts" :size="15" /><PanelRightOpen v-else :size="15" />
-            </button>
+            </el-button>
           </div>
         </div>
         <div class="query-area" :class="{ editing: query, previewing: showPreview }" :style="{ gridTemplateRows: mainRows,
@@ -936,11 +949,11 @@ watch(databaseActive, active => {
             <h3>暂无打开的标签</h3>
             <p>从脚本列表恢复编辑，或在对象浏览器中选择表和视图。</p>
             <div>
-              <button class="db-btn" @click="createQuery()"><Plus :size="14" />新建查询</button>
-              <button v-if="closedScripts.length" class="db-btn" :title="closedScripts[0].title" @click="select(closedScripts[0])">
+              <el-button class="db-btn" @click="createQuery()"><Plus :size="14" />新建查询</el-button>
+              <el-button v-if="closedScripts.length" class="db-btn" :title="closedScripts[0].title" @click="select(closedScripts[0])">
                 <History :size="14" />恢复上次关闭的脚本
-              </button>
-              <button v-else class="db-btn" @click="library = true"><BookOpen :size="14" />打开脚本库</button>
+              </el-button>
+              <el-button v-else class="db-btn" @click="library = true"><BookOpen :size="14" />打开脚本库</el-button>
             </div>
           </div>
           <ResultPane v-else-if="tab.kind !== 'object'" ref="resultPane" :tab="tab" :session="session" :busy="busy || metadataLocked" :grid-busy="gridBusy"
@@ -973,15 +986,15 @@ watch(databaseActive, active => {
       <span class="truncate" :title="agent">{{ profile.agentId === localDatabaseID ? '本机直连' : '经 ' + agent }}</span>
       <span class="spacer" />
       <span v-if="session.busy || metadataBusy" class="status-busy"><LoaderCircle class="db-spin" :size="12" />{{ cancelled ? '正在停止' : currentJob?.label || session.busy || '读取对象' }}</span>
-      <button v-if="currentJob && !gridBusy && (!first || cancelled) && (!cancelled || pooled)" class="db-btn stop"
+      <el-button v-if="currentJob && !gridBusy && (!first || cancelled) && (!cancelled || pooled)" class="db-btn stop"
         :disabled="cancelled && !currentJob.operationId" @click="cancelled ? forceStop() : stop()">
         <Square :size="11" />{{ cancelled ? '强制终止' : '停止' }}
-      </button>
+      </el-button>
       <span v-if="query && commandActive" class="cursor-status">行 {{ position.line }}，列 {{ position.column }}{{ position.selection ? ' · 选中 ' + position.selection : '' }}</span>
       <span v-if="readOnly" class="read-only"><LockKeyhole :size="12" />只读</span>
       <span v-if="analytical.has(engine)" title="此引擎无法保证事务回滚，批量写入可能部分生效">不支持事务</span>
       <span v-else :class="{ manual: inTransaction }"><BadgeCheck :size="12" />{{ transactionLost ? '连接已失效' : inTransaction ? (independent ? '独立事务中' : '共享事务中') : '自动提交' }}</span>
-      <button class="db-btn" :disabled="!!session.busy" @click="emit('disconnect')"><Unplug :size="12" />断开</button>
+      <el-button class="db-btn" :disabled="!!session.busy" @click="emit('disconnect')"><Unplug :size="12" />断开</el-button>
       <slot name="signature" />
     </footer>
 

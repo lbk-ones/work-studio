@@ -105,41 +105,44 @@ watch([() => props.tab.id, () => props.engine, () => objectKey(table.value)], ()
 <template>
   <section class="object-detail">
     <div class="detail-title">
-      <button v-if="sourceTitle" class="db-btn return-script" :title="backLabel + '「' + sourceTitle + '」 (' + alt + ' + ←)'"
+      <el-button v-if="sourceTitle" class="db-btn return-script" :title="backLabel + '「' + sourceTitle + '」 (' + alt + ' + ←)'"
         :aria-label="backLabel + ' ' + sourceTitle" @click="$emit('back')">
         <ArrowLeft :size="14" />{{ backLabel }}<span class="truncate">{{ sourceTitle }}</span>
-      </button>
+      </el-button>
       <Table2 :size="17" />
       <b class="truncate" :title="table.comment">{{ qualified(engine, table) }}</b>
       <span>{{ table.type }}</span>
       <small class="truncate">{{ table.comment }}</small>
-      <button v-if="relation" class="db-btn" :disabled="!!blocked" :title="blocked || '修改表属性、字段或索引，预览变更 SQL'" @click="emit('alter', [...selected])">
+      <el-button v-if="relation" class="db-btn" :disabled="!!blocked" :title="blocked || '修改表属性、字段或索引，预览变更 SQL'" @click="emit('alter', [...selected])">
         <TableProperties :size="14" />结构变更
-      </button>
-      <button v-if="relation" class="db-btn" :disabled="busy" @click="emit('browse')"><Table2 :size="14" />浏览数据</button>
-      <button class="db-btn" :disabled="busy" @click="emit('inspect', tab.detail, true)"><RefreshCw :size="14" />刷新</button>
+      </el-button>
+      <el-button v-if="relation" class="db-btn" :disabled="busy" @click="emit('browse')"><Table2 :size="14" />浏览数据</el-button>
+      <el-button class="db-btn" :disabled="busy" @click="emit('inspect', tab.detail, true)"><RefreshCw :size="14" />刷新</el-button>
     </div>
     <div class="detail-tools">
-      <button v-for="(label, detail) in (relation ? groups : { ddl: '创建语句' })" :key="detail" class="db-btn" :class="{ picked: tab.detail === detail }"
-        :disabled="busy" @click="emit('inspect', detail)">{{ label }}</button>
-      <button v-if="relationKind(table) === 'TABLE'" class="db-btn" :disabled="busy" title="查看外键和反向引用" @click="emit('relations', table)">
+      <el-button v-for="(label, detail) in (relation ? groups : { ddl: '创建语句' })" :key="detail" class="db-btn" :class="{ picked: tab.detail === detail }"
+        :disabled="busy" @click="emit('inspect', detail)">{{ label }}</el-button>
+      <el-button v-if="relationKind(table) === 'TABLE'" class="db-btn" :disabled="busy" title="查看外键和反向引用" @click="emit('relations', table)">
         <Network :size="14" />关系图
-      </button>
-      <button v-if="lineage" class="db-btn" :disabled="busy" title="按字段查看上游来源与下游引用"
+      </el-button>
+      <el-button v-if="lineage" class="db-btn" :disabled="busy" title="按字段查看上游来源与下游引用"
         @click="emit('lineage', table, selected.size === 1 ? listed[0] : tab.focusColumn)">
         <GitFork :size="14" />字段血缘
-      </button>
+      </el-button>
       <template v-if="tab.detail === 'columns' && columns.length">
-        <el-input v-model="search" :prefix-icon="Search" size="small" clearable placeholder="搜索列、类型或注释" aria-label="搜索列、类型或注释" />
-        <button class="db-btn" title="复制选中列名，未勾选时复制全部列" @click="copy(listed.join(', '))"><Copy :size="13" />复制列名{{ selected.size ? ' · ' + selected.size : '' }}</button>
-        <button class="db-btn" title="使用勾选的列生成查询" @click="emit('query', tableSQL(engine, table, listed))"><FileCode2 :size="13" />生成查询</button>
+        <el-input v-model="search" :prefix-icon="Search" clearable placeholder="搜索列、类型或注释" aria-label="搜索列、类型或注释" />
+        <el-button class="db-btn" title="复制选中列名，未勾选时复制全部列"
+          @click="copy(listed.join(', '))"><Copy :size="13" />复制列名{{ selected.size ? ' · ' + selected.size : '' }}</el-button>
+        <el-button class="db-btn" title="使用勾选的列生成查询" @click="emit('query', tableSQL(engine, table, listed))"><FileCode2 :size="13" />生成查询</el-button>
       </template>
       <template v-if="tab.detail === 'ddl' && tab.ddl && !tab.error">
         <span class="ddl-source" :class="{ native: tab.ddl.nativeDdl }">{{ tab.ddl.nativeDdl ? '原生 DDL' : '依据元数据生成' }}</span>
-        <button v-if="original !== simplified" class="db-btn" :aria-pressed="showOriginal" @click="showOriginal = !showOriginal">{{ showOriginal ? '精简引号' : '查看原文' }}</button>
-        <button class="db-btn" @click="copy(ddl.sql)"><Copy :size="13" />复制 DDL</button>
-        <button v-if="!relation && !readOnly && tab.ddl.nativeDdl" class="db-btn" :disabled="busy" title="在新脚本中修改，核对后运行" @click="editDefinition"><PencilLine :size="14" />修改定义</button>
-        <button v-else class="db-btn" @click="emit('query', ddl.sql)"><ArrowUpRight :size="14" />在编辑器打开</button>
+        <el-button v-if="original !== simplified" class="db-btn" :aria-pressed="showOriginal"
+          @click="showOriginal = !showOriginal">{{ showOriginal ? '精简引号' : '查看原文' }}</el-button>
+        <el-button class="db-btn" @click="copy(ddl.sql)"><Copy :size="13" />复制 DDL</el-button>
+        <el-button v-if="!relation && !readOnly && tab.ddl.nativeDdl" class="db-btn"
+          :disabled="busy" title="在新脚本中修改，核对后运行" @click="editDefinition"><PencilLine :size="14" />修改定义</el-button>
+        <el-button v-else class="db-btn" @click="emit('query', ddl.sql)"><ArrowUpRight :size="14" />在编辑器打开</el-button>
       </template>
     </div>
     <p v-if="tab.detail !== 'ddl' && tab.description?.message" class="ddl-note">{{ tab.description.message }}</p>
@@ -212,8 +215,9 @@ watch([() => props.tab.id, () => props.engine, () => objectKey(table.value)], ()
     <p v-else class="detail-empty">{{ busy ? '读取对象信息…' : '点击刷新获取对象信息' }}</p>
     <div v-if="tab.detail === 'columns' && filtered.length > pageSize" class="column-pages">
       <span>第 {{ offset + 1 }} – {{ offset + shown.length }} 列，共 {{ filtered.length }} 列</span>
-      <button class="db-btn" :disabled="!offset" aria-label="上一页列" @click="offset -= pageSize"><ChevronLeft :size="14" /></button>
-      <button class="db-btn" :disabled="offset + pageSize >= filtered.length" aria-label="下一页列" @click="offset += pageSize"><ChevronRight :size="14" /></button>
+      <el-button class="db-btn" :disabled="!offset" aria-label="上一页列" @click="offset -= pageSize"><ChevronLeft :size="14" /></el-button>
+      <el-button class="db-btn" :disabled="offset + pageSize >= filtered.length" aria-label="下一页列"
+        @click="offset += pageSize"><ChevronRight :size="14" /></el-button>
     </div>
   </section>
 </template>

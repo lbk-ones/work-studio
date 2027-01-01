@@ -72,6 +72,35 @@ test('quick file runs only on demand, limits mounted cells and uses actual page 
   assert.deepEqual(ui.calls.at(-1),['close','t1'])
 })
 
+test('wide files keep the last field selectable and grouping clears the previous sort without running a query', async t => {
+  const columns = Array.from({length: 1000}, (_, i) => ({ name: 'field_' + i, type: 'VARCHAR' }))
+  const requests = []
+  const ui = await fixture(t, { async DatabaseQueryFilePage(_, filter) {
+    requests.push(filter)
+    return { columns, rows: [], elapsedMs: 1, more: false }
+  } })
+  await ui.click('选择本机文件')
+  await until(() => ui.btn('读取文件'))
+  assert.equal(ui.btn('读取文件').props.type, 'submit')
+  await ui.submit()
+  await until(() => ui.busy.at(-1) === false)
+  const picker = label => ui.byType('select').find(v => v.props['aria-label'] === label).props
+  const group = picker('分组统计')
+  assert.deepEqual(group.options[0], { label: '不分组', value: '' })
+  assert.equal(group.options.at(-1).value, 'field_999')
+  picker('排序字段')['onUpdate:modelValue']('field_1')
+  group['onUpdate:modelValue']('field_999')
+  group.onChange('field_999')
+  await nextTick()
+  assert.equal(requests.length, 1)
+  await ui.submit()
+  assert.equal(requests[1].group, 'field_999')
+  assert.equal(requests[1].order, '')
+  group['onUpdate:modelValue']('')
+  await nextTick()
+  assert.equal(picker('排序字段').modelValue, '')
+})
+
 test('file query stop waits for active backend cleanup and never submits another page automatically',async t=>{
   const work=Promise.withResolvers(),ui=await fixture(t,{DatabaseQueryFilePage:()=>work.promise})
   await ui.click('选择本机文件')

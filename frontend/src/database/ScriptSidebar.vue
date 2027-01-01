@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import type { InputInstance } from 'element-plus'
 import { computed, ref, watch, nextTick, useId } from 'vue'
 import { BookOpen, ChevronRight, Columns2, FileCode2, History, Search, X } from 'lucide-vue-next'
 import { hasDraft, type Tab } from './workspace'
@@ -24,7 +25,7 @@ defineEmits<{
 }>()
 const search = ref('')
 const searching = ref(false)
-const input = ref<HTMLInputElement>()
+const input = ref<InputInstance>()
 const list = ref<HTMLElement>()
 const listId = useId()
 const allExpanded = () => ({ opened: true, closed: true, saved: true })
@@ -53,13 +54,11 @@ watch(() => props.current, () => {
   <aside class="script-side" aria-label="脚本侧栏">
     <div class="side-head">
       <b>脚本</b>
-      <button class="db-btn" title="筛选脚本" aria-label="筛选脚本" :aria-pressed="searching" @click="toggleSearch">
+      <el-button text class="db-btn" title="筛选脚本" aria-label="筛选脚本" :aria-pressed="searching" @click="toggleSearch">
         <Search :size="13" />
-      </button>
+      </el-button>
     </div>
-    <label v-if="searching" class="db-search">
-      <input ref="input" v-model="search" aria-label="按名称筛选脚本" placeholder="脚本名称" @keydown.esc.stop="toggleSearch" />
-    </label>
+    <el-input v-if="searching" class="script-search" ref="input" v-model="search" aria-label="按名称筛选脚本" placeholder="脚本名称" @keydown.esc.stop="toggleSearch" />
     <div ref="list" class="script-scroll">
       <template v-for="group in groups" :key="group.key">
         <template v-if="group.items.length">
@@ -102,16 +101,16 @@ watch(() => props.current, () => {
       </template>
       <p v-if="!groups.some(g => g.items.length)">{{ search.trim() ? '没有匹配的脚本' : '暂无脚本' }}</p>
     </div>
-    <button class="db-btn library" :disabled="disabled || loading" @click="$emit('library')"><BookOpen :size="13" />脚本库</button>
+    <el-button text class="db-btn library" :disabled="disabled || loading" @click="$emit('library')"><BookOpen :size="13" />脚本库</el-button>
   </aside>
 </template>
 
 <style scoped>
 .script-side { display: flex; flex-direction: column; min-width: 0; min-height: 0; background: #fbfcff; overflow: hidden; color: #505874; }
-.side-head { display: flex; align-items: center; height: 29px; flex-shrink: 0; padding: 0 4px 0 9px; border-bottom: 1px solid var(--line); }
+.side-head { display: flex; align-items: center; min-height: calc(var(--ep-component-size) + 3px); flex-shrink: 0; padding: 0 4px 0 9px; border-bottom: 1px solid var(--line); }
 .side-head b { flex: 1; font-size: 12px; }
-.side-head .db-btn { height: 21px; min-width: 20px; padding: 0 3px; }
-.script-side .db-search { height: 24px; margin: 4px 5px 0; padding: 0 5px; }
+.side-head .db-btn { width: var(--ep-component-size); padding: 0; }
+.script-search { width: auto; margin: 4px 5px 0; }
 .script-scroll { padding: 0 4px 5px; flex: 1; min-height: 0; overflow-y: auto; scrollbar-width: thin; }
 .script-scroll h4, .script-scroll p { margin: 7px 4px 3px; color: var(--muted); font-size: 11px; font-weight: 500; }
 .script-scroll h4 { display: flex; align-items: center; flex-wrap: wrap; gap: 0 2px; margin: 4px 0 1px; }

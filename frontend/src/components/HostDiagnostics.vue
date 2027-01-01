@@ -63,14 +63,14 @@ const os = computed(() => props.node.capabilities.platform.os)
   <section ref="panel" :key="node.id" class="card diagnostics" aria-label="故障排查">
     <header>
       <h2><Stethoscope :size="17" />故障排查</h2>
-      <button v-if="historical" class="return" @click="emit('inspect')">回看 {{ sampleTime(historical.at) }} · 返回最新</button>
+      <el-button v-if="historical" class="return" @click="emit('inspect')">回看 {{ sampleTime(historical.at) }} · 返回最新</el-button>
       <small>{{ report.scope }}</small>
-      <el-button size="small" title="复制所有级别的排查结果" @click="copyReport"><Copy :size="13" />复制报告</el-button>
+      <el-button title="复制所有级别的排查结果" @click="copyReport"><Copy :size="13" />复制报告</el-button>
     </header>
     <div v-if="groups.length > 1" class="filters" role="group" aria-label="按严重程度筛选">
-      <button type="button" :aria-pressed="!level" @click="level = ''">全部 {{ findings.length }}</button>
-      <button v-for="g in groups" :key="g.key" type="button" :aria-pressed="level === g.key"
-        :class="g.key" @click="level = g.key">{{ labels[g.key] }} {{ g.count }}</button>
+      <el-button :aria-pressed="!level" @click="level = ''">全部 {{ findings.length }}</el-button>
+      <el-button v-for="g in groups" :key="g.key" :aria-pressed="level === g.key"
+        :class="g.key" @click="level = g.key">{{ labels[g.key] }} {{ g.count }}</el-button>
     </div>
     <div v-if="visible.length" class="findings">
       <details v-for="(item, index) in visible" :key="item.id" :open="index === 0 && item.severity !== 'info'">
@@ -105,7 +105,7 @@ const os = computed(() => props.node.capabilities.platform.os)
       <time>{{ sampleTime(item.start) }}<template v-if="item.start !== item.sample.at"> 至 {{ sampleTime(item.sample.at) }}</template></time>
       <strong>{{ item.title }}</strong><span>{{ item.detail }}</span><b>回看快照</b>
     </button>
-    <el-pagination v-if="incidents.length > size" v-model:current-page="page" size="small" :total="incidents.length"
+    <el-pagination v-if="incidents.length > size" v-model:current-page="page" :total="incidents.length"
       :page-size="size" layout="prev, pager, next" />
   </section>
 </template>

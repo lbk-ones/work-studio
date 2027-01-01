@@ -248,11 +248,11 @@ onBeforeUnmount(() => { disposed = true; retire() })
       <small v-if="profile.production" class="prod">生产</small>
       <small class="readonly"><LockKeyhole :size="11" />只读</small>
       <span class="spacer"></span>
-      <button v-if="pending" class="db-btn" :disabled="stopping" @click="cancel">
+      <el-button v-if="pending" text class="db-btn" :disabled="stopping" @click="cancel">
         <LoaderCircle class="db-spin" :size="13" />{{ stopping ? '取消中' : '取消读取' }}<Square :size="10" />
-      </button>
-      <button v-if="expired" class="db-btn" :disabled="reconnecting" @click="emit('reconnect')">重新连接</button>
-      <button class="db-btn" :disabled="!!pending || reconnecting" @click="emit('disconnect')"><Unplug :size="13" />断开</button>
+      </el-button>
+      <el-button v-if="expired" text class="db-btn" :disabled="reconnecting" @click="emit('reconnect')">重新连接</el-button>
+      <el-button text class="db-btn" :disabled="!!pending || reconnecting" @click="emit('disconnect')"><Unplug :size="13" />断开</el-button>
     </header>
     <div v-if="disabled" class="empty" role="status">
       {{ expired ? '连接已失效，请重新连接' : reconnecting ? '正在重新连接…' : !connection.readOnly ? '向量工作区仅接受只读连接' : '会话已暂停' }}
@@ -262,12 +262,12 @@ onBeforeUnmount(() => { disposed = true; retire() })
         <div class="bar">
           <strong>集合</strong>
           <span class="spacer"></span>
-          <button class="db-btn" aria-label="刷新集合列表" title="刷新集合列表" :disabled="!!pending" @click="list()"><RefreshCw :size="13" /></button>
+          <el-button text class="db-btn" aria-label="刷新集合列表" title="刷新集合列表" :disabled="!!pending" @click="list()"><RefreshCw :size="13" /></el-button>
         </div>
-        <div class="db-search">
-          <Search :size="12" />
-          <input v-model="needle" :disabled="!!pending" maxlength="255" aria-label="按名称筛选集合" placeholder="搜索集合" @keydown.enter="list()" />
-          <button class="db-btn" :disabled="!!pending" @click="list()">查询</button>
+        <div class="collection-search">
+          <el-input :prefix-icon="Search" v-model="needle" :disabled="!!pending" maxlength="255"
+            aria-label="按名称筛选集合" placeholder="搜索集合" @keydown.enter="list()" />
+          <el-button text class="db-btn" :disabled="!!pending" @click="list()">查询</el-button>
         </div>
         <div class="collection-list">
           <button v-for="row in collections?.rows" :key="row[0] || ''" class="db-btn collection" :title="row[0] || ''"
@@ -277,9 +277,11 @@ onBeforeUnmount(() => { disposed = true; retire() })
           <p v-if="!collections?.rows.length" class="tip">{{ pending === 'collections' ? '读取集合中…' : collections ? '没有匹配的集合' : '请刷新集合列表' }}</p>
         </div>
         <footer v-if="collections && (listPage || collections.more)">
-          <button class="db-btn" aria-label="上一页集合" :disabled="!!pending || listPage === 0 || needle.trim() !== applied" @click="list(listPage - 1)"><ChevronLeft :size="14" /></button>
+          <el-button text class="db-btn" aria-label="上一页集合"
+            :disabled="!!pending || listPage === 0 || needle.trim() !== applied" @click="list(listPage - 1)"><ChevronLeft :size="14" /></el-button>
           <small>第 {{ listPage + 1 }} 页</small>
-          <button class="db-btn" aria-label="下一页集合" :disabled="!!pending || !collections.more || needle.trim() !== applied" @click="list(listPage + 1)"><ChevronRight :size="14" /></button>
+          <el-button text class="db-btn" aria-label="下一页集合"
+            :disabled="!!pending || !collections.more || needle.trim() !== applied" @click="list(listPage + 1)"><ChevronRight :size="14" /></el-button>
         </footer>
       </aside>
 
@@ -294,12 +296,13 @@ onBeforeUnmount(() => { disposed = true; retire() })
           <header class="bar">
             <strong class="truncate" :title="selected">{{ selected }}</strong>
             <span class="spacer"></span>
-            <button class="db-btn" :disabled="!!pending" title="重新读取集合结构并清空查询输入" @click="choose(selected)">
+            <el-button text class="db-btn" :disabled="!!pending" title="重新读取集合结构并清空查询输入" @click="choose(selected)">
               <RefreshCw :size="13" />刷新结构
-            </button>
+            </el-button>
           </header>
           <nav class="bar" aria-label="集合视图">
-            <button v-for="item in tabs" :key="item.id" class="db-btn" :disabled="!!pending || !schema" :aria-pressed="mode === item.id" @click="tab(item.id)">{{ item.title }}</button>
+            <el-button v-for="item in tabs" :key="item.id" text class="db-btn"
+              :disabled="!!pending || !schema" :aria-pressed="mode === item.id" @click="tab(item.id)">{{ item.title }}</el-button>
           </nav>
           <p v-if="pending === 'describe'" class="tip">正在读取集合结构…</p>
           <template v-if="schema && mode === 'schema'">
@@ -329,27 +332,28 @@ onBeforeUnmount(() => { disposed = true; retire() })
                 <template v-if="mode === 'search'">
                   <div class="inputs">
                     <label>向量字段
-                      <select v-model.number="fieldIndex" aria-label="向量字段" :disabled="!!pending">
-                        <option v-for="(field, i) in vectors" :key="i" :value="i">{{ field.name || '默认向量' }} · {{ field.dim }} 维 · {{ field.metric || '未声明度量' }}</option>
-                      </select>
+                      <el-select v-model="fieldIndex" aria-label="向量字段" :disabled="!!pending">
+                        <el-option v-for="(field, i) in vectors" :key="i" :value="i" :label="`${field.name || '默认向量'} · ${field.dim} 维 · ${field.metric || '未声明度量'}`" />
+                      </el-select>
                     </label>
-                    <label>Top K<input v-model.number="top" type="number" min="1" max="100" step="1" aria-label="Top K" :disabled="!!pending" /></label>
+                    <label>Top K<el-input type="number" class="number-field" v-model.number="top" :min="1" :max="100"
+                      aria-label="Top K" :disabled="!!pending" /></label>
                     <small>{{ hint }}</small>
                   </div>
                   <label class="area">查询向量
-                    <textarea v-model="input" aria-label="查询向量" :disabled="!!pending" rows="2" maxlength="1048576"
+                    <el-input type="textarea" v-model="input" aria-label="查询向量" :disabled="!!pending" :rows="2" maxlength="1048576"
                       autocomplete="off" spellcheck="false" :placeholder="'输入 ' + activeField?.dim + ' 维 JSON 数字数组'" />
                   </label>
                 </template>
                 <label class="area">过滤条件
-                  <textarea v-model="filter" aria-label="过滤条件" :disabled="!!pending" :placeholder="'可选，例如 ' + filterExample"
-                    autocomplete="off" spellcheck="false" maxlength="8192" rows="2" />
+                  <el-input type="textarea" v-model="filter" aria-label="过滤条件" :disabled="!!pending" :placeholder="'可选，例如 ' + filterExample"
+                    autocomplete="off" spellcheck="false" maxlength="8192" :rows="2" />
                 </label>
                 <div class="inputs">
                   <small>{{ milvus ? 'Milvus 布尔表达式' : 'Qdrant Filter JSON' }}</small>
                   <span class="spacer"></span>
-                  <button v-if="filter || input" class="db-btn" :disabled="!!pending" @click="filter = input = ''">清空输入</button>
-                  <el-button size="small" type="primary" :disabled="!!pending" @click="run()">
+                  <el-button v-if="filter || input" text class="db-btn" :disabled="!!pending" @click="filter = input = ''">清空输入</el-button>
+                  <el-button type="primary" :disabled="!!pending" @click="run()">
                     <Play :size="13" />{{ mode === 'search' ? '执行检索' : '查询' + entity }}
                   </el-button>
                 </div>
@@ -376,9 +380,9 @@ onBeforeUnmount(() => { disposed = true; retire() })
               </div>
               <footer v-if="records">
                 <small>{{ visible.length }} 条 · {{ records.elapsedMs }} ms</small><span class="spacer"></span>
-                <button class="db-btn" aria-label="上一页记录" :disabled="!!pending || !page" @click="step(-1)"><ChevronLeft :size="14" /></button>
+                <el-button text class="db-btn" aria-label="上一页记录" :disabled="!!pending || !page" @click="step(-1)"><ChevronLeft :size="14" /></el-button>
                 <small>第 {{ page + 1 }} 页</small>
-                <button class="db-btn" aria-label="下一页记录" :disabled="!!pending || !more" @click="step(1)"><ChevronRight :size="14" /></button>
+                <el-button text class="db-btn" aria-label="下一页记录" :disabled="!!pending || !more" @click="step(1)"><ChevronRight :size="14" /></el-button>
               </footer>
             </template>
           </template>
@@ -414,7 +418,7 @@ small { font-size: 12px; }
 .spacer { flex: 1; }
 .prod { color: var(--ep-color-danger-dark-2, #a23636); }
 .readonly { gap: 3px; color: var(--accent-dark); white-space: nowrap; }
-.db-search { margin: 0 10px 8px; flex: none; gap: 4px; }
+.collection-search { display: flex; align-items: center; margin: 0 10px 8px; flex: none; gap: 4px; }
 .collection-list, .grid { min-height: 0; overflow: auto; }
 .collection-list { flex: 1; padding: 2px 6px 10px; }
 .collection-list .collection { justify-content: flex-start; width: 100%; gap: 8px; height: 29px; }
@@ -431,13 +435,10 @@ small { font-size: 12px; }
 .criteria { display: grid; gap: 9px; flex: none; padding: 12px; }
 .inputs { flex-wrap: wrap; gap: 8px 14px; }
 label { font-weight: 550; }
-input[type=number], select, textarea {
-  padding: 5px 8px; font-size: 12px; color: var(--text); border-radius: 5px;
-  background: var(--surface); border: 1px solid #daddeb; min-width: 0; max-width: 100%;
-}
-select { max-width: min(320px, 45vw); }
-input[type=number] { width: 67px; }
-textarea { flex: 1; resize: vertical; font-family: "Cascadia Mono", Consolas, monospace; max-height: 25vh; min-height: 44px; line-height: 1.4; }
+.ep-select { width: min(320px, 45vw); }
+.number-field { width: 67px; }
+.ep-textarea { flex: 1; }
+:deep(.ep-textarea__inner) { resize: vertical; font-family: "Cascadia Mono", Consolas, monospace; max-height: 25vh; min-height: 44px; line-height: 1.4; }
 .area { align-items: baseline; }
 .grid { flex: 1; min-height: 80px; outline-offset: -2px; }
 table { width: 100%; text-align: left; border-spacing: 0; white-space: nowrap; font-variant-numeric: tabular-nums; user-select: text; }

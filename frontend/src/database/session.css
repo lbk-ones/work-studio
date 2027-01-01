@@ -35,7 +35,7 @@
 .action-bar, .filter-bar { border-bottom: 1px solid var(--line); padding-block: 5px; min-height: 38px; flex-wrap: wrap; }
 .filter-bar { position: relative; gap: 6px; }
 .filter-actions { display: flex; align-items: center; gap: 1px; margin-left: auto; }
-.filter-actions .db-btn.run { height: 28px; margin-right: 3px; }
+.filter-actions .db-btn.run { margin-right: 3px; }
 .condition-option { display: grid; min-width: 190px; max-width: min(460px, 58vw); font-size: 12px; line-height: 1.6; padding-block: 3px; }
 .condition-option b { color: var(--accent-dark); font-size: 11px; }
 .action-bar .run, .filter-bar .run { background: #147c5a; color: white; padding: 0 11px; font-weight: 620; }
@@ -52,10 +52,9 @@
 .query-empty > div { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; }
 .query-empty .db-btn { color: var(--accent-dark); background: #f3f2fc; }
 .spacer { flex: 1; }
-.db-status { height: 29px; background: #f8f9fe; border-top: 1px solid var(--line); color: var(--muted); gap: 10px; font-size: 11px; white-space: nowrap; }
+.db-status { min-height: calc(var(--ep-component-size) + 3px); background: #f8f9fe; border-top: 1px solid var(--line); color: var(--muted); gap: 10px; font-size: 11px; white-space: nowrap; }
 .db-status b { max-width: 180px; font-weight: 600; color: #485073; }
 .db-status span:not(.truncate) { display: inline-flex; align-items: center; gap: 4px; }
-.db-status .db-btn { height: 22px; font-size: 11px; }
 .status-busy { color: var(--accent); }
 .read-only { color: #226892; }
 .confirm-copy { font-size: 13px; line-height: 1.8; }

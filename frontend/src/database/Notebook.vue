@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import type { InputInstance } from 'element-plus'
 import { computed, onMounted, ref, shallowRef, watch } from 'vue'
 import { ChevronRight, Copy, History, Pencil, Search, Settings2, Star, Trash2 } from 'lucide-vue-next'
 import { copyText, errorText, useStudio } from '../studio'
@@ -23,7 +24,7 @@ const favorites = ref<Favorite[]>([])
 const candidate = ref(props.sql)
 const source = ref(props.origin || props.scope)
 const editing = ref<Favorite>()
-const search = ref<HTMLInputElement>()
+const search = ref<InputInstance>()
 const clearPending = ref(false)
 const deleting = ref<Favorite>()
 const active = shallowRef<Favorite | QueryLog>()
@@ -177,20 +178,24 @@ onMounted(() => { void load(); search.value?.focus() })
   <Modal :title="'SQL 记录 · ' + profile.name" width="min(830px, calc(100vw - 48px))" :busy="saving" @close="emit('close')">
     <div class="notebook">
       <div class="notebook-tools">
-        <el-button size="small" :type="page === 'history' ? 'primary' : 'default'" :disabled="saving" @click="page = 'history'"><History :size="13" />执行历史</el-button>
-        <el-button size="small" :type="page === 'favorites' ? 'primary' : 'default'" :disabled="saving" @click="page = 'favorites'"><Star :size="13" />收藏</el-button>
-        <label v-if="page === 'history' || page === 'favorites'"><Search :size="13" /><input ref="search" v-model="input" placeholder="搜索名称、库或 SQL" aria-label="搜索名称、库或 SQL" /></label>
-        <el-button v-if="page === 'history' || page === 'favorites'" :disabled="!sql.trim()" size="small" @click="create(sql)"><Star :size="13" />收藏当前 SQL</el-button>
-        <el-button size="small" :disabled="saving" :type="page === 'settings' ? 'primary' : 'default'" @click="page = 'settings'"><Settings2 :size="13" />本地记录设置</el-button>
+        <el-button :type="page === 'history' ? 'primary' : 'default'" :disabled="saving" @click="page = 'history'"><History :size="13" />执行历史</el-button>
+        <el-button :type="page === 'favorites' ? 'primary' : 'default'" :disabled="saving" @click="page = 'favorites'"><Star :size="13" />收藏</el-button>
+        <el-input v-if="page === 'history' || page === 'favorites'" :prefix-icon="Search" ref="search" v-model="input" placeholder="搜索名称、库或 SQL" aria-label="搜索名称、库或 SQL" />
+        <el-button v-if="page === 'history' || page === 'favorites'" :disabled="!sql.trim()" @click="create(sql)"><Star :size="13" />收藏当前 SQL</el-button>
+        <el-button :disabled="saving" :type="page === 'settings' ? 'primary' : 'default'" @click="page = 'settings'"><Settings2 :size="13" />本地记录设置</el-button>
       </div>
       <div v-if="page === 'history'" class="history-filters">
-        <select v-model="filters.status" aria-label="执行状态"><option value="">全部状态</option><option value="ok">成功</option><option value="failed">失败</option></select>
-        <input v-model="filters.date" type="date" aria-label="执行日期" />
-        <button v-if="filters.status || filters.date" class="db-btn" @click="filters = { status: '', date: '' }">重置</button>
+        <el-select v-model="filters.status" aria-label="执行状态">
+          <el-option value="" label="全部状态" />
+          <el-option value="ok" label="成功" />
+          <el-option value="failed" label="失败" />
+        </el-select>
+        <el-input v-model="filters.date" type="date" aria-label="执行日期" />
+        <el-button v-if="filters.status || filters.date" class="db-btn" @click="filters = { status: '', date: '' }">重置</el-button>
         <small>{{ loadingHistory ? '正在读取历史…' : records.length + ' 条' }}</small>
       </div>
-      <p v-if="loadError && (page === 'favorites' || page === 'new')" role="alert">{{ loadError }} <el-button text size="small" @click="load">重试</el-button></p>
-      <p v-if="historyProblem && page === 'history'" role="alert">{{ historyProblem }} <el-button text size="small" @click="readHistory">重试</el-button></p>
+      <p v-if="loadError && (page === 'favorites' || page === 'new')" role="alert">{{ loadError }} <el-button text @click="load">重试</el-button></p>
+      <p v-if="historyProblem && page === 'history'" role="alert">{{ historyProblem }} <el-button text @click="readHistory">重试</el-button></p>
       <p v-else-if="recovery.state.error && page === 'history'" role="alert">{{ recovery.state.error }}</p>
       <p v-if="problem" role="alert">{{ problem }}</p>
       <p v-if="(page === 'settings' || page === 'history') && (recovery.state.skipped || recovery.state.skippedLogs)" role="alert">
@@ -199,18 +204,20 @@ onMounted(() => { void load(); search.value?.focus() })
       <div v-if="page === 'settings'" class="recovery-options">
         <strong>仅用于当前连接 · {{ profile.name }}</strong>
         <label>查询草稿和标签
-          <select v-model.number="options.draftDays" :disabled="saving" aria-label="恢复查询草稿">
-            <option :value="0">关闭</option><option v-for="n in [1,7,30,90]" :key="n" :value="n">保留 {{ n }} 天</option>
-          </select>
+          <el-select v-model="options.draftDays" :disabled="saving" aria-label="恢复查询草稿">
+            <el-option :value="0" label="关闭" />
+            <el-option v-for="n in [1,7,30,90]" :key="n" :value="n" :label="`保留 ${n} 天`" />
+          </el-select>
         </label>
         <small>包括已打开和已关闭的查询、光标和分屏位置。最多 64 个标签、合计 8 MiB。下次连接不会自动运行。</small>
         <label>新执行的 SQL 历史
-          <select v-model.number="options.historyDays" :disabled="saving" aria-label="历史保留时间">
-            <option :value="0">关闭</option><option v-for="n in [1,7,30,90]" :key="n" :value="n">保留 {{ n }} 天</option>
-          </select>
-          <select v-model.number="options.historyLimit" :disabled="saving || !options.historyDays" aria-label="历史条数上限">
-            <option v-for="n in [100,500,1000]" :key="n" :value="n">最近 {{ n }} 条</option>
-          </select>
+          <el-select v-model="options.historyDays" :disabled="saving" aria-label="历史保留时间">
+            <el-option :value="0" label="关闭" />
+            <el-option v-for="n in [1,7,30,90]" :key="n" :value="n" :label="`保留 ${n} 天`" />
+          </el-select>
+          <el-select v-model="options.historyLimit" :disabled="saving || !options.historyDays" aria-label="历史条数上限">
+            <el-option v-for="n in [100,500,1000]" :key="n" :value="n" :label="`最近 ${n} 条`" />
+          </el-select>
         </label>
         <small>单条最多 256 KiB，合计最多 2 MiB。仅记录开启后的查询，清空历史不会影响草稿或收藏。</small>
         <p>内容在本机加密保存，不保存查询结果、事务和错误详情。SQL 可能包含敏感数据，疑似凭据过滤无法识别所有内容，请按需开启。</p>
@@ -230,17 +237,17 @@ onMounted(() => { void load(); search.value?.focus() })
             <b class="truncate">{{ 'name' in item ? item.name : preview(item.sql) }}</b>
             <small>{{ new Date(item.time).toLocaleString() }} <span v-if="'duration' in item" :class="{ failed: item.error }">{{ item.error ? '失败' : item.duration + ' ms' }}</span></small>
           </button>
-          <button v-if="records.length > visibleLimit" @click="visibleLimit += 80">继续加载</button>
+          <el-button v-if="records.length > visibleLimit" @click="visibleLimit += 80">继续加载</el-button>
           <p v-if="!records.length">{{ page === 'favorites' && loading ? '加载中…' : '暂无匹配记录' }}</p>
         </div>
         <section v-if="active" class="note-detail">
           <div>
-            <el-button size="small" text @click="copy(active.sql)"><Copy :size="13" />复制</el-button>
+            <el-button text @click="copy(active.sql)"><Copy :size="13" />复制</el-button>
             <template v-if="'name' in active">
-              <el-button size="small" text :disabled="saving" @click="create(active.sql, active)"><Pencil :size="13" />编辑</el-button>
-              <el-button size="small" text type="danger" :disabled="saving" @click="remove(active)"><Trash2 :size="13" />{{ deleting === active ? '确认删除' : '删除' }}</el-button>
+              <el-button text :disabled="saving" @click="create(active.sql, active)"><Pencil :size="13" />编辑</el-button>
+              <el-button text type="danger" :disabled="saving" @click="remove(active)"><Trash2 :size="13" />{{ deleting === active ? '确认删除' : '删除' }}</el-button>
             </template>
-            <el-button v-else size="small" text @click="create(active.sql, undefined, active.scope)"><Star :size="13" />收藏</el-button>
+            <el-button v-else text @click="create(active.sql, undefined, active.scope)"><Star :size="13" />收藏</el-button>
           </div>
           <small v-if="active.scope" class="record-context" :class="{ mismatch: active.scope !== scope }">
             {{ active.scope }}{{ 'inTransaction' in active && active.inTransaction ? ' · 事务内执行' : '' }}
@@ -255,7 +262,7 @@ onMounted(() => { void load(); search.value?.focus() })
       <div class="notebook-tools">
         <template v-if="page === 'history'">
           <small>{{ saved.historyDays ? '本机加密 · ' + saved.historyDays + ' 天内最近 ' + saved.historyLimit + ' 条' : '仅保留当前连接最近 100 条，断开后清空' }}</small>
-          <el-button text type="danger" size="small" :disabled="saving || loadingHistory || (!historyRows.length && !historyProblem)" @click="clearHistory">
+          <el-button text type="danger" :disabled="saving || loadingHistory || (!historyRows.length && !historyProblem)" @click="clearHistory">
             {{ clearPending ? '确认清空' : '清空历史' }}
           </el-button>
         </template>
@@ -277,16 +284,15 @@ onMounted(() => { void load(); search.value?.focus() })
 .recovery-options label, .history-filters { display: flex; gap: 10px; align-items: center; }
 .recovery-options small, .history-filters small { color: var(--muted); font-size: 12px; }
 .history-filters small { margin-left: auto; }
-.notebook select, .history-filters input { font-size: 12px; background: white; color: var(--text); padding: 4px 7px; border: 1px solid var(--line); border-radius: 5px; }
+.notebook .ep-select { width: 130px; }
+.history-filters .ep-input { width: 145px; }
 .notebook-tools { display: flex; align-items: center; gap: 8px; }
-.notebook-tools label { flex: 1; display: flex; gap: 7px; padding: 5px 9px; align-items: center; border: 1px solid var(--line); border-radius: 6px; }
-.notebook-tools input { flex: 1; min-width: 0; outline: none; border: none; font-size: 12px; }
-.notebook-tools label:focus-within { border-color: var(--accent); }
+.notebook-tools .ep-input { flex: 1; min-width: 0; }
 .spacer { flex: 1; }
 .note-columns { display: grid; grid-template-columns: minmax(0, 38%) minmax(0, 1fr); height: min(380px, 52dvh); border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
 .record-list { overflow: auto; background: #fafbfe; border-right: 1px solid var(--line); }
-.record-list button { display: grid; gap: 6px; width: 100%; text-align: left; padding: 11px 13px; border: 0; color: var(--text); border-bottom: 1px solid var(--line); background: transparent; font-size: 12px; }
-.record-list button:hover, .record-list button.selected { background: #ece9fd; color: var(--accent-dark); }
+.record-list button:not(.ep-button) { display: grid; gap: 6px; width: 100%; text-align: left; padding: 11px 13px; border: 0; color: var(--text); border-bottom: 1px solid var(--line); background: transparent; font-size: 12px; }
+.record-list button:not(.ep-button):hover, .record-list button:not(.ep-button).selected { background: #ece9fd; color: var(--accent-dark); }
 .record-list small { display: flex; justify-content: space-between; font-size: 11px; }
 .record-list p { text-align: center; margin: 20px 0; font-size: 12px; color: var(--muted); }
 .note-detail { display: flex; flex-direction: column; overflow: hidden; padding: 10px; }

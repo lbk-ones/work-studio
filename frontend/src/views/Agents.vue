@@ -434,7 +434,7 @@ function clearOperations() {
         <button v-for="node in nodes" :key="node.id" type="button" class="agent-node" :class="{ active: node.id === selectedID }" @click="openNode(node.id)">
           <Server :size="17" />
           <span><strong class="truncate" :title="node.name">{{ node.name }}</strong><small>{{ node.capabilities.platform.os || '待上报' }} {{ node.capabilities.platform.arch }}</small></span>
-          <el-tag size="small" :type="node.connection === 'ONLINE' ? 'success' : 'info'">{{ node.connection === 'ONLINE' ? '在线' : '离线' }}</el-tag>
+          <el-tag :type="node.connection === 'ONLINE' ? 'success' : 'info'">{{ node.connection === 'ONLINE' ? '在线' : '离线' }}</el-tag>
         </button>
       </section>
       <div class="agent-details">
@@ -468,7 +468,7 @@ function clearOperations() {
             <div><dt>可用内存</dt><dd>{{ formatBytes(selected.health.resources.memoryAvailable) }}</dd></div>
             <div><dt>可用磁盘</dt><dd>{{ formatBytes(selected.health.resources.diskAvailable) }}</dd></div>
             <div><dt>Agent 版本</dt><dd>{{ selected.version || '—' }}</dd></div>
-            <div><dt>桌面端内置 Agent</dt><dd>{{ selected.bundledVersion || '未打包' }} <el-tag v-if="selected.versionStatus === 'available'" size="small">有新版本</el-tag></dd></div>
+            <div><dt>桌面端内置 Agent</dt><dd>{{ selected.bundledVersion || '未打包' }} <el-tag v-if="selected.versionStatus === 'available'">有新版本</el-tag></dd></div>
             <div><dt>标签</dt><dd>{{ selected.tags?.join('、') || '—' }}</dd></div>
             <div><dt>授权目录</dt><dd>{{ selected.capabilities.authorizedDirectories?.join('、') || '—' }}</dd></div>
             <div><dt>执行器</dt><dd>{{ selected.capabilities.executors?.join('、') || '—' }}</dd></div>
@@ -482,7 +482,7 @@ function clearOperations() {
               <el-button type="primary" :disabled="busy || selected.connection !== 'ONLINE'" @click="openInstall()">分发工具链</el-button>
             </div>
           </header>
-          <el-table class="agent-tools" :data="selected.capabilities.toolchains ?? []" size="small" empty-text="尚无上报的工具链">
+          <el-table class="agent-tools" :data="selected.capabilities.toolchains ?? []" empty-text="尚无上报的工具链">
             <el-table-column prop="name" label="工具" min-width="90" />
             <el-table-column label="版本" min-width="90"><template #default="{ row }">{{ row.version || '默认' }}</template></el-table-column>
             <el-table-column label="托管版本操作" min-width="155"><template #default="{ row }">
@@ -499,7 +499,7 @@ function clearOperations() {
             <h2>操作记录</h2>
             <el-button type="danger" plain :disabled="busy || !operationTotal" @click="clearingHistory = selected">清空操作记录</el-button>
           </header>
-          <el-table :data="displayedOperations" size="small" empty-text="暂无操作记录">
+          <el-table :data="displayedOperations" empty-text="暂无操作记录">
             <el-table-column label="操作" min-width="160"><template #default="{ row }">{{ row.label || '检测工具链' }}</template></el-table-column>
             <el-table-column label="结果" min-width="88"><template #default="{ row }">{{ operationStatus[row.status] || row.status }}</template></el-table-column>
             <el-table-column label="进度" min-width="180">
@@ -521,7 +521,7 @@ function clearOperations() {
         </section>
         <section class="agent-panel">
           <header class="agent-heading"><h2>最近执行</h2></header>
-          <el-table :data="executions" size="small" empty-text="此节点暂未执行构建">
+          <el-table :data="executions" empty-text="此节点暂未执行构建">
             <el-table-column label="执行" min-width="160"><template #default="{ row }">
               <RouterLink :to="'/executions/' + row.id">{{ row.projectName }} #{{ row.number }}</RouterLink>
             </template></el-table-column>
@@ -556,8 +556,8 @@ function clearOperations() {
             </div>
             <small v-else>默认使用系统信任。自签名证书请选择服务器的公开证书 server.crt。</small>
             <div class="row-actions">
-              <el-button size="small" @click="pickCertificate">{{ certificate ? '更换证书' : '选择证书' }}</el-button>
-              <el-button size="small" @click="certificateOpen = true"><FileKey2 :size="14" />生成证书</el-button>
+              <el-button @click="pickCertificate">{{ certificate ? '更换证书' : '选择证书' }}</el-button>
+              <el-button @click="certificateOpen = true"><FileKey2 :size="14" />生成证书</el-button>
               <el-button v-if="certificate" link type="primary" @click="certificate = undefined">恢复系统信任</el-button>
             </div>
           </div>
@@ -568,7 +568,7 @@ function clearOperations() {
         </el-form-item>
         <el-form-item label="双向 TLS 客户端证书">
           <div class="certificate-field">
-            <div><el-button size="small" :disabled="!editing.agentId.trim()" @click="copyControllerCertificate">复制客户端证书配置</el-button></div>
+            <div><el-button :disabled="!editing.agentId.trim()" @click="copyControllerCertificate">复制客户端证书配置</el-button></div>
             <small>一键部署和一键更新自动登记本机证书。新版控制端和 Agent 会在证书到期前 30 天内自动续期。若本机待登记或离线至客户端证书过期，可在「一键更新」中选择「仅登记本机证书」，无需重启。客户端私钥只保存在本机。</small>
           </div>
         </el-form-item>

@@ -328,7 +328,7 @@ onBeforeUnmount(() => {
 
     <div v-if="agent && connecting" class="row-actions" role="status">
       <span class="muted">正在创建 Agent 会话…</span>
-      <el-button text size="small" @click="cancelOpen">取消</el-button>
+      <el-button text @click="cancelOpen">取消</el-button>
     </div>
     <div v-if="agent && problem" role="alert" class="inline-error">{{ problem }}</div>
     <section v-if="agent && !current && !connecting" class="card empty-state">
@@ -360,8 +360,8 @@ onBeforeUnmount(() => {
         <RemoteCardGrid v-if="cards.length" :items="cards" kind="ssh" action="连接终端" :selected="selectedID"
           :disabled="loading || !!connecting" @open="openCard">
           <template #actions="{ id }">
-            <el-button v-if="connecting && selectedID === id" text size="small" @click="cancelOpen">取消</el-button>
-            <el-button v-else text size="small" :disabled="loading || !!connecting" @click="openCard(id, true)">
+            <el-button v-if="connecting && selectedID === id" text @click="cancelOpen">取消</el-button>
+            <el-button v-else text :disabled="loading || !!connecting" @click="openCard(id, true)">
               <FolderOpen :size="14" />仅文件
             </el-button>
           </template>

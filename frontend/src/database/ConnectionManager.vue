@@ -101,16 +101,16 @@ async function apply() {
 </script>
 
 <template>
-  <button type="button" class="db-btn" aria-label="连接管理" title="查看和管理当前工作区的数据库连接" @click="open = true">
+  <el-button class="db-btn" aria-label="连接管理" title="查看和管理当前工作区的数据库连接" @click="open = true">
     <Network :size="15" /><span class="label">连接管理</span>
-  </button>
+  </el-button>
   <Modal v-if="open" title="连接管理" width="min(820px, calc(100vw - 36px))" :busy="applying" @close="open = false">
     <div class="pool">
       <header>
         <strong>连接 {{ workers.length }} / {{ limit || '—' }}</strong>
         <span>执行中 {{ running }}</span><span>空闲 {{ idle }}</span><span>事务中 {{ transactions }}</span>
         <small>每 2 秒更新</small>
-        <el-button type="primary" text size="small" :disabled="loading || applying" @click="refresh"><RefreshCw :size="13" />刷新</el-button>
+        <el-button type="primary" text :disabled="loading || applying" @click="refresh"><RefreshCw :size="13" />刷新</el-button>
       </header>
       <p v-if="failure" role="alert">{{ failure }}</p>
       <p v-if="notice" role="status">{{ notice }}</p>
@@ -137,10 +137,10 @@ async function apply() {
           </div>
           <div class="controls">
             <template v-if="item.busy">
-              <el-button type="primary" text size="small" :disabled="!!pending || !!failure || !item.operationId || item.stopping" @click="ask(item, 'cancelOperation')">停止</el-button>
-              <el-button type="danger" text size="small" :disabled="!!pending || !!failure || !item.operationId" @click="ask(item, 'forceOperation')">强制终止</el-button>
+              <el-button type="primary" text :disabled="!!pending || !!failure || !item.operationId || item.stopping" @click="ask(item, 'cancelOperation')">停止</el-button>
+              <el-button type="danger" text :disabled="!!pending || !!failure || !item.operationId" @click="ask(item, 'forceOperation')">强制终止</el-button>
             </template>
-            <el-button v-else type="primary" text size="small" :title="releaseBlock(item) || '释放空闲连接'" :disabled="!!pending || !!failure || !!releaseBlock(item)"
+            <el-button v-else type="primary" text :title="releaseBlock(item) || '释放空闲连接'" :disabled="!!pending || !!failure || !!releaseBlock(item)"
               @click="ask(item, 'closeWorker')">释放</el-button>
           </div>
           <details v-if="item.sql" :key="item.operationId">

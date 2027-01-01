@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import type { InputInstance } from 'element-plus'
 import { nextTick, onActivated, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { storeToRefs } from 'pinia'
 import { useTerminalWorkspace } from '../terminalWorkspace'
@@ -16,7 +17,7 @@ const props = defineProps<{ id: string; target: string; fingerprint: string; vis
 const emit = defineEmits<{ ended: []; files: []; reconnect: []; ready: [sendInput: (input: string) => Promise<void>] }>()
 const store = useStudio()
 const screen = ref<HTMLElement>()
-const finder = ref<HTMLInputElement>()
+const finder = ref<InputInstance>()
 const query = ref('')
 const searching = ref(false)
 const noMatches = ref(false)
@@ -196,33 +197,33 @@ onBeforeUnmount(() => {
     <header>
       <ShieldCheck :size="16" :class="{ offline: disconnected }" />
       <code class="truncate" :title="native ? target : target + ' · ' + fingerprint">{{ target }}</code>
-      <button title="查找文本 (Ctrl+Shift+F)" aria-label="查找文本" :aria-pressed="searching" @click="toggleSearch"><Search :size="15" /></button>
-      <button title="复制选区 (Ctrl+Shift+C)" aria-label="复制选区" @click="copy"><Copy :size="15" /></button>
-      <button title="粘贴 (Ctrl+Shift+V)" aria-label="粘贴" :disabled="!!disconnected" @click="pasteClipboard"><ClipboardPaste :size="15" /></button>
-      <button title="清屏" aria-label="清屏" @click="terminal.clear(); focus()"><Eraser :size="15" /></button>
-      <button class="files-button" :aria-pressed="filesOpen" :disabled="!!disconnected" @click="emit('files')"><FolderOpen :size="16" />文件</button>
+      <el-button title="查找文本 (Ctrl+Shift+F)" aria-label="查找文本" :aria-pressed="searching" @click="toggleSearch"><Search :size="15" /></el-button>
+      <el-button title="复制选区 (Ctrl+Shift+C)" aria-label="复制选区" @click="copy"><Copy :size="15" /></el-button>
+      <el-button title="粘贴 (Ctrl+Shift+V)" aria-label="粘贴" :disabled="!!disconnected" @click="pasteClipboard"><ClipboardPaste :size="15" /></el-button>
+      <el-button title="清屏" aria-label="清屏" @click="terminal.clear(); focus()"><Eraser :size="15" /></el-button>
+      <el-button class="files-button" :aria-pressed="filesOpen" :disabled="!!disconnected" @click="emit('files')"><FolderOpen :size="16" />文件</el-button>
       <TerminalExpandButton v-if="!expanded" :expanded="false" @toggle="expanded = true" />
     </header>
     <div v-if="searching" class="find">
-      <input ref="finder" v-model="query" placeholder="查找终端文本" aria-label="查找终端文本"
-        @input="find(false, true)" @keydown.enter.prevent="find($event.shiftKey)" @keydown.esc.stop="toggleSearch">
+      <el-input ref="finder" v-model="query" placeholder="查找终端文本" aria-label="查找终端文本"
+        @input="find(false, true)" @keydown.enter.prevent="find('shiftKey' in $event && $event.shiftKey)" @keydown.esc.stop="toggleSearch" />
       <small v-if="noMatches">无匹配</small>
-      <button title="上一个" aria-label="上一个" @click="find(true)"><ChevronUp :size="16" /></button>
-      <button title="下一个" aria-label="下一个" @click="find()"><ChevronDown :size="16" /></button>
-      <button title="关闭查找" aria-label="关闭查找" @click="toggleSearch"><X :size="15" /></button>
+      <el-button title="上一个" aria-label="上一个" @click="find(true)"><ChevronUp :size="16" /></el-button>
+      <el-button title="下一个" aria-label="下一个" @click="find()"><ChevronDown :size="16" /></el-button>
+      <el-button title="关闭查找" aria-label="关闭查找" @click="toggleSearch"><X :size="15" /></el-button>
     </div>
     <div ref="screen" class="screen" @paste.capture.prevent.stop="paste($event.clipboardData?.getData('text/plain') ?? '')"></div>
     <footer>
       <template v-if="disconnected">
         <span class="truncate" :title="disconnected" role="status">{{ disconnected }}</span>
-        <button @click="emit('reconnect')">重新连接</button>
+        <el-button @click="emit('reconnect')">重新连接</el-button>
       </template>
       <template v-else>
         <span :title="native ? '复用 Agent 加密 WebSocket 连接' : fingerprint">{{ native ? 'Agent · WSS' : 'SSH' }} · 已连接</span>
         <span>{{ dimensions }}</span>
-        <button title="减小字号" aria-label="减小字号" :disabled="fontSize <= 10" @click="zoom(-1)"><Minus :size="13" /></button>
+        <el-button title="减小字号" aria-label="减小字号" :disabled="fontSize <= 10" @click="zoom(-1)"><Minus :size="13" /></el-button>
         {{ fontSize }}
-        <button title="增大字号" aria-label="增大字号" :disabled="fontSize >= 28" @click="zoom(1)"><Plus :size="13" /></button>
+        <el-button title="增大字号" aria-label="增大字号" :disabled="fontSize >= 28" @click="zoom(1)"><Plus :size="13" /></el-button>
       </template>
     </footer>
     <Modal v-if="pendingPaste" title="确认粘贴到远程终端" @close="pendingPaste = ''; focus()">
@@ -248,7 +249,7 @@ header .files-button { margin-inline: 4px; background: #383e59; }
 .screen { flex: 1; min-height: 0; margin: 13px 5px 9px 14px; overflow: hidden; }
 .screen :deep(.xterm-viewport) { background-color: #171b2d; scrollbar-color: #444963 #171b2d; scrollbar-width: thin; }
 .find { background: #20253b; }
-.find input { min-width: 0; flex: 1; color: white; background: transparent; border: 0; outline: 0; }
+.find .ep-input { min-width: 0; flex: 1; --ep-input-bg-color: transparent; --ep-input-text-color: white; --ep-input-border-color: transparent; }
 .find small { color: #f0ba84; }
 footer { color: #b2bcd5; font-size: 11px; padding-block: 3px; gap: 6px; }
 footer span:first-child { margin-right: auto; }

@@ -120,7 +120,7 @@ async function remove() {
       <div v-if="!items.length" class="empty-state"><span class="empty-icon"><KeyRound :size="24" /></span><strong>暂无凭证</strong></div>
       <el-table v-else :data="items" row-key="id" class="studio-table">
         <el-table-column prop="name" label="名称" min-width="130" show-overflow-tooltip />
-        <el-table-column label="类型" min-width="124"><template #default="{ row }"><el-tag size="small">{{ credentialKinds[row.kind] }}</el-tag></template></el-table-column>
+        <el-table-column label="类型" min-width="124"><template #default="{ row }"><el-tag>{{ credentialKinds[row.kind] }}</el-tag></template></el-table-column>
         <el-table-column label="主机 / 端点" min-width="125" show-overflow-tooltip>
           <template #default="{ row }">{{ row.host || (row.kind === 's3' ? 'AWS S3' : '') }}</template>
         </el-table-column>
@@ -173,8 +173,8 @@ async function remove() {
               <p v-if="replacingKey" class="changed">与当前指纹不同，请确认服务器身份及密钥类型。原指纹为 <code>{{ draft.credential.hostKey }}</code></p>
               <p>请通过服务器控制台或管理员核对指纹，确认一致后再填入。</p>
               <div class="row-actions">
-                <el-button size="small" @click="clearLookup">取消</el-button>
-                <el-button size="small" type="primary" @click="confirmHostKey">{{ replacingKey ? '确认替换' : '确认并填入' }}</el-button>
+                <el-button @click="clearLookup">取消</el-button>
+                <el-button type="primary" @click="confirmHostKey">{{ replacingKey ? '确认替换' : '确认并填入' }}</el-button>
               </div>
             </div>
             <small v-else-if="lookup" role="status">正在获取服务器主机公钥，不会发送登录凭据…</small>

@@ -148,7 +148,7 @@ function close() {
         <div v-if="restartResult?.fingerprint" class="notice full" role="alert">
           请通过服务器控制台或管理员核对 {{ credential(row)?.host }} 的 SSH 主机指纹。仅对本次重启有效。
           <div><code>{{ restartResult.fingerprint }}</code></div>
-          <el-button type="primary" size="small" :disabled="busy" @click="submit(restartResult.fingerprint)">指纹一致，继续重启</el-button>
+          <el-button type="primary" :disabled="busy" @click="submit(restartResult.fingerprint)">指纹一致，继续重启</el-button>
         </div>
         <div v-if="row.problem" class="inline-error full" role="alert">{{ row.problem }}</div>
       </div>

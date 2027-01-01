@@ -56,27 +56,28 @@ async function persist() {
       <strong>清除本机的服务地址、模型和密钥？</strong>
       <small>此操作也会使所有未发送的预览失效。</small>
       <div class="buttons">
-        <button type="button" :disabled="saving" @click="deleting = false">返回</button>
-        <button type="button" class="danger" :disabled="saving" @click="persist">确认清除</button>
+        <el-button :disabled="saving" @click="deleting = false">返回</el-button>
+        <el-button type="danger" plain :disabled="saving" @click="persist">确认清除</el-button>
       </div>
     </template>
     <template v-else>
       <p>使用兼容 OpenAI Chat Completions 的服务或本机模型。地址和凭据加密保存在当前工作区，保存时不访问服务。</p>
       <label>完整接口地址
-        <input v-model="endpoint" aria-label="模型服务地址" autocomplete="off" spellcheck="false" maxlength="1024" :disabled="saving"
+        <el-input v-model="endpoint" aria-label="模型服务地址" autocomplete="off" spellcheck="false" maxlength="1024" :disabled="saving"
           placeholder="http://127.0.0.1:11434/v1/chat/completions" />
       </label>
       <small>远程服务需使用 HTTPS。本机仅允许回环地址使用 HTTP。请直接填写最终地址，不带账号、密钥、参数或片段。不会跟随重定向或使用系统代理。</small>
       <div class="columns">
-        <label>模型标识<input v-model="model" aria-label="模型标识" autocomplete="off" spellcheck="false" maxlength="128" placeholder="填写服务中的模型名" :disabled="saving" /></label>
-        <label>超时秒数<input v-model.number="timeout" aria-label="模型超时" type="number" min="5" max="180" step="1" :disabled="saving" /></label>
+        <label>模型标识<el-input v-model="model" aria-label="模型标识"
+          autocomplete="off" spellcheck="false" maxlength="128" placeholder="填写服务中的模型名" :disabled="saving" /></label>
+        <label>超时秒数<el-input type="number" v-model.number="timeout" aria-label="模型超时" :min="5" :max="180" :disabled="saving" /></label>
       </div>
       <label>认证方式
-        <select v-model="choice" aria-label="认证方式" :disabled="saving">
-          <option v-if="config.hasKey && same" value="keep">沿用此地址的密钥</option>
-          <option value="new">输入新的 Bearer 密钥</option>
-          <option value="none">{{ config.hasKey ? '不使用密钥，移除已保存的密钥' : '无需密钥' }}</option>
-        </select>
+        <el-select v-model="choice" aria-label="认证方式" :disabled="saving">
+          <el-option v-if="config.hasKey && same" value="keep" label="沿用此地址的密钥" />
+          <el-option value="new" label="输入新的 Bearer 密钥" />
+          <el-option value="none" :label="config.hasKey ? '不使用密钥，移除已保存的密钥' : '无需密钥'" />
+        </el-select>
       </label>
       <small v-if="!same && config.hasKey">服务地址已变化，请重新输入密钥或选择无需认证。</small>
       <label v-if="choice === 'new'">API 密钥
@@ -84,15 +85,15 @@ async function persist() {
           placeholder="只填密钥，不带 Bearer 前缀" :disabled="saving" @input="entered = !!credential?.value" />
       </label>
       <div class="buttons">
-        <button v-if="config.revision" type="button" :disabled="saving" class="danger" @click="forgetKey(); deleting = true">清除设置</button>
+        <el-button v-if="config.revision" :disabled="saving" type="danger" plain @click="forgetKey(); deleting = true">清除设置</el-button>
         <span class="space" />
-        <button v-if="config.revision && !config.unavailable" type="button" :disabled="saving" @click="emit('back')">返回</button>
-        <button type="button" class="primary" :disabled="!ready || saving" @click="persist">{{ saving ? '保存中' : '保存到本机' }}</button>
+        <el-button v-if="config.revision && !config.unavailable" :disabled="saving" @click="emit('back')">返回</el-button>
+        <el-button type="primary" :disabled="!ready || saving" @click="persist">{{ saving ? '保存中' : '保存到本机' }}</el-button>
       </div>
     </template>
     <div v-if="error" class="buttons">
       <p role="alert" class="danger">{{ error }}</p>
-      <button type="button" :disabled="saving" @click="emit('reload')">重新加载设置</button>
+      <el-button :disabled="saving" @click="emit('reload')">重新加载设置</el-button>
     </div>
   </section>
 </template>
@@ -101,4 +102,5 @@ async function persist() {
 .config { display: grid; gap: 12px; }
 .columns { display: grid; gap: 12px; grid-template-columns: minmax(0, 1fr) 130px; }
 label { display: grid; gap: 5px; font-weight: 550; }
+input[type=password] { padding: 6px 10px; border: 1px solid var(--line); border-radius: 6px; color: inherit; min-width: 0; }
 </style>

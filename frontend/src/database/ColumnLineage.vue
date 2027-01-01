@@ -31,6 +31,11 @@ type Focus = { table: DBObject, column: string }
 const focus = shallowRef<Focus>({ table: props.root, column: props.column || '' })
 const history = shallowRef<Focus[]>([])
 const columns = shallowRef<string[]>(props.description?.columns.map(c => c.name) ?? [])
+const columnOptions = computed(() => {
+  const current = focus.value.column
+  const names = current && !columns.value.includes(current) ? [current, ...columns.value] : columns.value
+  return names.map(name => ({ label: name, value: name }))
+})
 const report = shallowRef<LineageReport>()
 const step = ref('')
 const message = ref('')
@@ -100,8 +105,8 @@ function back() {
   history.value = history.value.slice(0, -1)
   void inspect(target)
 }
-function select(event: Event) {
-  void inspect({ table: focus.value.table, column: (event.target as HTMLSelectElement).value })
+function select(column: string) {
+  void inspect({ table: focus.value.table, column })
 }
 function stop() { pending?.abort() }
 function close() { stop(); emit('close') }
@@ -113,28 +118,26 @@ onBeforeUnmount(() => { disposed = true; stop() })
   <Modal title="字段血缘" width="min(990px, calc(100vw - 40px))" @close="close">
     <section class="lineage">
       <div class="tools">
-        <button v-if="history.length" class="back" :disabled="reading" @click="back"><ArrowLeft :size="14" />上一步</button>
+        <el-button v-if="history.length" class="back" :disabled="reading" @click="back"><ArrowLeft :size="14" />上一步</el-button>
         <b class="name" :title="current">{{ current }}</b>
-        <select aria-label="选择血缘字段" :value="focus.column" :disabled="reading || !columns.length" @change="select">
-          <option v-if="focus.column && !columns.includes(focus.column)" :value="focus.column">{{ focus.column }}</option>
-          <option v-for="column in columns" :key="column" :value="column">{{ column }}</option>
-        </select>
-        <button :disabled="reading" @click="emit('visit', focus.table, false, focus.column)"><ArrowUpRight :size="14" />表结构</button>
-        <button v-if="reading" class="cancel" @click="stop"><Square :size="12" />停止</button>
-        <button v-else class="refresh" @click="inspect(focus, true)"><RefreshCw :size="14" />刷新</button>
+        <el-select-v2 filterable :options="columnOptions" aria-label="选择血缘字段" :model-value="focus.column"
+          :disabled="reading || !columns.length" @change="select" />
+        <el-button :disabled="reading" @click="emit('visit', focus.table, false, focus.column)"><ArrowUpRight :size="14" />表结构</el-button>
+        <el-button v-if="reading" class="cancel" @click="stop"><Square :size="12" />停止</el-button>
+        <el-button v-else class="refresh" @click="inspect(focus, true)"><RefreshCw :size="14" />刷新</el-button>
       </div>
       <div class="tools scope">
-        <label v-if="!focus.table.type.toUpperCase().endsWith('VIEW')"><input type="checkbox" v-model="includeKeys" :disabled="reading" @change="inspect()" />外键</label>
-        <label v-if="!localOnly"><input type="checkbox" v-model="includeViews" :disabled="reading" @change="inspect()" />视图定义</label>
-        <label><input type="checkbox" v-model="includeScripts" :disabled="reading" @change="inspect()" />已打开的脚本</label>
+        <el-checkbox v-if="!focus.table.type.toUpperCase().endsWith('VIEW')" v-model="includeKeys" :disabled="reading" @change="inspect()">外键</el-checkbox>
+        <el-checkbox v-if="!localOnly" v-model="includeViews" :disabled="reading" @change="inspect()">视图定义</el-checkbox>
+        <el-checkbox v-model="includeScripts" :disabled="reading" @change="inspect()">已打开的脚本</el-checkbox>
         <span v-if="report">{{ report.requests }} 次读取 · {{ report.viewsRead }} 个视图 · {{ report.scriptsRead }} 个脚本</span>
       </div>
       <div v-if="reading || message" class="blank" role="status">{{ reading ? step + '…' : message }}</div>
       <template v-if="report">
         <div class="tools filters">
-          <button v-for="(label, key) in modes" :key="key" :class="key" :aria-pressed="key === mode" @click="mode = key">
+          <el-button v-for="(label, key) in modes" :key="key" :class="key" :aria-pressed="key === mode" @click="mode = key">
             {{ label }} {{ counts[key] }}
-          </button>
+          </el-button>
         </div>
         <div class="results" :key="mode">
           <template v-if="mode === 'issues'">
@@ -182,18 +185,18 @@ onBeforeUnmount(() => { disposed = true; stop() })
 
 <style scoped>
 .lineage { display: flex; flex-direction: column; gap: 10px; height: min(68vh, 660px); color: var(--text); font-size: 13px; }
-.tools, .kind, .identity, .scope label, button { display: flex; align-items: center; gap: 6px; }
+.tools, .kind, .identity, button:not(.ep-button) { display: flex; align-items: center; gap: 6px; }
 .tools, .identity { flex-wrap: wrap; }
-button, select { min-width: 0; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); padding: 6px 9px; font-size: 12px; color: inherit; }
-button:enabled:hover, button[aria-pressed=true] { border-color: var(--accent); color: var(--accent-dark); background: color-mix(in srgb, var(--accent) 8%, var(--surface)); }
-button:disabled { opacity: .5; cursor: default; }
-select { flex: 1; min-width: 140px; }
-.name, select, .identity b { font-family: 'Cascadia Mono', Consolas, monospace; }
+button:not(.ep-button) { min-width: 0; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); padding: 6px 9px; font-size: 12px; color: inherit; }
+button:not(.ep-button):enabled:hover, button[aria-pressed=true] { border-color: var(--accent); color: var(--accent-dark); background: color-mix(in srgb, var(--accent) 8%, var(--surface)); }
+button:not(.ep-button):disabled { opacity: .5; cursor: default; }
+.ep-select { flex: 1; min-width: 140px; }
+.name, .ep-select, .identity b { font-family: 'Cascadia Mono', Consolas, monospace; }
 .name { max-width: 40%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .scope, small, footer, .blank { font-size: 12px; color: var(--muted); }
 .scope { gap: 15px; }
 .scope span { margin-left: auto; }
-input { margin: 0; accent-color: var(--accent); }
+.scope .ep-checkbox { margin-right: 0; }
 .results, .blank { flex: 1; min-height: 0; }
 .results { border: 1px solid var(--line); border-radius: 9px; overflow: auto; overscroll-behavior: contain; }
 .blank { display: flex; align-items: center; justify-content: center; gap: 8px; height: 100%; }

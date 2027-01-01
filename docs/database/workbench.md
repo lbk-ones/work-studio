@@ -32,12 +32,14 @@
 | --- | --- |
 | SQL Server | `jdbc:sqlserver://localhost:1433;database=demo;encrypt=false` |
 | PostgreSQL | `jdbc:postgresql://localhost:5432/postgres?ApplicationName=WorkStudio&currentSchema=public` |
-| MySQL | `jdbc:mysql://localhost:3306/demo?serverTimezone=Asia%2FShanghai` |
+| MySQL | `jdbc:mysql://localhost:3306/demo?serverTimezone=Asia%2FShanghai&allowPublicKeyRetrieval=true` |
 | MariaDB | `jdbc:mariadb://localhost:3306/demo?connectTimeout=5000` |
 
 SQL Server 同时支持 `database` 和 `databaseName`，回显时统一为 `databaseName`。上面的 `encrypt=false` 用于未配置 TLS 的本机测试环境。连接远程服务时请根据服务端证书配置数据库 TLS。
 
-「额外参数」按驱动列出可用选项。保存和连接时会校验参数名和值。参数与普通连接配置一起保存，不能用于存放密码、密钥或令牌。包含账号密码、多主机、未支持属性或要求跳过证书验证的地址会提示修改。旧版 Agent 需要升级后才能使用额外参数。
+「额外参数」下拉框列出常用参数。也可以直接输入参数名并按回车，再填写值。例如，MySQL 可以添加 `cachePrepStmts` 并填写 `true`。粘贴 JDBC 地址时也会保留列表外的参数及其大小写。自定义参数通过 JDBC Properties 传给驱动，是否生效由具体驱动和版本决定。
+
+参数名以英文字母开头，可含字母、数字、点、短横线和下划线，最长 128 个字符。名称不区分大小写判重。每个连接最多 128 项，单个值为 1 至 512 字节，不能含控制字符、分号或首尾空白。参数与普通配置一起保存，勿填写密码、密钥或令牌。目标地址、认证、TLS、只读策略和本地文件访问仍由专用设置管理。旧版 Agent 如拒绝自定义参数，请升级 Agent。
 
 ## 标准通用 JDBC
 
@@ -45,7 +47,7 @@ SQL Server 同时支持 `database` 和 `databaseName`，回显时统一为 `data
 
 - 使用内置驱动时，继续使用该数据库的方言、连接参数、TLS 和文件访问规则。多个数据库共用同一个协议时，先选定驱动再粘贴地址。例如 TiDB 和 Doris FE 都支持 MySQL 协议。
 - 接入其他厂商的 JDBC 网络驱动时，在执行连接的本机或 Agent 上按[通用驱动注册示例](drivers.md#注册通用-jdbc-网络驱动)添加本地 JAR 和 `local.json`，重启对应程序。使用标准单主机地址 `jdbc:协议名://主机:端口/数据库`。驱动未注册或校验失败时不能连接。
-- 通用网络驱动使用标准 SQL、双引号标识符和 JDBC 元数据。浏览表或视图时使用 `OFFSET … ROWS FETCH NEXT … ROWS ONLY` 分页。具体的元数据、函数、存储过程以及分页支持取决于厂商驱动与数据库。需要专有 TLS、附加参数或特有语法时，可选用已有的兼容驱动模板或[增加引擎模板](drivers.md#增加内置驱动)。
+- 通用网络驱动使用标准 SQL、双引号标识符和 JDBC 元数据。浏览表或视图时使用 `OFFSET … ROWS FETCH NEXT … ROWS ONLY` 分页。具体的元数据、函数、存储过程以及分页支持取决于厂商驱动与数据库。需要专有 TLS 或特有语法时，可选用已有的兼容驱动模板或[增加引擎模板](drivers.md#增加内置驱动)。
 
 [生产确认和写入预览](phase-1.md) · [网格批量修改](grid-edit.md) · [草稿恢复](draft-history.md) · [工作簿](excel.md)
 

@@ -11,7 +11,7 @@ const children = `SortChoice PageSizeSelect ScopePicker StructurePreview Connect
 const mocks = {
   ...Object.fromEntries(children.split(/\s+/).map(name => ['./' + name + '.vue', stub('div')])),
   '../components/Modal.vue': 'export default () => null',
-  'element-plus': 'export const ElDropdown = {}, ElDropdownItem = {}, ElDropdownMenu = {}',
+  'element-plus': 'export const ElDropdown = (_, { slots }) => slots.default?.(), ElDropdownItem = ElDropdown, ElDropdownMenu = ElDropdown',
   '../studio': 'export const api = {}, copyText = String, errorText = String, useStudio = () => ({})',
   './api': 'export const db = { scripts: async () => [] }, localDatabaseID = "local"; export class DatabaseError extends Error {}',
   './workspace': `import { inject } from 'vue'
@@ -47,7 +47,7 @@ async function mountSession(t) {
   globalThis.window ??= new EventTarget()
   const { all } = mountClient(t, () => h(Panel, { session, active: true, agent: 'local' }), app => {
     app.provide('workspace', ws)
-    for (const type of ['ElInput', 'ElButton', 'ElCheckbox', 'ElSelect', 'ElOption']) app.component(type, () => null)
+    for (const type of ['ElInput', 'ElCheckbox', 'ElSelect', 'ElOption']) app.component(type, () => null)
   })
   t.after(() => { if (!originalWindow) delete globalThis.window })
   const props = tag => all().find(el => el.type === tag).props

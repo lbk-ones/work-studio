@@ -10,6 +10,7 @@ const transposedViews = new WeakSet<object>()
 </script>
 
 <script setup lang="ts">
+import type { InputInstance } from 'element-plus'
 import { computed, defineAsyncComponent, inject, nextTick, onBeforeUnmount, onMounted, reactive, ref, shallowReactive, shallowRef, watch, type Ref } from 'vue'
 import { ArrowDown, ArrowLeftRight, ArrowUp, ArrowUpDown, Braces, Check, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Columns3, Copy, CopyPlus,
   Download, Eye, EyeOff, FileText, KeyRound, Maximize2, Pencil, Pin, PinOff, Plus, RefreshCw, Search,
@@ -49,8 +50,8 @@ const store = useStudio()
 const databaseActive = inject('databaseActive', computed(() => true))
 const databaseVisible = inject('databaseVisible', databaseActive)
 const viewport = ref<HTMLElement>()
-const columnBox = ref<HTMLInputElement>()
-const searchBox = ref<HTMLInputElement>()
+const columnBox = ref<InputInstance>()
+const searchBox = ref<InputInstance>()
 const surface = ref<HTMLElement>()
 const pos = reactive({ left: 0, top: 0, width: 780, height: 250 })
 const transposed = ref(transposedViews.has(props.viewOwner ?? props.result))
@@ -133,6 +134,14 @@ const selection = computed(() => {
     rows: selectedRows.value.map(row => fields.map(field => row[field.index])) }
 })
 const layout = computed(() => gridLayout(props.result.columns, widths.value, hidden.value, pin.value, pos.width))
+const draftColumns = computed(() => {
+  const changes = draft.value
+  if (!changes) return []
+  return layout.value.fields.map(f => ({
+    value: f.order, label: f.column.name + ' · ' + f.column.type,
+    disabled: draftDialog.value === 'append' ? locked(engine.value, 'insert', changes.columns[f.index]) : !changes.editable(focus.value.row, f.index),
+  }))
+})
 const stats = computed(() => selectionStats(selection.value.rows))
 const vertical = computed(() => transposedLayout(layout.value.fields, rows.value.length, pin.value, pos))
 const sheet = computed(() => transposed.value ? {
@@ -778,59 +787,70 @@ function draftClause(direction?: 'ASC' | 'DESC') {
 <template>
   <section ref="surface" class="db-grid">
     <div class="tools">
-      <button v-if="table && !draft" title="刷新表数据" aria-label="刷新表数据" :disabled="busy" @click="emit('refresh', 'toolbar')"><RefreshCw :size="14" /></button>
-      <button v-if="projected" :disabled="busy" title="保留已应用的筛选和排序，重新查询全部字段" @click="emit('allFields')">恢复全部字段</button>
-      <button v-if="!table && hidden.size && pageSort.length" @click="hidden.clear()">显示全部字段</button>
+      <el-button v-if="table && !draft" text title="刷新表数据" aria-label="刷新表数据" :disabled="busy"
+        @click="emit('refresh', 'toolbar')"><RefreshCw :size="14" /></el-button>
+      <el-button v-if="projected" text :disabled="busy" title="保留已应用的筛选和排序，重新查询全部字段" @click="emit('allFields')">恢复全部字段</el-button>
+      <el-button v-if="!table && hidden.size && pageSort.length" text @click="hidden.clear()">显示全部字段</el-button>
       <template v-if="!table && pending">
-        <button class="active" @click="draftSort.length ? chooseFields = true : applyPageSort(false)"><Check :size="14" />应用排序</button>
-        <button @click="draftSort = pageSort">撤销排序更改</button>
+        <el-button text class="active" @click="draftSort.length ? chooseFields = true : applyPageSort(false)"><Check :size="14" />应用排序</el-button>
+        <el-button text @click="draftSort = pageSort">撤销排序更改</el-button>
       </template>
       <template v-if="draft">
-        <button title="在末尾插入记录" aria-label="暂存新行" :disabled="draftDisabled" @click="newDraftRow"><Plus :size="15" />新增行</button>
-        <button title="粘贴多条新记录" aria-label="粘贴新行" :disabled="draftDisabled" @click="configureDraft('append')"><ClipboardPlus :size="14" />粘贴新行</button>
-        <button title="为选中行的指定列设置同一个值" aria-label="批量填充" :disabled="draftDisabled || !selectedCount" @click="configureDraft('fill')"><SquarePen :size="14" />批量填充</button>
-        <button title="将选中的记录标记为待删除 · Delete" class="danger" aria-label="暂存删除" :disabled="!canDelete" @click="confirmDelete">
-          <Trash2 :size="14" />删除</button>
+        <el-button text title="在末尾插入记录" aria-label="暂存新行" :disabled="draftDisabled" @click="newDraftRow"><Plus :size="15" />新增行</el-button>
+        <el-button text title="粘贴多条新记录" aria-label="粘贴新行" :disabled="draftDisabled"
+          @click="configureDraft('append')"><ClipboardPlus :size="14" />粘贴新行</el-button>
+        <el-button text title="为选中行的指定列设置同一个值" aria-label="批量填充" :disabled="draftDisabled || !selectedCount"
+          @click="configureDraft('fill')"><SquarePen :size="14" />批量填充</el-button>
+        <el-button text title="将选中的记录标记为待删除 · Delete" class="danger" aria-label="暂存删除" :disabled="!canDelete" @click="confirmDelete">
+          <Trash2 :size="14" />删除</el-button>
         <i />
-        <button title="撤销变更 · Ctrl+Z" aria-label="撤销网格变更" :disabled="draftDisabled || !draft.canUndo" @click="undo()"><Undo2 :size="15" /></button>
-        <button title="重做变更 · Ctrl+Y" aria-label="重做网格变更" :disabled="draftDisabled || !draft.canRedo" @click="undo(true)"><Redo2 :size="15" /></button>
+        <el-button text title="撤销变更 · Ctrl+Z" aria-label="撤销网格变更" :disabled="draftDisabled || !draft.canUndo"
+          @click="undo()"><Undo2 :size="15" /></el-button>
+        <el-button text title="重做变更 · Ctrl+Y" aria-label="重做网格变更" :disabled="draftDisabled || !draft.canRedo"
+          @click="undo(true)"><Redo2 :size="15" /></el-button>
         <i />
       </template>
       <template v-else-if="writable">
-        <button title="新增行" aria-label="新增行" :disabled="!ready || busy || mainBusy" @click="openEditor('insert')"><Plus :size="15" /></button>
-        <button :title="blocked || '编辑行 · F2'" aria-label="编辑行" :disabled="!ready || busy || mainBusy || !!blocked" @click="openEditor('update')"><Pencil :size="14" /></button>
-        <button title="复制为新行" aria-label="复制为新行" :disabled="!ready || busy || mainBusy || !selectedCount || result.truncated" @click="openEditor('duplicate')"><CopyPlus :size="15" /></button>
-        <button :title="deleteReason || deleteLabel + ' · Delete'" :aria-label="deleteLabel" class="danger" :disabled="!canDelete" @click="confirmDelete">
+        <el-button text title="新增行" aria-label="新增行" :disabled="!ready || busy || mainBusy" @click="openEditor('insert')"><Plus :size="15" /></el-button>
+        <el-button text :title="blocked || '编辑行 · F2'" aria-label="编辑行"
+          :disabled="!ready || busy || mainBusy || !!blocked" @click="openEditor('update')"><Pencil :size="14" /></el-button>
+        <el-button text title="复制为新行" aria-label="复制为新行"
+          :disabled="!ready || busy || mainBusy || !selectedCount || result.truncated" @click="openEditor('duplicate')"><CopyPlus :size="15" /></el-button>
+        <el-button text :title="deleteReason || deleteLabel + ' · Delete'"
+          :aria-label="deleteLabel" class="danger" :disabled="!canDelete" @click="confirmDelete">
           <Trash2 :size="14" /><span v-if="selectedCount > 1 && !wholeColumn">{{ selectedCount }} 行</span>
-        </button>
-        <button :title="draftBlock || '双击修改单元格，或 Ctrl+V 粘贴 Excel 数据。确认前仅在本地暂存。'"
+        </el-button>
+        <el-button text :title="draftBlock || '双击修改单元格，或 Ctrl+V 粘贴 Excel 数据。确认前仅在本地暂存。'"
           aria-label="批量编辑" :disabled="!!draftBlock || busy || mainBusy || transferBusy" @click="beginEditing">
           <SquarePen :size="14" />批量编辑
-        </button>
+        </el-button>
         <i />
       </template>
-      <button aria-label="转置结果" :aria-pressed="transposed" :class="{ active: transposed }"
+      <el-button text aria-label="转置结果" :aria-pressed="transposed" :class="{ active: transposed }"
         :title="transposed ? '恢复表格，每行显示一条记录' : '转置结果，左侧固定字段，每列显示一条记录'" @click="toggleTranspose">
         <ArrowLeftRight :size="14" />转置
-      </button>
-      <button title="搜索列并定位 · Ctrl+G" :class="{ active: columnsOpen }" :aria-expanded="columnsOpen" @click="toggleColumns">
+      </el-button>
+      <el-button text title="搜索列并定位 · Ctrl+G" :class="{ active: columnsOpen }" :aria-expanded="columnsOpen" @click="toggleColumns">
         <Columns3 :size="14" />列<span v-if="hidden.size"> {{ layout.fields.length }}/{{ result.columns.length }}</span>
-      </button>
-      <button title="查找当前页 · Ctrl+F" aria-label="查找当前页" :class="{ active: showSearch }" @click="toggleFind"><Search :size="15" /></button>
-      <button class="copy-trigger" :title="transposed ? '复制与更多操作，复制时按原始行列排列' : '复制与更多操作'"
-        @click="menu ? menu = undefined : openMenu($event)"><Copy :size="14" />复制<ChevronDown :size="11" /></button>
-      <button title="查看单元格 · Enter" aria-label="查看单元格" :disabled="!hasRows" @click="inspecting = true"><Maximize2 :size="14" /></button>
+      </el-button>
+      <el-button text title="查找当前页 · Ctrl+F" aria-label="查找当前页" :class="{ active: showSearch }" @click="toggleFind"><Search :size="15" /></el-button>
+      <el-button text class="copy-trigger" :title="transposed ? '复制与更多操作，复制时按原始行列排列' : '复制与更多操作'"
+        @click="menu ? menu = undefined : openMenu($event)"><Copy :size="14" />复制<ChevronDown :size="11" /></el-button>
+      <el-button text title="查看单元格 · Enter" aria-label="查看单元格" :disabled="!hasRows" @click="inspecting = true"><Maximize2 :size="14" /></el-button>
       <span class="spacer" />
-      <button v-if="writable && !draft" :disabled="!ready || busy || mainBusy || transferBusy" title="从 CSV、JSON 或 XLSX 导入" @click="transfer = 'import'"><Upload :size="14" />导入</button>
-      <button v-if="!draft" :disabled="busy || transferBusy" title="导出 CSV、JSON 或 XLSX" @click="transfer = 'export'"><Download :size="14" />导出</button>
+      <el-button v-if="writable && !draft" text :disabled="!ready || busy || mainBusy || transferBusy" title="从 CSV、JSON 或 XLSX 导入"
+        @click="transfer = 'import'"><Upload :size="14" />导入</el-button>
+      <el-button v-if="!draft" text :disabled="busy || transferBusy" title="导出 CSV、JSON 或 XLSX"
+        @click="transfer = 'export'"><Download :size="14" />导出</el-button>
     </div>
     <div v-if="showSearch" class="find">
       <Search :size="14" />
-      <input ref="searchBox" v-model="keyword" aria-label="查找当前页" placeholder="查找当前页中的值，回车定位" @keydown.enter.prevent="find($event.shiftKey ? -1 : 1)" @keydown.esc.stop="toggleFind">
+      <el-input ref="searchBox" v-model="keyword" aria-label="查找当前页" placeholder="查找当前页中的值，回车定位"
+        @keydown.enter.prevent="find('shiftKey' in $event && $event.shiftKey ? -1 : 1)" @keydown.esc.stop="toggleFind" />
       <span v-if="filter">{{ hitList.length ? match + 1 : 0 }} / {{ hitList.length }}</span>
-      <button :disabled="!hitList.length" aria-label="上一处" @click="find(-1)"><ChevronUp :size="14" /></button>
-      <button :disabled="!hitList.length" aria-label="下一处" @click="find(1)"><ChevronDown :size="14" /></button>
-      <button aria-label="关闭查找" @click="toggleFind"><X :size="14" /></button>
+      <el-button text :disabled="!hitList.length" aria-label="上一处" @click="find(-1)"><ChevronUp :size="14" /></el-button>
+      <el-button text :disabled="!hitList.length" aria-label="下一处" @click="find(1)"><ChevronDown :size="14" /></el-button>
+      <el-button text aria-label="关闭查找" @click="toggleFind"><X :size="14" /></el-button>
     </div>
     <div class="grid-body">
       <div ref="viewport" tabindex="0" role="grid" :aria-rowcount="transposed ? layout.fields.length : rows.length"
@@ -893,13 +913,13 @@ function draftClause(direction?: 'ASC' | 'DESC') {
       <aside v-if="columnsOpen" class="navigator">
         <div class="find">
           <Search :size="13" />
-          <input ref="columnBox" v-model="columnQuery" placeholder="列名、类型或备注" aria-label="搜索列" @keydown.esc.stop="toggleColumns"
-            @keydown.enter="namedColumns.length && jump(namedColumns[0].index)">
-          <button title="关闭" aria-label="关闭列面板" @click="toggleColumns"><X :size="14" /></button>
+          <el-input ref="columnBox" v-model="columnQuery" placeholder="列名、类型或备注" aria-label="搜索列" @keydown.esc.stop="toggleColumns"
+            @keydown.enter="namedColumns.length && jump(namedColumns[0].index)" />
+          <el-button text title="关闭" aria-label="关闭列面板" @click="toggleColumns"><X :size="14" /></el-button>
         </div>
         <div class="nav-row"><span>{{ namedColumns.length }} 列</span><span class="spacer" />
-          <button :disabled="!hidden.size" @click="hidden.clear(); place(focus)">全部显示</button>
-          <button @click="copy('header', namedColumns.map(item => item.column.name).join(', '))">复制列名</button>
+          <el-button text :disabled="!hidden.size" @click="hidden.clear(); place(focus)">全部显示</el-button>
+          <el-button text @click="copy('header', namedColumns.map(item => item.column.name).join(', '))">复制列名</el-button>
         </div>
         <div ref="columnList" class="column-list" @scroll="columnTop = columnList?.scrollTop || 0">
           <div :style="{ height: namedColumns.length * 40 + 'px', position: 'relative' }">
@@ -930,12 +950,13 @@ function draftClause(direction?: 'ASC' | 'DESC') {
         <span v-if="draftFailure || draftStale || draftProblem" role="alert" class="warn" :title="draftFailure || draftStale || draftProblem">{{ draftFailure || draftStale || draftProblem }}</span>
         <span v-else>本页暂存 · 双击编辑 · Ctrl+V 粘贴 · Enter 确认输入 · Esc 取消输入</span>
       </div>
-      <button v-if="editCell && draftProblem" @click="editCell = undefined; draftProblem = ''">取消输入</button>
-      <button aria-label="退出批量编辑" :disabled="draftGuard?.running?.value" @click="askDiscard"><X :size="14" />{{ draft.current.changes.size ? '放弃' : '退出' }}</button>
-      <button aria-label="核对网格变更" class="review" title="核对所有待提交变更与 SQL · Ctrl+S"
+      <el-button v-if="editCell && draftProblem" text @click="editCell = undefined; draftProblem = ''">取消输入</el-button>
+      <el-button text aria-label="退出批量编辑" :disabled="draftGuard?.running?.value"
+        @click="askDiscard"><X :size="14" />{{ draft.current.changes.size ? '放弃' : '退出' }}</el-button>
+      <el-button type="primary" aria-label="核对网格变更" class="review" title="核对所有待提交变更与 SQL · Ctrl+S"
         :disabled="draftDisabled || (!draft.current.changes.size && !editCell)" @click="showDraft">
         <Check :size="14" />核对变更 {{ draft.current.changes.size || '' }}
-      </button>
+      </el-button>
     </footer>
     <footer v-else class="grid-footer">
       <div class="grid-status">
@@ -944,24 +965,25 @@ function draftClause(direction?: 'ASC' | 'DESC') {
         <span v-else-if="activeSort.length" class="light" :title="table ? '按当前筛选范围在数据库中排序' : '每页单独排序，不改变查询和翻页顺序'">
           {{ table ? '全表' : '当前页' }}{{ activeSort.length > 1 ? activeSort.length + ' 列排序' : activeSort[0].direction === 'ASC' ? '升序' : '降序' }}
         </span>
-        <button v-if="hasRows" :disabled="!selectedCount" title="查看选区统计" aria-label="查看选区统计" @click="statsOpen = true">
+        <el-button v-if="hasRows" text :disabled="!selectedCount" title="查看选区统计" aria-label="查看选区统计" @click="statsOpen = true">
           <Sigma :size="13" /><span class="selection-count">{{ selectedCount }} × {{ range.right - range.left + 1 }} 已选</span>
-        </button>
+        </el-button>
         <span v-if="result.truncated" class="warn" title="部分长字段被截断，无法完整导出或编辑">数据已截断</span>
         <template v-if="writable && !ready">
           <span class="warn" role="status" :title="columnsNotice">{{ columnsNotice }}</span>
-          <button v-if="!loadingColumns" :disabled="busy" @click="stalePage ? emit('refresh') : emit('reloadColumns')">
+          <el-button v-if="!loadingColumns" text :disabled="busy" @click="stalePage ? emit('refresh') : emit('reloadColumns')">
             <RefreshCw :size="12" />{{ stalePage ? '刷新表数据' : '重读列定义' }}
-          </button>
+          </el-button>
         </template>
         <span v-else-if="projected" class="light">部分字段 · 只读</span>
         <span v-else-if="table && viewKind(table)" class="light">{{ viewKind(table) }} · 只读</span>
         <span v-else-if="result.readOnly || profile.readOnly" class="light">只读</span>
       </div>
       <PageSizeSelect v-if="pageSize" :size="pageSize" :cached-only="cachedOnly" :disabled="busy || !!editing || !!transfer" @change="emit('pageSize', $event)" />
-      <button title="上一页" aria-label="上一页" :disabled="busy || !canPrevious || page <= 1" @click="emit('previous')"><ChevronLeft :size="15" /></button>
+      <el-button text title="上一页" aria-label="上一页" :disabled="busy || !canPrevious || page <= 1"
+        @click="emit('previous')"><ChevronLeft :size="15" /></el-button>
       <span>第 {{ page }} 页</span>
-      <button title="下一页" aria-label="下一页" :disabled="busy || !result.more" @click="emit('next')"><ChevronRight :size="15" /></button>
+      <el-button text title="下一页" aria-label="下一页" :disabled="busy || !result.more" @click="emit('next')"><ChevronRight :size="15" /></el-button>
     </footer>
     <SortChoice v-if="chooseFields && databaseActive" local :names="draftSort.map(t => result.columns[t.index].name)"
       @cancel="chooseFields = false" @apply="applyPageSort" />
@@ -1030,9 +1052,9 @@ function draftClause(direction?: 'ASC' | 'DESC') {
         <span>{{ focused.column.type }}</span>
         <span>{{ cell === null ? 'NULL' : (cell?.length ?? 0).toLocaleString() + ' 字符' }}</span>
         <span class="spacer" />
-        <button v-if="jsonText" @click="pretty = !pretty">
+        <el-button v-if="jsonText" text @click="pretty = !pretty">
           <FileText v-if="pretty" :size="14" /><Braces v-else :size="14" />{{ pretty ? '原始内容' : '格式化 JSON' }}
-        </button>
+        </el-button>
       </div>
       <pre class="viewer">{{ pretty && jsonText ? jsonText : (cell ?? 'NULL') }}</pre>
       <template #footer>
@@ -1055,21 +1077,16 @@ function draftClause(direction?: 'ASC' | 'DESC') {
       :title="draftDialog === 'append' ? '粘贴新行' : '批量填充 · ' + selectedCount + ' 行'" @close="draftDialog = undefined">
       <div class="patch-fields">
         <label>{{ draftDialog === 'append' ? '起始列' : '要填充的列' }}
-          <select v-model="draftColumn" aria-label="选择写入列">
-            <option v-for="f in layout.fields" :key="f.index" :value="f.order"
-              :disabled="draftDialog === 'append' ? locked(engine, 'insert', draft.columns[f.index]) : !draft.editable(focus.row, f.index)">
-              {{ f.column.name }} · {{ f.column.type }}
-            </option>
-          </select>
+          <el-select-v2 filterable :options="draftColumns" v-model="draftColumn" aria-label="选择写入列" />
         </label>
         <label v-if="draftDialog === 'fill'">值类型
-          <select v-model="draftValue.kind" aria-label="批量填充值类型">
-            <option value="value">输入值</option>
-            <option v-if="draft.columns[layout.fields[draftColumn]?.index]?.nullable" value="null">NULL</option>
-            <option v-if="engine !== 'sqlite' || focus.row >= result.rows.length" value="default">默认值</option>
-          </select>
+          <el-select v-model="draftValue.kind" aria-label="批量填充值类型">
+            <el-option value="value" label="输入值" />
+            <el-option v-if="draft.columns[layout.fields[draftColumn]?.index]?.nullable" value="null" label="NULL" />
+            <el-option v-if="engine !== 'sqlite' || focus.row >= result.rows.length" value="default" label="默认值" />
+          </el-select>
         </label>
-        <textarea v-if="draftValue.kind === 'value'" v-model="draftValue.text" :rows="draftDialog === 'append' ? 8 : 3"
+        <el-input v-if="draftValue.kind === 'value'" type="textarea" v-model="draftValue.text" :rows="draftDialog === 'append' ? 8 : 3"
           aria-label="填写网格数据" :placeholder="draftDialog === 'append' ? '粘贴 Excel 数据，不含标题行'
             : engine === 'yashandb' ? '请输入值，空值请选择 NULL' : '留空按空字符串填充'" />
         <p v-if="draftDialog === 'append'">从起始列按当前可见字段顺序填写，制表符分列，换行分行。用 \N 表示 NULL，\\N 表示原文 \N。未填写的字段沿用新增行默认值。</p>
@@ -1103,12 +1120,13 @@ function draftClause(direction?: 'ASC' | 'DESC') {
 .tools { min-height: 34px; overflow-x: auto; scrollbar-width: thin; }
 .tools i { flex: none; width: 1px; height: 16px; background: var(--line); margin: 0 2px; }
 .spacer { flex: 1; }
-.db-grid button:not(.ep-button), .viewer-meta button {
+.db-grid :is(.tools, .find, .grid-footer, .nav-row) .ep-button.is-text { flex: none; padding: 0 6px; font-weight: 500; }
+.db-grid button:not(.ep-button) {
   display: inline-flex; flex: none; justify-content: center; align-items: center; gap: 4px;
   min-width: 24px; height: 26px; padding: 0 6px; color: #505b74; background: transparent;
   border: 0; border-radius: 5px; white-space: nowrap; font-size: 12px;
 }
-.db-grid button:not(.ep-button):hover:enabled, .viewer-meta button:hover, .db-grid .tools button.active {
+.db-grid button:not(.ep-button):hover:enabled, .db-grid .tools button.active {
   color: var(--accent-dark); background: #eeebff;
 }
 .db-grid button.danger:hover:enabled { background: #fff0f2; color: #b02c46; }
@@ -1177,12 +1195,10 @@ function draftClause(direction?: 'ASC' | 'DESC') {
 .changes .modified { color: #92510c; }
 .changes .removed { color: #a62842; }
 .changes [role=alert] { min-width: 85px; color: #a62842; }
-.db-grid .changes button.review { color: white; background: var(--accent); }
-.db-grid .changes button.review:enabled:hover { color: white; background: var(--accent-dark); }
 .patch-fields { display: grid; gap: 12px; font-size: 12px; }
 .patch-fields label { display: flex; align-items: center; gap: 10px; }
-.patch-fields textarea, .patch-fields select { padding: 7px; border: 1px solid var(--line); border-radius: 5px; flex: 1; min-width: 0; color: var(--text); }
-.patch-fields textarea { font-family: Consolas, monospace; resize: vertical; max-height: 34vh; }
+.patch-fields .ep-select { flex: 1; min-width: 0; }
+.patch-fields :deep(.ep-textarea__inner) { font-family: Consolas, monospace; resize: vertical; max-height: 34vh; }
 .patch-fields p { color: var(--muted); line-height: 1.6; }
 .patch-fields [role=alert] { color: #a62842; }
 .empty { position: sticky; left: 0; color: var(--muted); padding: 20px; text-align: center; }
@@ -1211,7 +1227,7 @@ function draftClause(direction?: 'ASC' | 'DESC') {
 .grid-stats dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; color: var(--text); overflow-wrap: anywhere; user-select: text; }
 .stats-warning { color: #925711; }
 .find { background: #f8f9fc; padding-inline: 9px; color: #606d87; }
-.find input { flex: 1; min-width: 0; height: 26px; border: 0; background: transparent; outline: none; color: var(--text); }
+.find .ep-input { flex: 1; min-width: 0; }
 .navigator { flex: 0 0 min(265px,48%); min-width: 0; border-left: 1px solid #d9ddeb; display: flex; flex-direction: column; }
 .nav-row { font-size: 11px; color: var(--muted); border-bottom: 1px solid var(--line); }
 .column-list { flex: 1; min-height: 0; overflow: auto; scrollbar-width: thin; }

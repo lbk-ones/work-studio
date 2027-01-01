@@ -126,7 +126,7 @@ async function start() {
         <el-form-item label="运行参数">
           <el-input v-model="parameters" type="textarea" :autosize="{ minRows: 5, maxRows: 12 }" resize="none" placeholder="名称=值，每行一项" @input="needsPreview = true" />
           <div v-if="plan?.pipeline.requiredParams?.length" class="row-actions required-parameters" aria-label="必填参数">
-            <span>必填</span><el-tag v-for="key in plan?.pipeline.requiredParams" :key="key" size="small">{{ key }}</el-tag>
+            <span>必填</span><el-tag v-for="key in plan?.pipeline.requiredParams" :key="key">{{ key }}</el-tag>
           </div>
           <small>支持以 # 开头的整行注释。</small>
         </el-form-item>
@@ -134,12 +134,12 @@ async function start() {
         <ol class="preview-steps">
           <li v-for="(step, i) in plan?.steps" :key="i">
             <div class="preview-step-heading">
-              <el-tag v-if="remote" size="small" :type="step.local ? 'warning' : 'primary'">{{ step.local ? '本机准备' : 'Agent' }}</el-tag>
+              <el-tag v-if="remote" :type="step.local ? 'warning' : 'primary'">{{ step.local ? '本机准备' : 'Agent' }}</el-tag>
               <strong>{{ step.stage }} / {{ step.name }}</strong>
-              <el-tag v-if="step.component === 'database-check'" size="small" :type="step.settings?.production === 'true' ? 'danger' : 'success'">
+              <el-tag v-if="step.component === 'database-check'" :type="step.settings?.production === 'true' ? 'danger' : 'success'">
                 {{ step.settings?.production === 'true' ? '生产环境 · ' : '' }}数据库只读校验
               </el-tag>
-              <el-tag v-if="step.tool" size="small" type="info">{{ step.tool }}{{ step.toolVersion ? ' · ' + step.toolVersion : '' }}</el-tag>
+              <el-tag v-if="step.tool" type="info">{{ step.tool }}{{ step.toolVersion ? ' · ' + step.toolVersion : '' }}</el-tag>
             </div>
             <code v-if="step.path">{{ [step.path, ...(step.args ?? [])].map(value => JSON.stringify(previewValue(value))).join(' ') }}</code>
             <code v-if="!step.path || step.component === 'act'" class="delivery-detail">{{ previewValue(step.detail || step.pattern || '') }}</code>

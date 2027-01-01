@@ -21,7 +21,7 @@ type Engine = Syntax & {
   compatibility?: Record<string, Syntax>
   drivers: { prefix: string; port: number; protocol?: string; requiredJava?: Record<string, number> }[]
 }
-type Protocol = { tls?: boolean; file?: boolean; requiredDatabase?: boolean }
+type Protocol = { tls?: boolean; file?: boolean; requiredDatabase?: boolean; options?: string[]; optionsFrom?: string }
 type Dialect = { namespace: Namespace; quote: string; formatter?: SqlLanguage }
 const engines = registry.engines as Engine[]
 const presets = new Map<string, Engine>()
@@ -83,4 +83,17 @@ export function connectionTemplate(engine: string, driver?: Pick<Driver, 'urlPre
   const match = preset.drivers.find(item => item.prefix === driver?.urlPrefix) ?? preset.drivers[0]
   const protocol = match?.protocol ?? preset.protocol
   return { ...preset, ...protocols[protocol], protocol, port: match?.port ?? 0, requiredJava: match?.requiredJava }
+}
+
+const reservedOptions = new Set(registry.reservedOptions)
+export function reservedJdbcOption(name: string) {
+  const key = name.toLowerCase().replace(/[._-]/g, '')
+  return reservedOptions.has(key) || registry.reservedOptionPrefixes.some(prefix => key.startsWith(prefix)) ||
+    registry.reservedOptionSuffixes.some(suffix => key.endsWith(suffix))
+}
+
+export function jdbcOptionNames(driver: Driver) {
+  const policy = connectionTemplate(driver.engine, driver)
+  const defaults = policy.optionsFrom ? protocols[policy.optionsFrom]?.options : policy.options
+  return [...new Set([...(defaults ?? []), ...(driver.optionNames ?? [])])]
 }

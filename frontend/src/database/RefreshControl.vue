@@ -97,15 +97,15 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <button class="db-btn" aria-label="立即刷新" :aria-busy="refreshing" :disabled="disabled"
+  <el-button class="db-btn" aria-label="立即刷新" :aria-busy="refreshing" :disabled="disabled"
     :title="unavailable || (editing ? '请先完成编辑' : '重新执行当前结果的原查询并返回第一页')" @click="refreshNow">
     <RefreshCw :size="14" :class="{ 'db-spin': refreshing }" />立即刷新
-  </button>
+  </el-button>
   <el-dropdown trigger="click" :disabled="!!reason">
-    <button class="db-btn" :class="{ picked: job, failed: job?.state === 'failed' }" :disabled="!!reason"
+    <el-button class="db-btn" :class="{ picked: job, failed: job?.state === 'failed' }" :disabled="!!reason"
       aria-label="定时刷新" :title="reason || job?.detail || '定时重新执行当前结果的查询，切换页面后自动停止'">
       <Timer :size="14" />{{ job ? (job.state === 'waiting' ? job.seconds + ' 秒' : stateLabels[job.state]) : '定时刷新' }}<ChevronDown :size="12" />
-    </button>
+    </el-button>
     <template #dropdown>
       <el-dropdown-menu>
         <el-dropdown-item v-if="tab.kind === 'query'" disabled>仅用于可安全重复执行的查询</el-dropdown-item>
@@ -117,7 +117,7 @@ onBeforeUnmount(() => {
       </el-dropdown-menu>
     </template>
   </el-dropdown>
-  <button v-if="job" class="db-btn stop" title="停止定时刷新" aria-label="停止定时刷新" @click="stop()"><Square :size="12" /></button>
+  <el-button v-if="job" class="db-btn stop" title="停止定时刷新" aria-label="停止定时刷新" @click="stop()"><Square :size="12" /></el-button>
   <Modal v-if="custom" title="自定义刷新间隔" @close="custom = false">
     <form class="db-refresh-dialog" @submit.prevent="start(seconds)">
       <label>每 <el-input-number v-model="seconds" :min="1" :max="86400" :precision="0" aria-label="刷新间隔秒数" /> 秒刷新一次</label>

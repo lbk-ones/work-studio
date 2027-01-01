@@ -209,7 +209,7 @@ async function cancelInstall() {
           <template #default="{ row: tool }">
             <div class="tool-label">
               <span class="table-link"><Cpu :size="16" />{{ tool.label }}</span>
-              <el-tag v-if="tool.presets?.length" type="success" size="small" disable-transitions>可一键安装</el-tag>
+              <el-tag v-if="tool.presets?.length" type="success" disable-transitions>可一键安装</el-tag>
             </div>
           </template>
         </el-table-column>

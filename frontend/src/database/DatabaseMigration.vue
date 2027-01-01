@@ -254,7 +254,7 @@ async function run(action: Stage) {
     </div>
     <template v-else-if="!scopeIssue">
       <div v-if="!src.length && !busy && !reading">
-        <button @click="run('metadata')">重新读取字段</button>
+        <el-button @click="run('metadata')">重新读取字段</el-button>
       </div>
       <template v-if="src.length">
         <div class="bar">
@@ -262,16 +262,16 @@ async function run(action: Stage) {
           <span>已映射 {{ report.mapped }} / {{ src.length }}</span>
           <span v-if="!preview">跳过 {{ report.skipped }}</span>
           <label class="right">每批
-            <select v-model="batchSize" aria-label="传输批次行数" :disabled="busy">
-              <option v-for="n in [1, 10, 50, 100, 200, 500]" :value="n" :key="n">{{ n }} 行</option>
-            </select>
+            <el-select v-model="batchSize" aria-label="传输批次行数" :disabled="busy">
+              <el-option v-for="n in [1, 10, 50, 100, 200, 500]" :value="n" :key="n" :label="`${n} 行`" />
+            </el-select>
           </label>
-          <select v-model="mode" aria-label="传输事务模式" :disabled="busy">
-            <option value="atomic">整次提交</option>
-            <option value="batch">逐批提交</option>
-          </select>
-          <button v-if="!preview" :disabled="!ready" class="run" @click="run('preview')">校验并预览</button>
-          <button v-else :disabled="busy" @click="adjust">调整映射</button>
+          <el-select v-model="mode" aria-label="传输事务模式" :disabled="busy">
+            <el-option value="atomic" label="整次提交" />
+            <el-option value="batch" label="逐批提交" />
+          </el-select>
+          <el-button v-if="!preview" :disabled="!ready" type="primary" class="run" @click="run('preview')">校验并预览</el-button>
+          <el-button v-else :disabled="busy" @click="adjust">调整映射</el-button>
         </div>
         <p :class="{ caution: mode === 'batch' }">
           {{ mode === 'batch' ? '逐批单独提交，失败或取消后之前的批次仍会保留。重试前请先核对目标数据。' :
@@ -280,17 +280,17 @@ async function run(action: Stage) {
         </p>
         <div class="bar">
           <template v-if="!preview">
-            <el-input v-model="filter" :prefix-icon="Search" size="small" clearable placeholder="搜索源列或目标列" aria-label="搜索传输字段" />
-            <button :aria-pressed="showSkipped" @click="showSkipped = !showSkipped">仅看跳过</button>
-            <button :disabled="busy" @click="map('name')">按名称</button>
-            <button :disabled="busy" @click="map('position')">按顺序</button>
-            <button :disabled="busy" @click="map('none')">全部跳过</button>
+            <el-input v-model="filter" :prefix-icon="Search" clearable placeholder="搜索源列或目标列" aria-label="搜索传输字段" />
+            <el-button :aria-pressed="showSkipped" @click="showSkipped = !showSkipped">仅看跳过</el-button>
+            <el-button :disabled="busy" @click="map('name')">按名称</el-button>
+            <el-button :disabled="busy" @click="map('position')">按顺序</el-button>
+            <el-button :disabled="busy" @click="map('none')">全部跳过</el-button>
           </template>
           <span v-else>已校验前 {{ preview.rows?.length }} 行{{ preview.more ? '，后续数据在传输中逐行校验' : '' }}{{ preview.clipped ? '。长字段仅显示开头' : '' }}。</span>
           <span class="bar right" v-if="pages > 1">
-            <button aria-label="上一页传输字段" :disabled="!page" @click="page--"><ChevronLeft :size="13" /></button>
+            <el-button aria-label="上一页传输字段" :disabled="!page" @click="page--"><ChevronLeft :size="13" /></el-button>
             {{ page + 1 }} / {{ pages }}
-            <button aria-label="下一页传输字段" :disabled="page + 1 >= pages" @click="page++"><ChevronRight :size="13" /></button>
+            <el-button aria-label="下一页传输字段" :disabled="page + 1 >= pages" @click="page++"><ChevronRight :size="13" /></el-button>
           </span>
         </div>
         <div class="scroll" :key="page + (preview ? 'sample' : 'map')">
@@ -300,7 +300,7 @@ async function run(action: Stage) {
               <tr v-for="f in visible" :key="f.name" :class="{ skipped: !f.dest }">
                 <td :title="f.name">{{ f.name }}</td><td>{{ f.type }}</td>
                 <td>
-                  <el-select :model-value="f.dest || undefined" :aria-label="'传输映射 ' + f.name" :disabled="busy" size="small"
+                  <el-select :model-value="f.dest || undefined" :aria-label="'传输映射 ' + f.name" :disabled="busy"
                     clearable filterable placeholder="跳过" :filter-method="s => targetFilter = s" @visible-change="v => { if (!v) targetFilter = '' }"
                     @update:model-value="v => { mapping[f.i] = v || ''; targetFilter = '' }">
                     <el-option v-for="item in options(f.dest)" :key="item.name" :label="item.name" :value="item.name"
@@ -331,10 +331,10 @@ async function run(action: Stage) {
             <p v-for="note in preview.warnings" :key="note">{{ note }}</p>
             <p>只读预览不锁定整张表。执行时会重新读取全部可见数据，预览有效期 10 分钟。</p>
             <div class="bar controls">
-              <el-checkbox v-model="confirmed" :disabled="busy">我已核对目标表和事务模式，确认追加全部可见行</el-checkbox>
+              <el-checkbox class="wrap-check" v-model="confirmed" :disabled="busy">我已核对目标表和事务模式，确认追加全部可见行</el-checkbox>
               <el-input v-if="production" v-model="confirmTable" aria-label="生产传输确认表名" :placeholder="'输入 ' + target?.table + ' 确认'"
-                :disabled="busy" size="small" autocomplete="off" />
-              <button :disabled="!approved" class="run right" @click="run('write')"><Play :size="13" />开始传输</button>
+                :disabled="busy" autocomplete="off" />
+              <el-button :disabled="!approved" type="primary" class="run right" @click="run('write')"><Play :size="13" />开始传输</el-button>
             </div>
           </div>
         </template>
@@ -345,7 +345,8 @@ async function run(action: Stage) {
       <LoaderCircle class="spin" :size="14" />
       <b>{{ stage === 'metadata' ? '读取字段' : stage === 'preview' ? '校验并读取样本' : progress?.stage || '准备传输' }}</b>
       <span v-if="progress">已处理 {{ number(progress.rows) }} 行 · 已确认提交 {{ number(progress.committed) }} 行 · {{ (progress.elapsedMs / 1000).toFixed(1) }} 秒</span>
-      <button :disabled="stopping" class="danger right" aria-label="取消传输" @click="stop"><Square :size="12" />{{ stopping ? '等待确认结果…' : '取消' }}</button>
+      <el-button :disabled="stopping" type="danger" plain class="right" aria-label="取消传输"
+        @click="stop"><Square :size="12" />{{ stopping ? '等待确认结果…' : '取消' }}</el-button>
     </div>
   </section>
 </template>
@@ -353,7 +354,7 @@ async function run(action: Stage) {
 <style scoped>
 .migration { display: flex; flex-direction: column; gap: 10px; overflow: auto; font-size: 12px; color: var(--muted); }
 .migration > * { flex: none; }
-.bar, .sides, button, label, .hint { display: flex; align-items: center; gap: 8px; }
+.bar, .sides, label:not(.ep-checkbox), .hint { display: flex; align-items: center; gap: 8px; }
 .sides { flex-wrap: wrap; align-items: stretch; }
 .sides > svg { align-self: center; }
 .bar { flex-wrap: wrap; }
@@ -361,10 +362,8 @@ async function run(action: Stage) {
 .bar .ep-input { width: min(225px, 100%); }
 .right { margin-left: auto; }
 p { margin: 0; overflow-wrap: anywhere; white-space: pre-wrap; line-height: 1.6; }
-button, select { padding: 6px 9px; font: inherit; color: var(--text); border: 1px solid var(--line); border-radius: 6px; background: var(--surface); cursor: pointer; }
-button:hover:not(:disabled), button[aria-pressed=true] { color: var(--accent-dark); background: #f1efff; }
-button:disabled, select:disabled { cursor: default; opacity: .5; }
-.run { color: white; border-color: var(--accent); background: var(--accent); }
+.bar .ep-select { width: 110px; }
+button[aria-pressed=true] { color: var(--accent-dark); background: #f1efff; }
 .run:hover:not(:disabled) { color: white; background: var(--accent-dark); }
 .hint { flex-direction: column; padding: 24px 12px; line-height: 1.6; text-align: center; }
 .scroll { border: 1px solid var(--line); border-radius: 7px; max-height: clamp(160px, 29dvh, 330px); overflow: auto; }

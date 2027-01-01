@@ -125,8 +125,8 @@ func TestGenericDriverEndpoint(t *testing.T) {
 	if _, err := JDBCURL(driver, "db", 222, "db", true); err == nil {
 		t.Fatal("silently accepted TLS")
 	}
-	if _, _, err := JDBCConnection(driver, "db", 222, "db", false, map[string]string{"connectTimeout": "12"}); err == nil {
-		t.Fatal("unsupported connection option accepted")
+	if url, props, err := JDBCConnection(driver, "db", 222, "db", false, map[string]string{"vendor.Mode": "custom"}); err != nil || props["vendor.Mode"] != "custom" || url != "jdbc:vendor-v2://db:222/db" {
+		t.Fatal("custom driver property lost", err)
 	}
 	for _, port := range []int{-1, 0, 65536} {
 		if _, err := JDBCURL(driver, "db", port, "db", false); err == nil {

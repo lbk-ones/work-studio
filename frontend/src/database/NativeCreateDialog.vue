@@ -71,7 +71,7 @@ async function create() {
       <div class="options">
         <div class="row">
           <span>{{ index ? '字段映射 mappings' : '集合选项' }} <small>可选 · JSON</small></span>
-          <el-button type="primary" link size="small" :disabled="running || !!options.trim()" @click="options = JSON.stringify(example, null, 2)">填入示例</el-button>
+          <el-button type="primary" link :disabled="running || !!options.trim()" @click="options = JSON.stringify(example, null, 2)">填入示例</el-button>
         </div>
         <el-input v-model="options" type="textarea" :rows="4" :aria-label="index ? '字段映射' : '集合选项'" :disabled="running" spellcheck="false"
           :placeholder="index ? '留空使用动态映射，可填写 properties 等字段。' : '留空创建普通集合，可填写 validator、collation 等选项。'" />

@@ -135,7 +135,8 @@ func checkGenericJDBC(t *testing.T, s *Studio, id string) {
 		}
 		return &nativeDatabase{t, s, conn, conn}
 	}
-	custom := databaseServerSpec{DriverID: "generic@test", Host: "127.0.0.1", Port: 5432, Database: "books"}
+	custom := databaseServerSpec{DriverID: "generic@test", Host: "127.0.0.1", Port: 5432, Database: "books",
+		Options: map[string]string{"vendor.Mixed-Case": "a&b=2"}}
 	d := open(custom)
 	sid := d.reader.SessionID
 	// The underscore is a wildcard in JDBC metadata patterns. Exercise mixed

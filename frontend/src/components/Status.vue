@@ -4,5 +4,5 @@ defineProps<{ status: string }>()
 </script>
 
 <template>
-  <el-tag class="run-status" size="small" round :data-status="status"><i></i>{{ statuses[status] ?? status }}</el-tag>
+  <el-tag class="run-status" round :data-status="status"><i></i>{{ statuses[status] ?? status }}</el-tag>
 </template>

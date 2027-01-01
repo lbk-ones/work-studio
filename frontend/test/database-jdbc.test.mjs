@@ -75,7 +75,26 @@ test('prefix detection preserves compatible engines, alternate protocols and ins
     assert.deepEqual(parsed.options, expected)
     assert.deepEqual(parseJdbc(formatJdbc(parsed, d), drivers, d), parsed)
   }
-  assert.throws(() => parseJdbc('jdbc:sqlserver://db;applicationName=Test', [{ ...mssql, optionNames: undefined }]), /不支持参数/)
+  assert.deepEqual(parseJdbc('jdbc:sqlserver://db;applicationName=Test', [{ ...mssql, optionNames: undefined }]).options, { applicationName: 'Test' })
+})
+
+test('unlisted JDBC properties keep their spelling through paste, edit and round trip', () => {
+  for (const spelling of ['allowPublicKeyRetrieval', 'allowpublickeyretrieval']) {
+    const parsed = parseJdbc('jdbc:mysql://127.0.0.1:3306/devdb?sslMode=DISABLED&' + spelling + '=true&vendor.My-Flag=a%26b%3D2&cachePrepStmts=true', drivers)
+    assert.deepEqual(parsed.options, { allowPublicKeyRetrieval: 'true', 'vendor.My-Flag': 'a&b=2', cachePrepStmts: 'true' })
+    assert.deepEqual(parseJdbc(formatJdbc(parsed, mysql), drivers), parsed)
+  }
+  const local = { ...driver('generic', 4321, 'vendor'), optionNames: undefined }
+  const address = parseJdbc('jdbc:vendor://db/test?serverMode=Mixed+case', [local])
+  assert.deepEqual(address.options, { serverMode: 'Mixed case' })
+  assert.deepEqual(parseJdbc(formatJdbc(address, local), [local]), address)
+})
+
+test('JDBC limits use the worker property count and UTF-8 byte length, independent of suggestions', () => {
+  const url = 'jdbc:mysql://host/db?' + Array.from({ length: 128 }, (_, i) => 'custom' + i + '=on').join('&')
+  assert.equal(Object.keys(parseJdbc(url, drivers).options).length, 128)
+  assert.throws(() => parseJdbc(url + '&extra=on', drivers), /128/)
+  assert.throws(() => parseJdbc('jdbc:mysql://host/db?myFlag=' + '中'.repeat(171), drivers), /myFlag/)
 })
 
 test('all built-in single-host protocols round trip the database, TLS, port and extra options', () => {
@@ -105,6 +124,9 @@ test('ambiguous endpoints, credentials, injected options and TLS downgrades are 
     'jdbc:postgresql://db/db?sslmode=disable&ssl=true', 'jdbc:postgresql://db,db2/db',
     'jdbc:postgresql://db/db?ApplicationName=hi&applicationname=demo', 'jdbc:postgresql://db/db?badencoding=%f8',
     'jdbc:postgresql://db/db?sslrootcert=abc', 'jdbc:mysql://db/db?__proto__=test',
+    'jdbc:mysql://db/db?extra=one&EXTRA=two', 'jdbc:mysql://db/db?extra=%0Atwo',
+    'jdbc:mysql://db/db?vendor.apiKey=abc', 'jdbc:mysql://db/db?socketFactory=abc',
+    'jdbc:mysql://db/db?autoDeserialize=true', 'jdbc:mysql://db/db?host=remote',
     'jdbc:h2:mem:demo;INIT=bad', 'jdbc:h2:tcp://remote/test', 'jdbc:sqlite:file:test.db?mode=rw',
   ]) assert.throws(() => parseJdbc(value, drivers), value)
 })

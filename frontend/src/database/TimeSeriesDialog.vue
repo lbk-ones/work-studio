@@ -125,14 +125,15 @@ const marks = computed(() => {
     <section class="series-panel">
       <header><ChartLine :size="17" />{{ profile.name }} · {{ table.catalog }}.{{ table.name }} <small>独立只读连接</small></header>
       <div class="row">
-        <label>数值列<select v-model="metric" :disabled="loading"><option v-for="f in layout?.metrics" :key="f">{{ f }}</option></select></label>
-        <label>开始时间<input v-model="begin" type="datetime-local" step="1" :disabled="loading" /></label>
-        <label>结束时间<input v-model="finish" type="datetime-local" step="1" :disabled="loading" /></label>
+        <label>数值列<el-select v-model="metric" :disabled="loading"><el-option v-for="f in layout?.metrics" :key="f" :value="f" :label="f" /></el-select></label>
+        <label>开始时间<el-input v-model="begin" type="datetime-local" step="1" :disabled="loading" /></label>
+        <label>结束时间<el-input v-model="finish" type="datetime-local" step="1" :disabled="loading" /></label>
         <el-button v-if="loading" :disabled="!session" @click="cancel"><Square :size="12" />取消</el-button>
         <el-button v-else type="primary" :disabled="!session || !layout" @click="fetchRange">查询趋势</el-button>
       </div>
       <div class="row quick">
-        <button v-for="hours in [1,6,24,168]" :key="hours" :disabled="loading" @click="recent(hours)">近 {{ hours < 24 ? hours + ' 小时' : hours / 24 + ' 天' }}</button>
+        <el-button v-for="hours in [1,6,24,168]" :key="hours" type="primary" plain :disabled="loading"
+          @click="recent(hours)">近 {{ hours < 24 ? hours + ' 小时' : hours / 24 + ' 天' }}</el-button>
         <span>按本机时区选择，包含开始，不含结束。最多 600 个点、8 组。</span>
       </div>
       <p v-if="issue" role="alert">{{ issue }}</p>
@@ -169,9 +170,7 @@ header { font-weight: 600; margin-bottom: 16px; }
 small,.quick,.axis,.empty { font-weight: 400; color: var(--muted); font-size: 12px; }
 .row { align-items: flex-end; }
 label { display: grid; gap: 5px; font-size: 12px; flex: 1; min-width: 190px; }
-input,select { border: 1px solid var(--line); border-radius: 6px; height: 32px; padding-inline: 6px; max-width: 100%; color: var(--text); }
 .quick,.legend,.axis { align-items: center; margin: 10px 0; }
-.quick button { border: 0; background: #f1f0fe; color: var(--accent-dark); padding: 5px 8px; font-size: 12px; border-radius: 5px; }
 .chart { display: grid; grid-template-columns: auto 1fr; min-height: 200px; margin-top: 12px; }
 .chart div { display: flex; flex-direction: column; justify-content: space-between; max-width: 12ch; overflow: hidden; padding: 6px 2px; font-size: 11px; }
 .chart svg { width: 100%; height: 220px; }

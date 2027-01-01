@@ -22,9 +22,9 @@ function show() {
 </script>
 
 <template>
-  <button class="db-btn query-duration" aria-label="查询耗时明细" :title="'查询耗时明细 · 结果累计执行 ' + duration + ' ms'" @click="show">
+  <el-button class="db-btn query-duration" aria-label="查询耗时明细" :title="'查询耗时明细 · 结果累计执行 ' + duration + ' ms'" @click="show">
     <Activity :size="14" /><span>{{ latest ? formatMs(totalMs(latest)) : duration }} ms</span>
-  </button>
+  </el-button>
   <Modal v-if="open" title="查询耗时明细" wide @close="open = false">
     <div class="query-timing">
       <el-select aria-label="选择查询记录" :model-value="pinned ? samples.indexOf(pinned) : -1"

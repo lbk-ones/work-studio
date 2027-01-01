@@ -77,22 +77,22 @@ onBeforeUnmount(() => { disposed = true; clearTimeout(timer) })
           <DbEngineIcon engine="redis" :size="22" />
           <h2 class="truncate" :title="name">{{ name }}</h2>
           <span v-if="version" class="truncate" :title="version">v{{ version }}</span>
-          <el-tag size="small" type="info" effect="plain">{{ cluster ? 'cluster' : mode === 'sentinel' ? 'sentinel' : 'standalone' }}</el-tag>
-          <el-tag v-if="role" size="small" type="success" effect="light">{{ role }}</el-tag>
+          <el-tag type="info" effect="plain">{{ cluster ? 'cluster' : mode === 'sentinel' ? 'sentinel' : 'standalone' }}</el-tag>
+          <el-tag v-if="role" type="success" effect="light">{{ role }}</el-tag>
         </div>
         <div class="controls">
-          <el-select v-if="cluster && latest" v-model="address" size="small" aria-label="监控节点">
+          <el-select v-if="cluster && latest" v-model="address" aria-label="监控节点">
             <el-option value="" :label="'全部主节点（' + latest.nodes.length + '）'" />
             <el-option v-for="node in latest.nodes" :key="node.node!" :value="node.node!" :label="node.node!" />
           </el-select>
-          <el-select v-model="minutes" size="small" class="range" :disabled="loading || paused" aria-label="历史范围">
+          <el-select v-model="minutes" class="range" :disabled="loading || paused" aria-label="历史范围">
             <el-option v-for="n in [5, 60, 360, 1440, 2880]" :key="n" :value="n" :label="n < 60 ? n + ' 分钟' : n / 60 + ' 小时'" />
           </el-select>
           <span class="status" :class="{ idle: paused, failed: error }">{{ status }}</span>
-          <el-button size="small" title="仅暂停页面更新，后台继续采集" @click="paused = !paused">
+          <el-button title="仅暂停页面更新，后台继续采集" @click="paused = !paused">
             <Play v-if="paused" :size="13" /><Pause v-else :size="13" />{{ paused ? '继续' : '暂停' }}
           </el-button>
-          <el-button size="small" :disabled="loading || !active" @click="refresh(true)">
+          <el-button :disabled="loading || !active" @click="refresh(true)">
             <RefreshCw :size="13" :class="{ 'db-spin': loading }" />刷新
           </el-button>
         </div>

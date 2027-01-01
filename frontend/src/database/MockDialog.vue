@@ -124,10 +124,10 @@ function close() {
         <strong>{{ target }}</strong></div>
       <template v-if="!preview">
         <div class="options">
-          <label>总行数 <el-input-number v-model="rows" size="small" :controls="false" :min="1" :max="10000000" :precision="0" aria-label="总行数" :disabled="busy" /></label>
-          <el-button v-for="n in [10000,1000000,2000000]" :key="n" size="small" type="primary" plain :disabled="busy" @click="rows = n">{{ n / 10000 }} 万</el-button>
-          <label>每批最多 <el-input-number v-model="batch" size="small" class="batch" :controls="false" :min="1" :max="500" :precision="0" aria-label="每批行数" :disabled="busy" /> 行</label>
-          <el-checkbox v-if="policy === 'atomic'" v-model="byBatch" size="small" :disabled="busy">逐批提交</el-checkbox>
+          <label>总行数 <el-input-number v-model="rows" :controls="false" :min="1" :max="10000000" :precision="0" aria-label="总行数" :disabled="busy" /></label>
+          <el-button v-for="n in [10000,1000000,2000000]" :key="n" type="primary" plain :disabled="busy" @click="rows = n">{{ n / 10000 }} 万</el-button>
+          <label>每批最多 <el-input-number v-model="batch" class="batch" :controls="false" :min="1" :max="500" :precision="0" aria-label="每批行数" :disabled="busy" /> 行</label>
+          <el-checkbox v-if="policy === 'atomic'" v-model="byBatch" :disabled="busy">逐批提交</el-checkbox>
         </div>
         <div class="scroll">
           <table>

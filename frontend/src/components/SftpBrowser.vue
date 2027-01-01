@@ -181,35 +181,40 @@ onBeforeUnmount(() => {
     <header>
       <strong class="truncate" :title="native ? host : host + ' · ' + fingerprint">{{ standalone ? host : '远程文件' }}</strong>
       <small :title="native ? '通过 Agent 加密连接管理文件' : undefined">{{ native ? 'WSS' : 'SFTP' }}</small>
-      <button title="新建目录" aria-label="新建目录" :disabled="busy || !directory || drives" @click="startEdit('mkdir')"><FolderPlus :size="16" /></button>
-      <el-button type="primary" plain size="small" :disabled="busy || !directory || drives" @click="send()"><Upload :size="15" />上传</el-button>
-      <button v-if="!standalone" title="收起文件面板" aria-label="收起文件面板" @click="emit('close')"><X :size="16" /></button>
+      <el-button text title="新建目录" aria-label="新建目录" :disabled="busy || !directory || drives"
+        @click="startEdit('mkdir')"><FolderPlus :size="16" /></el-button>
+      <el-button type="primary" plain :disabled="busy || !directory || drives" @click="send()"><Upload :size="15" />上传</el-button>
+      <el-button v-if="!standalone" text title="收起文件面板" aria-label="收起文件面板" @click="emit('close')"><X :size="16" /></el-button>
     </header>
     <form class="navigation-row" @submit.prevent="navigate">
-      <button type="button" :title="native ? 'Agent 工作目录' : '主目录'" :aria-label="native ? 'Agent 工作目录' : '主目录'" :disabled="busy" @click="load('.')"><Home :size="15" /></button>
-      <button v-if="hostFiles" type="button" :title="rootLabel" :aria-label="rootLabel" :disabled="busy || directory === '/'" @click="load('/')"><HardDrive :size="15" /></button>
-      <button type="button" title="上级目录" aria-label="上级目录" :disabled="busy || !directory || directory === '/'" @click="load(parent)"><ArrowUp :size="16" /></button>
-      <el-input v-model="address" size="small" aria-label="远程目录" :disabled="busy" placeholder="输入目录后回车"
+      <el-button text :title="native ? 'Agent 工作目录' : '主目录'" :aria-label="native ? 'Agent 工作目录' : '主目录'"
+        :disabled="busy" @click="load('.')"><Home :size="15" /></el-button>
+      <el-button v-if="hostFiles" text :title="rootLabel" :aria-label="rootLabel"
+        :disabled="busy || directory === '/'" @click="load('/')"><HardDrive :size="15" /></el-button>
+      <el-button text title="上级目录" aria-label="上级目录" :disabled="busy || !directory || directory === '/'"
+        @click="load(parent)"><ArrowUp :size="16" /></el-button>
+      <el-input v-model="address" aria-label="远程目录" :disabled="busy" placeholder="输入目录后回车"
         :title="currentPath" @blur="address = currentPath" @keydown.esc="if (address !== currentPath) { $event.stopPropagation(); address = currentPath }" />
-      <button type="button" title="复制当前目录" aria-label="复制当前目录" :disabled="!directory || drives" @click="copyPath(directory)"><Copy :size="14" /></button>
-      <button type="button" title="刷新" aria-label="刷新" :disabled="busy" @click="load(directory)"><RefreshCw :size="14" /></button>
+      <el-button text title="复制当前目录" aria-label="复制当前目录" :disabled="!directory || drives" @click="copyPath(directory)"><Copy :size="14" /></el-button>
+      <el-button text title="刷新" aria-label="刷新" :disabled="busy" @click="load(directory)"><RefreshCw :size="14" /></el-button>
     </form>
     <div v-if="native && directory && !hostFiles" class="legacy">当前会话仅支持工作目录。请确认 Agent 已升级并重新连接。</div>
     <div class="filter-row">
-      <el-input v-model="filter" size="small" :prefix-icon="Search" clearable placeholder="筛选当前目录" />
-      <el-button size="small" :type="hidden ? 'primary' : 'default'" plain :aria-pressed="hidden" @click="hidden = !hidden"><component :is="hidden ? Eye : EyeOff" :size="14" />隐藏文件</el-button>
+      <el-input v-model="filter" :prefix-icon="Search" clearable placeholder="筛选当前目录" />
+      <el-button :type="hidden ? 'primary' : 'default'" plain :aria-pressed="hidden" @click="hidden = !hidden"><component :is="hidden ? Eye : EyeOff" :size="14" />隐藏文件</el-button>
     </div>
     <div v-if="error" class="issue" role="alert">
       <span>{{ error }}</span>
-      <button aria-label="关闭提示" @click="error = ''"><X :size="14" /></button>
+      <el-button text aria-label="关闭提示" @click="error = ''"><X :size="14" /></el-button>
     </div>
     <div v-if="transfer" class="transfer">
       <div role="status">
         <span class="truncate">{{ transfer.action }} {{ transfer.name }}</span>
         <small>{{ formatBytes(transfer.transferred) }}{{ transfer.total ? ' / ' + formatBytes(transfer.total) : '' }}</small>
-        <el-button size="small" type="primary" link :disabled="transfer.cancelling" @click="cancelTransfer">{{ transfer.cancelling ? '取消中' : '取消' }}</el-button>
+        <el-button type="primary" link :disabled="transfer.cancelling" @click="cancelTransfer">{{ transfer.cancelling ? '取消中' : '取消' }}</el-button>
       </div>
-      <progress :value="transfer.total ? transfer.transferred : undefined" :max="transfer.total || 1"></progress>
+      <el-progress :percentage="transfer.total ? Math.min(100, transfer.transferred * 100 / transfer.total) : 50"
+        :aria-valuetext="transfer.total ? undefined : '传输中'" :indeterminate="!transfer.total" :show-text="false" aria-label="文件传输进度" />
     </div>
     <div class="file-row headings">
       <button v-for="(text, key) in columns" :key="key" :class="key" @click="sort(key)">
@@ -244,9 +249,9 @@ onBeforeUnmount(() => {
     <footer>
       <span>{{ filtered.length }} 项</span>
       <template v-if="pages > 1">
-        <button title="上一页" aria-label="上一页" :disabled="page <= 1" @click="page--"><ChevronLeft :size="15" /></button>
+        <el-button text title="上一页" aria-label="上一页" :disabled="page <= 1" @click="page--"><ChevronLeft :size="15" /></el-button>
         {{ page }} / {{ pages }}
-        <button title="下一页" aria-label="下一页" :disabled="page >= pages" @click="page++"><ChevronRight :size="15" /></button>
+        <el-button text title="下一页" aria-label="下一页" :disabled="page >= pages" @click="page++"><ChevronRight :size="15" /></el-button>
       </template>
     </footer>
     <Modal v-if="edit" :title="titles[edit.kind]" :busy="saving" @close="edit = undefined">
@@ -287,7 +292,7 @@ header small { background: #e4f6ee; color: #177454; padding: 3px 6px; border-rad
 .transfer { padding: 0 12px 6px; }
 .transfer > div > span { margin-right: auto; }
 .transfer small { white-space: nowrap; }
-progress { accent-color: var(--accent); width: 100%; height: 6px; }
+.sftp .ep-button.is-text { padding: 5px; }
 .listing { flex: 1; overflow: auto; min-height: 0; scrollbar-width: thin; }
 .file-row {
   display: grid; align-items: center; column-gap: 8px; min-height: 36px;

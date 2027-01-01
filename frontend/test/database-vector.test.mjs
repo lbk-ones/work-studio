@@ -128,7 +128,7 @@ test('dense search validates dimensions and numbers, uses transient parameters a
   assert.ok(!u.by('查看详情 26'))
   await u.click('选择集合 archive')
   await u.click('相似检索')
-  assert.equal(u.by('查询向量').value,'')
+  assert.equal(u.by('查询向量').props.modelValue,'')
 })
 
 test('vector input rejects nonzero underflow without normalizing negative zero or subnormal components', async t => {

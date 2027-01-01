@@ -42,6 +42,9 @@ const result = shallowRef<DatabaseRowComparisonResult>()
 const columns = shallowRef<Column[]>([])
 const presets = shallowRef<{ label: string; names: string[] }[]>([])
 const keys = ref<string[]>([])
+const keyOptions = computed(() => columns.value.map(f => ({
+  value: f.name, label: f.name + ' · ' + f.type, disabled: keys.value.includes(f.name),
+})))
 const filters = ref<DatabaseRowFilter[]>([])
 const limit = ref(100000)
 const issue = ref(''), status = ref('')
@@ -166,14 +169,12 @@ async function run(type: Job['mode']) {
     }
   }
 }
-function pickPreset(event: Event) {
-  const choice = presets.value[Number((event.target as HTMLSelectElement).value)]
+function pickPreset(index: number) {
+  const choice = presets.value[index]
   if (choice) keys.value = choice.names.slice()
 }
-function addKey(event: Event) {
-  const select = event.target as HTMLSelectElement
-  if (select.value && !keys.value.includes(select.value)) keys.value = [...keys.value, select.value]
-  select.value = ''
+function addKey(name: string) {
+  if (name && !keys.value.includes(name)) keys.value = [...keys.value, name]
 }
 function addFilter() {
   if (keys.value.length && filters.value.length < 12) filters.value.push({ column: keys.value[0], operator: '=', value: '' })
@@ -197,23 +198,21 @@ async function exportSQL(save: boolean) {
     <template v-else>
       <div v-if="columns.length" class="bar">
         <KeyRound :size="14" /><b>比较键</b>
-        <select class="preset" aria-label="选用主键或唯一索引" :value="preset" :disabled="!!mode" @change="pickPreset">
-          <option :value="-1" disabled>自定义唯一键</option>
-          <option v-for="(p, i) in presets" :key="i" :value="i">{{ p.label }}</option>
-        </select>
-        <select class="preset" aria-label="添加键字段" :disabled="!!mode || keys.length >= 32 || keys.length === columns.length" @change="addKey">
-          <option value="">添加键字段…</option>
-          <option v-for="f in columns" :key="f.name" :value="f.name" :disabled="keys.includes(f.name)">{{ f.name }} · {{ f.type }}</option>
-        </select>
-        <button :disabled="!!mode || !keys.length || filters.length >= 12" @click="addFilter"><Filter :size="13" />添加筛选</button>
+        <el-select class="preset" aria-label="选用主键或唯一索引" :model-value="preset" :disabled="!!mode" @change="pickPreset">
+          <el-option :value="-1" disabled label="自定义唯一键" />
+          <el-option v-for="(p, i) in presets" :key="i" :value="i" :label="p.label" />
+        </el-select>
+        <el-select-v2 class="preset" aria-label="添加键字段" filterable placeholder="添加键字段…"
+          :model-value="null" :options="keyOptions" :disabled="!!mode || keys.length >= 32 || keys.length === columns.length" @change="addKey" />
+        <el-button :disabled="!!mode || !keys.length || filters.length >= 12" @click="addFilter"><Filter :size="13" />添加筛选</el-button>
         <label class="right">每表上限
-          <select v-model="limit" aria-label="单表行数上限" :disabled="!!mode">
-            <option v-for="n in counts" :key="n" :value="n">{{ format(n) }} 行</option>
-          </select>
+          <el-select v-model="limit" aria-label="单表行数上限" :disabled="!!mode">
+            <el-option v-for="n in counts" :key="n" :value="n" :label="`${format(n)} 行`" />
+          </el-select>
         </label>
-        <button v-if="!mode" class="run" aria-label="开始数据对比" :disabled="!ready" @click="run('compare')">
+        <el-button v-if="!mode" class="run" type="primary" aria-label="开始数据对比" :disabled="!ready" @click="run('compare')">
           <Play :size="13" />{{ result ? '重新对比' : '开始对比' }}
-        </button>
+        </el-button>
       </div>
       <div v-if="columns.length" class="bar keys">
         <button v-for="name in keys" :key="name" :disabled="!!mode" :aria-label="'移除键字段 ' + name" :title="name" @click="keys = keys.filter(k => k !== name)">
@@ -225,25 +224,26 @@ async function exportSQL(save: boolean) {
       <div v-if="filters.length" class="filters">
         <div v-for="(f, i) in filters" :key="i" class="bar">
           <span>{{ i === 0 ? '双方' : '并且' }}</span>
-          <select v-model="f.column" :aria-label="'筛选字段 ' + (i + 1)" :disabled="!!mode">
-            <option v-for="k in keys" :key="k" :value="k">{{ k }}</option>
-          </select>
-          <select v-model="f.operator" :aria-label="'筛选运算符 ' + (i + 1)" :disabled="!!mode">
-            <option v-for="op in operators" :key="op" :value="op">{{ op }}</option>
-          </select>
-          <input v-model="f.value" :aria-label="'筛选值 ' + (i + 1)" placeholder="输入精确值" :disabled="!!mode" maxlength="4096" autocomplete="off" />
-          <button :aria-label="'移除筛选 ' + (i + 1)" :disabled="!!mode" @click="filters.splice(i, 1)"><X :size="13" /></button>
+          <el-select v-model="f.column" :aria-label="'筛选字段 ' + (i + 1)" :disabled="!!mode">
+            <el-option v-for="k in keys" :key="k" :value="k" :label="k" />
+          </el-select>
+          <el-select v-model="f.operator" :aria-label="'筛选运算符 ' + (i + 1)" :disabled="!!mode">
+            <el-option v-for="op in operators" :key="op" :value="op" :label="op" />
+          </el-select>
+          <el-input v-model="f.value" :aria-label="'筛选值 ' + (i + 1)" placeholder="输入精确值" :disabled="!!mode" maxlength="4096" autocomplete="off" />
+          <el-button :aria-label="'移除筛选 ' + (i + 1)" :disabled="!!mode" @click="filters.splice(i, 1)"><X :size="13" /></el-button>
         </div>
       </div>
       <div v-if="mode" class="bar progress" role="status">
         <LoaderCircle class="spin" :size="15" />
         <b>{{ mode === 'metadata' ? '读取表结构' : progress?.stage || '正在对比' }}</b>
         <span v-if="progress">源端 {{ format(progress.sourceRows) }} 行 · 目标端 {{ format(progress.targetRows) }} 行 · 差异 {{ format(progress.differences) }} 行 · {{ (progress.elapsedMs / 1000).toFixed(1) }} 秒</span>
-        <button class="danger" aria-label="取消数据对比" :disabled="stopping" @click="stop"><Square :size="13" />{{ stopping ? '正在取消…' : '取消' }}</button>
+        <el-button type="danger" plain aria-label="取消数据对比" :disabled="stopping"
+          @click="stop"><Square :size="13" />{{ stopping ? '正在取消…' : '取消' }}</el-button>
       </div>
       <p v-if="issue" class="danger" role="alert">{{ issue }}</p>
       <p v-if="status" role="status">{{ status }}</p>
-      <div v-if="!mode && !columns.length"><button @click="run('metadata')">重新读取字段</button></div>
+      <div v-if="!mode && !columns.length"><el-button @click="run('metadata')">重新读取字段</el-button></div>
       <div v-else-if="!mode && !result && !issue" class="hint">
         <b>只读核对两端可见数据</b>
         <p>同名字段逐项比较。大表建议按键筛选，任一端超出上限即停止。</p>
@@ -259,16 +259,16 @@ async function exportSQL(save: boolean) {
         </div>
         <template v-if="result.sourceOnly + result.different + result.targetOnly">
           <div class="bar">
-            <button :aria-pressed="view === 'rows'" @click="view = 'rows'">差异样本</button>
-            <button v-if="result.sql" :aria-pressed="view === 'writes'" @click="view = 'writes'">新增与更新 SQL</button>
-            <button v-if="result.deletes" class="danger" :aria-pressed="view === 'deletes'" @click="view = 'deletes'">单独审核删除 SQL</button>
-            <select v-if="view === 'rows'" class="right" v-model="kind" aria-label="样本类型">
-              <option value="">全部样本</option>
-              <option v-for="(label, key) in kinds" :key="key" :value="key">{{ label }}</option>
-            </select>
+            <el-button :aria-pressed="view === 'rows'" @click="view = 'rows'">差异样本</el-button>
+            <el-button v-if="result.sql" :aria-pressed="view === 'writes'" @click="view = 'writes'">新增与更新 SQL</el-button>
+            <el-button v-if="result.deletes" class="danger" :aria-pressed="view === 'deletes'" @click="view = 'deletes'">单独审核删除 SQL</el-button>
+            <el-select v-if="view === 'rows'" class="right" v-model="kind" aria-label="样本类型">
+              <el-option value="" label="全部样本" />
+              <el-option v-for="(label, key) in kinds" :key="key" :value="key" :label="label" />
+            </el-select>
             <template v-if="sql">
-              <button class="right" @click="exportSQL(false)"><Copy :size="13" />复制 SQL</button>
-              <button @click="exportSQL(true)"><Download :size="13" />另存 SQL</button>
+              <el-button class="right" @click="exportSQL(false)"><Copy :size="13" />复制 SQL</el-button>
+              <el-button @click="exportSQL(true)"><Download :size="13" />另存 SQL</el-button>
             </template>
           </div>
           <p v-if="result.sqlDisabled" class="caution">{{ result.sqlDisabled }}</p>
@@ -300,7 +300,7 @@ async function exportSQL(save: boolean) {
           <template v-else-if="sql">
             <p class="caution"><b v-if="production" class="danger">生产环境 · </b>目标 {{ targetName }}。只生成 SQL，请在事务中逐条审核，影响行数不为 1 时回滚并重新对比。</p>
             <p v-if="view === 'deletes'" class="danger">将删除仅在目标表范围内可见的 {{ format(result.targetOnly) }} 行。请先检查两端权限、并发写入和级联影响。</p>
-            <textarea readonly wrap="off" spellcheck="false" :value="sql" aria-label="待审核 SQL" />
+            <el-input type="textarea" readonly wrap="off" spellcheck="false" :model-value="sql" aria-label="待审核 SQL" />
           </template>
         </template>
         <p v-else class="hint">所选范围内两端可见数据一致。</p>
@@ -312,23 +312,21 @@ async function exportSQL(save: boolean) {
 <style scoped>
 .data-compare { display: flex; flex-direction: column; gap: 10px; font-size: 12px; color: var(--muted); min-width: 0; }
 .data-compare > * { flex: none; }
-.bar, button, label { display: flex; align-items: center; gap: 7px; }
+.bar, .items button, .keys button, label { display: flex; align-items: center; gap: 7px; }
 .bar { flex-wrap: wrap; }
 .bar > b, .detail > b { color: var(--text); }
-button, input, select, textarea { color: var(--text); background: var(--surface); font: inherit; border: 1px solid var(--line); border-radius: 6px; padding: 6px 9px; min-width: 0; }
-button, select { cursor: pointer; }
-button:disabled, select:disabled, input:disabled { cursor: default; opacity: .55; }
-button:hover:not(:disabled), button[aria-pressed=true] { background: #f1efff; border-color: #cdc6f8; color: var(--accent-dark); }
-.run { background: var(--accent); border-color: var(--accent); color: white; }
+.items button, .keys button { color: var(--text); background: var(--surface); font: inherit; border: 1px solid var(--line); border-radius: 6px; padding: 6px 9px; min-width: 0; }
+.keys button:hover:enabled, .items button:hover, button[aria-pressed=true] { background: #f1efff; border-color: #cdc6f8; color: var(--accent-dark); }
 .run:hover:not(:disabled) { background: var(--accent-dark); color: white; }
-.preset { max-width: 180px; }
+.ep-select { width: 130px; }
+.preset { width: 180px; }
 .keys button { background: #f3f2ff; color: var(--accent-dark); padding: 4px 7px; max-width: 200px; }
 .keys button span, .items button span { text-overflow: ellipsis; white-space: nowrap; overflow: hidden; }
 .keys button svg { flex-shrink: 0; }
 .right { margin-left: auto; }
 .filters { display: grid; gap: 7px; border-radius: 7px; padding: 9px; background: var(--canvas); max-height: 150px; overflow: auto; }
-.filters select { max-width: 190px; }
-.filters input { flex: 1; }
+.filters .ep-select { width: min(190px, 24%); }
+.filters .ep-input { flex: 1 1 120px; }
 p { margin: 0; overflow-wrap: anywhere; line-height: 1.6; }
 .hint, .progress { text-align: center; padding: 22px 10px; line-height: 1.65; }
 .progress { justify-content: center; }
@@ -351,7 +349,7 @@ th { position: sticky; top: -12px; background: var(--canvas); }
 th:first-child { width: 23%; }
 td { font: 12px/1.5 Consolas, monospace; color: var(--text); white-space: pre-wrap; }
 td em, td small { color: var(--muted); }
-textarea { resize: vertical; font: 12px/1.6 Consolas, monospace; width: 100%; box-sizing: border-box; min-height: 130px; height: clamp(220px, 32dvh, 410px); background: var(--canvas); }
+:deep(.ep-textarea__inner) { resize: vertical; font: 12px/1.6 Consolas, monospace; width: 100%; box-sizing: border-box; min-height: 130px; height: clamp(220px, 32dvh, 410px); background: var(--canvas); }
 @media (max-width: 760px) {
   .results { grid-template-columns: minmax(0, 1fr); height: auto; }
   .items { max-height: 140px; }

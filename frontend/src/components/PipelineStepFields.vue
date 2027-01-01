@@ -79,11 +79,11 @@ function updateStepSetting(key: string, value: string) {
             :class="{ 'tool-option-with-status': showToolStatus }">
             <span>{{ tool.label }}</span>
             <div v-if="showToolStatus" class="tool-option-status">
-              <el-tag :type="localToolNames.has(tool.name) ? 'success' : 'danger'" size="small" effect="dark">
+              <el-tag :type="localToolNames.has(tool.name) ? 'success' : 'danger'" effect="dark">
                 本机{{ localToolNames.has(tool.name) ? '可用' : '未检测到' }}
               </el-tag>
-              <el-tag v-if="agentToolNames === null" type="info" size="small" effect="dark">Agent 状态未知</el-tag>
-              <el-tag v-else-if="agentToolNames" :type="agentToolNames.has(tool.name) ? 'success' : 'danger'" size="small" effect="dark">
+              <el-tag v-if="agentToolNames === null" type="info" effect="dark">Agent 状态未知</el-tag>
+              <el-tag v-else-if="agentToolNames" :type="agentToolNames.has(tool.name) ? 'success' : 'danger'" effect="dark">
                 Agent {{ agentToolNames.has(tool.name) ? '可用' : '未检测到' }}
               </el-tag>
             </div>

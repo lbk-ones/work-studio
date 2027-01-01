@@ -53,7 +53,7 @@ function openEditor() {
       <p v-if="notice" class="warning" role="status">{{ notice }}</p>
       <div class="heading">
         <b>DDL 预览</b>
-        <el-checkbox v-if="result.comments" v-model="nativeComments" size="small">附加 COMMENT ON 语句</el-checkbox>
+        <el-checkbox v-if="result.comments" v-model="nativeComments">附加 COMMENT ON 语句</el-checkbox>
       </div>
       <pre v-if="result.sql" tabindex="0" aria-label="视图 DDL 预览"><code>{{ result.sql }}</code></pre>
       <p v-if="result.issue || copyIssue" class="issue" role="alert">{{ result.issue || copyIssue }}</p>

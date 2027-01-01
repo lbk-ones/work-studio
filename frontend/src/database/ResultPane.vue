@@ -133,9 +133,9 @@ watch(() => result.value?.id, () => {
 <template>
   <section ref="pane" class="results" :class="{ contracted: collapsed, compact }">
     <div class="result-head">
-      <button v-if="editorTitle" class="db-btn back-editor" :disabled="gridBusy"
+      <el-button v-if="editorTitle" class="db-btn back-editor" :disabled="gridBusy"
         :title="'返回编辑器「' + editorTitle + '」 (' + alt + ' + ←)'" :aria-label="'返回编辑器 ' + editorTitle"
-        @click="emit('back')"><ArrowLeft :size="14" />返回编辑器</button>
+        @click="emit('back')"><ArrowLeft :size="14" />返回编辑器</el-button>
       <div v-if="result" ref="strip" class="result-strip" role="tablist" aria-label="执行结果">
         <div v-for="(item, i) in tab.results" :key="item.id" role="tab" tabindex="0"
           :class="{ failed: item.error }" :title="item.messages ? '查看语句执行记录' : item.sql.slice(0, 600)" :aria-selected="i === tab.selected"
@@ -149,23 +149,23 @@ watch(() => result.value?.id, () => {
       </div>
       <span v-else class="result-label"><Table2 :size="14" />查询结果</span>
       <el-dropdown v-if="references.length > 1" trigger="click" :disabled="blocked">
-        <button class="db-btn" :disabled="blocked"><ListTree :size="14" />查看结构<ChevronDown :size="12" /></button>
+        <el-button class="db-btn" :disabled="blocked"><ListTree :size="14" />查看结构<ChevronDown :size="12" /></el-button>
         <template #dropdown>
           <el-dropdown-menu>
             <el-dropdown-item v-for="path in references" :key="JSON.stringify(path)" @click="emit('structure', path)">{{ path.join('.') }}</el-dropdown-item>
           </el-dropdown-menu>
         </template>
       </el-dropdown>
-      <button v-else-if="tab.table || references.length" class="db-btn" :disabled="blocked" title="查看结构"
-        @click="emit('structure', references[0])"><ListTree :size="14" />查看结构</button>
-      <button v-if="tab.table || references.length" class="db-btn" :disabled="blocked || busy" title="在对象浏览器中定位" aria-label="定位结果表"
-        @click="emit('locate')"><LocateFixed :size="14" /></button>
-      <button v-if="tab.table && ['tdengine','iotdb'].includes(seriesEngine)" type="button" class="db-btn"
-        :disabled="blocked || busy" @click="showSeries = true">时序趋势</button>
+      <el-button v-else-if="tab.table || references.length" class="db-btn" :disabled="blocked" title="查看结构"
+        @click="emit('structure', references[0])"><ListTree :size="14" />查看结构</el-button>
+      <el-button v-if="tab.table || references.length" class="db-btn" :disabled="blocked || busy" title="在对象浏览器中定位" aria-label="定位结果表"
+        @click="emit('locate')"><LocateFixed :size="14" /></el-button>
+      <el-button v-if="tab.table && ['tdengine','iotdb'].includes(seriesEngine)" class="db-btn"
+        :disabled="blocked || busy" @click="showSeries = true">时序趋势</el-button>
       <span class="fill" />
-      <button v-if="isPlan" class="db-btn" :disabled="gridBusy" :aria-pressed="rawPlan" @click="rawPlan = !rawPlan">
+      <el-button v-if="isPlan" class="db-btn" :disabled="gridBusy" :aria-pressed="rawPlan" @click="rawPlan = !rawPlan">
         <ListTree :size="14" />{{ rawPlan ? '查看计划树' : '原始结果' }}
-      </button>
+      </el-button>
       <div v-if="result" class="timing">
         <span v-if="result.pages[0]?.number > 1" title="较早的结果页已从缓存中清理">缓存自第 {{ result.pages[0].number }} 页</span>
         <span v-if="data?.columns.length">{{ data.columns.length }} 列</span>
@@ -176,17 +176,17 @@ watch(() => result.value?.id, () => {
       <RefreshControl v-if="refreshResult && result?.refresh && data?.columns.length && !changedDialect && !collapsed && active"
         ref="refreshControl" :key="result.id" :active="active" :result="result" :tab="tab" :session="session" :refresh="refreshResult"
         :busy="busy" :cancelled="cancelled" :editing="!!grid?.editing" />
-      <button v-if="tab.kind === 'table' && baseTable(tab.table) && !session.profile.readOnly && !session.connection.readOnly"
+      <el-button v-if="tab.kind === 'table' && baseTable(tab.table) && !session.profile.readOnly && !session.connection.readOnly"
         class="db-btn" :disabled="blocked || busy" title="批量生成模拟数据，预览后确认写入" aria-label="插入 Mock 数据" @click="emit('mock')">
         <DatabaseZap :size="14" />Mock 数据
-      </button>
+      </el-button>
       <template v-if="tab.kind === 'query'">
-        <button class="db-btn" :title="fullscreen ? '还原布局' : '最大化结果'" aria-label="切换最大化结果" @click="emit('fullscreen')">
+        <el-button class="db-btn" :title="fullscreen ? '还原布局' : '最大化结果'" aria-label="切换最大化结果" @click="emit('fullscreen')">
           <Minimize2 v-if="fullscreen" :size="13" /><Maximize2 v-else :size="13" />
-        </button>
-          <button class="db-btn" :title="collapsed ? '展开结果' : '收起结果'" aria-label="切换展开结果" :aria-expanded="!collapsed" @click="emit('collapse')">
+        </el-button>
+          <el-button class="db-btn" :title="collapsed ? '展开结果' : '收起结果'" aria-label="切换展开结果" :aria-expanded="!collapsed" @click="emit('collapse')">
           <ChevronUp v-if="collapsed" :size="14" /><ChevronDown v-else :size="14" />
-        </button>
+        </el-button>
       </template>
     </div>
 
@@ -249,7 +249,7 @@ watch(() => result.value?.id, () => {
 .result-label, .timing, .result-strip, .result-strip > div { display: flex; align-items: center; gap: 5px; white-space: nowrap; }
 .result-label, .result-strip { min-width: 0; }
 .result-strip { min-width: 56px; }
-.result-head .back-editor { background: #efecfe; color: var(--accent-dark); height: 24px; margin-right: 2px; }
+.result-head .back-editor { background: #efecfe; color: var(--accent-dark); margin-right: 2px; }
 .fill { flex: 1; }
 .result-head { overflow-x: auto; scrollbar-width: none; }
 .result-head > :not(.result-strip, .fill) { flex: none; }
@@ -266,7 +266,6 @@ watch(() => result.value?.id, () => {
 .timing { flex-shrink: 0; color: var(--muted); font-size: 11px; padding-right: 5px; }
 .timing span { padding-right: 8px; margin-right: 4px; border-right: 1px solid #d8dbe8; }
 .grid-host { flex: 1; min-width: 0; min-height: 0; display: grid; grid-template-rows: minmax(0, 1fr); grid-template-columns: minmax(0, 1fr); overflow: hidden; }
-.contracted .result-head, .compact .result-head { height: 28px; }
 .contracted .result-head { border-bottom: 0; }
 .compact .grid-host { overflow-y: auto; }
 .result-warning { white-space: pre-wrap; overflow: auto; max-height: 30%; padding: 5px 11px; color: #9c6715; background: #fff7e5; font-size: 11px; }

@@ -71,16 +71,16 @@ function inspect(node: GraphItem) {
         </g>
       </svg>
       <div class="zoom">
-        <button class="db-btn" type="button" aria-label="缩小关系图" @click="zoom(-1)"><Minus :size="14" /></button>
+        <el-button class="db-btn" aria-label="缩小关系图" @click="zoom(-1)"><Minus :size="14" /></el-button>
         <span>{{ Math.round(scale*100) }}%</span>
-        <button class="db-btn" type="button" aria-label="放大关系图" @click="zoom(1)"><Plus :size="14" /></button>
-        <button class="db-btn" type="button" aria-label="重置视图" @click="reset"><Crosshair :size="14" /></button>
+        <el-button class="db-btn" aria-label="放大关系图" @click="zoom(1)"><Plus :size="14" /></el-button>
+        <el-button class="db-btn" aria-label="重置视图" @click="reset"><Crosshair :size="14" /></el-button>
       </div>
     </div>
     <aside v-if="chosen" aria-label="图对象属性">
       <strong>{{ chosen.caption }}</strong>
       <p>{{ chosen.kind==='node'?'节点':'关系' }} · {{ chosen.labels.join(' / ') || '无标签' }}</p>
-      <button v-if="chosen.kind==='node'" type="button" class="db-btn nearby" :disabled="busy" @click="inspect(chosen)"><Share2 :size="13" />查看相邻节点</button>
+      <el-button v-if="chosen.kind==='node'" class="db-btn nearby" :disabled="busy" @click="inspect(chosen)"><Share2 :size="13" />查看相邻节点</el-button>
       <dl>
         <dt>元素 ID</dt><dd>{{ chosen.id }}</dd>
         <template v-if="chosen.kind==='edge'">

@@ -55,7 +55,7 @@ async function save() {
       <header>
         <DbEngineIcon :engine="engine" :size="30" />
         <div><strong>{{ profile.name }}</strong><small>{{ connectionEngineName(profile) }} · {{ location }}</small></div>
-        <el-button v-if="!editing" type="primary" plain size="small" @click="edit"><Pencil :size="14" />编辑名称和分组</el-button>
+        <el-button v-if="!editing" type="primary" plain @click="edit"><Pencil :size="14" />编辑名称和分组</el-button>
       </header>
       <form v-if="editing" @submit.prevent="save">
         <label>连接名称<el-input ref="nameInput" v-model="name" aria-label="连接名称" :disabled="saving" maxlength="200" /></label>

@@ -13,9 +13,9 @@ function update(job: RefreshJob, seconds: number | null | undefined) {
 </script>
 
 <template>
-  <button class="db-btn tasks" :class="{ picked: count }" aria-label="定时任务" title="查看或管理定时刷新" @click="open = true">
+  <el-button class="db-btn tasks" :class="{ picked: count }" aria-label="定时任务" title="查看或管理定时刷新" @click="open = true">
     <ListChecks :size="15" />定时任务 <b v-if="count">{{ count }}</b>
-  </button>
+  </el-button>
   <Modal v-if="open" title="定时刷新任务" width="min(760px, calc(100vw - 36px))" @close="open = false">
     <div class="db-refresh-dialog">
       <p>汇总本地与 Agent 数据库的任务。仅当前结果可持续刷新，离开后需手动重新启用。</p>
@@ -29,15 +29,15 @@ function update(job: RefreshJob, seconds: number | null | undefined) {
         <span class="state">{{ stateLabels[job.state] }}</span>
         <label v-if="job.state !== 'stopped'">
           <el-input-number :model-value="job.seconds" :min="1" :max="86400" :precision="0" :value-on-clear="job.seconds"
-            size="small" :controls="false" aria-label="调整间隔秒数" @change="update(job, $event)"
+            :controls="false" aria-label="调整间隔秒数" @change="update(job, $event)"
             @keydown.enter="($event.target as HTMLInputElement).blur()" /> 秒
         </label>
         <span v-else>{{ job.seconds }} 秒</span>
         <div v-if="job.state !== 'stopped'" class="controls">
-          <el-button size="small" type="primary" link :disabled="job.state === 'running'" @click="manager.runNow(job)">立即刷新</el-button>
-          <el-button size="small" type="primary" link v-if="job.state === 'paused' || job.state === 'failed'" @click="manager.resume(job)">恢复</el-button>
-          <el-button size="small" type="primary" link v-else @click="manager.pause(job)">暂停</el-button>
-          <el-button size="small" type="danger" link @click="manager.stop(job)">停止</el-button>
+          <el-button type="primary" link :disabled="job.state === 'running'" @click="manager.runNow(job)">立即刷新</el-button>
+          <el-button type="primary" link v-if="job.state === 'paused' || job.state === 'failed'" @click="manager.resume(job)">恢复</el-button>
+          <el-button type="primary" link v-else @click="manager.pause(job)">暂停</el-button>
+          <el-button type="danger" link @click="manager.stop(job)">停止</el-button>
         </div>
       </article>
     </div>

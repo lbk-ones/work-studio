@@ -228,7 +228,7 @@ test('generation requires a preview and fresh consent, excludes unselected conte
 test('column loading is manual, isolated from a busy transaction and uses individual name and type checkboxes', async t => {
   const ui = await assistant(t, { blocked: true, selection: "SELECT id FROM invoices WHERE status = 'private-row' -- private-comment" })
   await ui.click('优化选区')
-  assert.doesNotMatch(ui.el('待发送的 SQL 选区').value, /private/)
+  assert.doesNotMatch(ui.el('待发送的 SQL 选区').props.modelValue, /private/)
   await ui.change('附加 SQL 方言', true)
   await ui.click('选择表和字段')
   assert.equal(ui.el('添加表 private_db / private_schema / view'), undefined)

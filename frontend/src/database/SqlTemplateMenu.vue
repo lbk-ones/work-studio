@@ -15,10 +15,10 @@ const title = computed(() => {
 
 <template>
   <ElDropdown v-if="items.length" trigger="click" placement="bottom-start" :max-height="336" :disabled="disabled">
-    <button type="button" class="db-btn" :disabled="disabled" :title="title"
+    <el-button class="db-btn" :disabled="disabled" :title="title"
       :aria-label="native ? '命令模板' : 'SQL 模板'">
       <PanelsTopLeft :size="14" /><span class="label">模板</span>
-    </button>
+    </el-button>
     <template #dropdown>
       <ElDropdownMenu>
         <ElDropdownItem v-if="target" disabled>

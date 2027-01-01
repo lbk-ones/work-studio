@@ -49,6 +49,7 @@ const strongPassword = computed(() => {
 const portableReady = computed(() => !blocked.value && strongPassword.value && (detail.value === 'import' ||
   detail.value === 'export' && !!archive.value && password.value === repeat.value))
 const definition = shallowRef<DatabaseBackupDefinition>(), index = ref(0)
+const tableOptions = computed(() => definition.value?.tables?.map((label, value) => ({ label, value })) ?? [])
 const targetId = ref(''), destination = ref(''), createMissing = ref(false)
 const targets = computed(() => supported.value.filter(p => !p.readOnly && profileEngine(p) === archive.value?.engine))
 const target = computed(() => targets.value.find(p => p.id === targetId.value))
@@ -65,8 +66,6 @@ const ready = computed(() => !blocked.value && !!review.value && !expired.value 
 const actions: Record<string,string> = { backup: '备份', verify: '校验', preview: '恢复预检', restore: '恢复', import: '导入便携备份', export: '导出便携备份' }
 const statuses: Record<string,string> = { success: '完成', running: '进行中', failed: '失败', cancelled: '已取消',
   uncertain: '提交状态未知', interrupted: '异常中断', corrupt: '校验失败' }
-const value = (e: Event) => (e.target as HTMLInputElement).value
-const checked = (e: Event) => (e.target as HTMLInputElement).checked
 const caption = (p: Profile) => [p.production ? '生产' : '', p.name, engineNames[profileEngine(p)],
   p.agentId === localDatabaseID ? '本机' : props.agents.get(p.agentId) || p.agentId, p.readOnly ? '只读' : ''].filter(Boolean).join(' · ')
 const isPg = (p?: Profile) => !!p && profileEngine(p) === 'postgresql'
@@ -229,9 +228,9 @@ function removeArchive() {
 <template>
   <section class="backup">
     <header class="row">
-      <button v-for="m in modes" :key="m.key" type="button" :disabled="pending" :aria-pressed="mode === m.key"
-        @click="switchMode(m.key)"><component :is="m.icon" :size="14" />{{ m.title }}</button>
-      <button class="end" type="button" :disabled="pending" aria-label="刷新任务" @click="refresh"><RefreshCw :size="13" />刷新</button>
+      <el-button v-for="m in modes" :key="m.key" :disabled="pending" :aria-pressed="mode === m.key"
+        @click="switchMode(m.key)"><component :is="m.icon" :size="14" />{{ m.title }}</el-button>
+      <el-button class="end" :disabled="pending" aria-label="刷新任务" @click="refresh"><RefreshCw :size="13" />刷新</el-button>
     </header>
     <p v-if="error || readError || state?.problem" role="alert">{{ error || readError || state?.problem }}</p>
     <p v-if="!state && !readError" role="status">读取本机记录…</p>
@@ -239,11 +238,12 @@ function removeArchive() {
       <div class="row">
         <strong>{{ summary(active) }}</strong>
         <span>{{ active.phase }} {{ active.table }}</span>
-        <button class="end danger" :disabled="pending || cancelling === active.id" @click="cancel(active.id)">
+        <el-button class="end" type="danger" plain :disabled="pending || cancelling === active.id" @click="cancel(active.id)">
           {{ cancelling === active.id ? '取消中…' : '取消任务' }}
-        </button>
+        </el-button>
       </div>
-      <progress :max="active.total || 1" :value="active.total ? active.tables : undefined" />
+      <el-progress :percentage="active.total ? Math.min(100, 100 * active.tables / active.total) : 50"
+        :aria-valuetext="active.total ? undefined : '处理中'" :indeterminate="!active.total" :show-text="false" aria-label="备份任务进度" />
       <small>{{ active.tables }} / {{ active.total || '…' }} 表 · {{ active.rows.toLocaleString() }} 行 · {{ size(active.bytes) }} ·
         {{ active.action === 'restore' ? '取消后请核对提交状态，MySQL 已创建的表可能保留。' : '关闭面板后任务仍在本机运行。' }}</small>
     </section>
@@ -253,28 +253,29 @@ function removeArchive() {
         <section class="box form">
           <div class="row">
             <label class="grow">源连接
-              <select aria-label="源连接" :value="sourceId" :disabled="pending" @change="sourceId = value($event)">
-                <option value="">选择 MySQL 或 PostgreSQL</option>
-                <option v-for="p in supported" :key="p.id" :value="p.id">{{ caption(p) }}</option>
-              </select>
+              <el-select aria-label="源连接" v-model="sourceId" :disabled="pending">
+                <el-option value="" label="选择 MySQL 或 PostgreSQL" />
+                <el-option v-for="p in supported" :key="p.id" :value="p.id" :label="caption(p)" />
+              </el-select>
             </label>
             <label>{{ isPg(source) ? '模式' : '数据库' }}
-              <input aria-label="源范围" :value="scope" :disabled="pending || !source" @input="scope = value($event)" />
+              <el-input aria-label="源范围" v-model="scope" :disabled="pending || !source" />
             </label>
           </div>
           <label>指定表（可选）
-            <textarea aria-label="指定表" rows="4" :disabled="pending || !source" :value="names"
-              placeholder="每行一个原始表名，不含库名或引号。留空备份范围内全部可见的普通表。" @input="names = value($event)" />
+            <el-input type="textarea" aria-label="指定表" :rows="4" :disabled="pending || !source" v-model="names"
+              placeholder="每行一个原始表名，不含库名或引号。留空备份范围内全部可见的普通表。" />
           </label>
           <p v-if="source && scope.trim() && !valid" role="alert">请移除重复表名，最多 500 张表。</p>
           <div v-if="mode === 'schedule'" class="row">
-            <label>本机每日时间<input type="time" aria-label="本机每日时间" :value="at" :disabled="pending" @input="at = value($event)" /></label>
-            <label>保留份数<input type="number" aria-label="保留份数" min="1" max="30" :value="keep" :disabled="pending" @input="keep = Number(value($event))" /></label>
+            <label>本机每日时间<el-input type="time" aria-label="本机每日时间" v-model="at" :disabled="pending" /></label>
+            <label>保留份数<el-input type="number" class="number-field" aria-label="保留份数" :min="1" :max="30" v-model.number="keep" :disabled="pending" /></label>
           </div>
           <div class="row">
             <small>{{ tables.length ? '指定 ' + tables.length + ' 张表' : '全部可见普通表' }}</small>
-            <button v-if="mode === 'backup'" class="primary end" :disabled="blocked || !valid" @click="start('backup')">开始备份</button>
-            <button v-else class="primary end" :disabled="blocked || !valid || !at || !Number.isInteger(keep) || keep < 1 || keep > 30" @click="addSchedule">创建每日计划</button>
+            <el-button v-if="mode === 'backup'" type="primary" class="end" :disabled="blocked || !valid" @click="start('backup')">开始备份</el-button>
+            <el-button v-else type="primary" class="end"
+              :disabled="blocked || !valid || !at || !Number.isInteger(keep) || keep < 1 || keep > 30" @click="addSchedule">创建每日计划</el-button>
           </div>
         </section>
         <aside class="box form">
@@ -293,10 +294,10 @@ function removeArchive() {
           </div>
           <span>每日 {{ plan.at }} · 保留 {{ plan.keep }} 份<br /><small>下次 {{ date(plan.next) }}</small></span>
           <template v-if="removing === plan.id">
-            <button class="danger" :disabled="pending" @click="dispatch(() => api.DatabaseBackupScheduleRemove(plan.id))">确认移除计划</button>
-            <button @click="removing = ''">返回</button>
+            <el-button type="danger" plain :disabled="pending" @click="dispatch(() => api.DatabaseBackupScheduleRemove(plan.id))">确认移除计划</el-button>
+            <el-button @click="removing = ''">返回</el-button>
           </template>
-          <button v-else :disabled="pending" @click="removing = plan.id">移除计划</button>
+          <el-button v-else :disabled="pending" @click="removing = plan.id">移除计划</el-button>
         </div>
         <p v-if="!schedules.length">尚无每日计划。</p>
       </template>
@@ -307,23 +308,23 @@ function removeArchive() {
         <div class="row">
           <strong>{{ actions[detail] }}</strong>
           <span v-if="archive">{{ summary(archive) }} · {{ date(archive.started) }} · {{ archive.rows.toLocaleString() }} 行</span>
-          <button class="end" :disabled="pending" @click="clearDetail">收起</button>
+          <el-button class="end" :disabled="pending" @click="clearDetail">收起</el-button>
         </div>
         <p v-if="detail === 'export'">另存为加密的 .wsbp 文件（最多 16 GiB），包含支持的表结构和数据，不含连接配置、工作区密钥或原始 DDL。不会覆盖已有文件。</p>
         <p v-else>只选择可信的 .wsbp 文件。导入将离线校验并加密保存为本机新备份，不连接数据库，不修改现有备份和计划。</p>
         <p class="warning">便携备份只支持已建好的同引擎同构空表。序列和自增值按目标状态与实际数据处理，不保留源端计数器。</p>
         <div class="row">
           <label class="grow">独立口令
-            <input type="password" aria-label="便携备份口令" autocomplete="new-password" spellcheck="false" :value="password"
-              :disabled="blocked" @input="password = value($event)" />
+            <el-input type="password" aria-label="便携备份口令" autocomplete="new-password" spellcheck="false" v-model="password"
+              :disabled="blocked" />
           </label>
           <label v-if="detail === 'export'" class="grow">再次输入
-            <input type="password" aria-label="再次输入口令" autocomplete="new-password" spellcheck="false" :value="repeat"
-              :disabled="blocked" @input="repeat = value($event)" />
+            <el-input type="password" aria-label="再次输入口令" autocomplete="new-password" spellcheck="false" v-model="repeat"
+              :disabled="blocked" />
           </label>
-          <button class="primary" :disabled="!portableReady" @click="transfer">
+          <el-button type="primary" :disabled="!portableReady" @click="transfer">
             {{ detail === 'export' ? '选择位置并导出' : '选择文件并导入' }}
-          </button>
+          </el-button>
         </div>
         <small>使用 16 至 256 个可见字符，包含大写、小写、数字、其他文字和符号中的至少三类，且至少有 8 个不同字符。请勿复用数据库密码。口令无法找回，务必另行保管。</small>
         <p v-if="detail === 'export' && repeat && repeat !== password" role="alert">两次输入的口令不一致。</p>
@@ -332,38 +333,35 @@ function removeArchive() {
         <div class="row">
           <strong>{{ detail === 'delete' ? '删除本机备份' : detail === 'restore' ? '恢复到空表' : '源表定义' }}</strong>
           <span>{{ summary(archive) }} · {{ date(archive.started) }} · {{ archive.rows.toLocaleString() }} 行</span>
-          <button class="end" :disabled="pending" @click="clearDetail">收起</button>
+          <el-button class="end" :disabled="pending" @click="clearDetail">收起</el-button>
         </div>
         <small>{{ archive.id }}.wsbak · SHA-256 {{ archive.sha256 }}</small>
         <template v-if="detail === 'definition'">
           <div v-if="definition" class="row">
-            <select aria-label="查看备份表" :disabled="pending" :value="index" @change="loadDefinition(Number(value($event)))">
-              <option v-for="(table,i) in definition.tables" :key="table" :value="i">{{ table }}</option>
-            </select>
+            <el-select-v2 filterable :options="tableOptions" aria-label="查看备份表" :disabled="pending" :model-value="index" @change="loadDefinition" />
             <small>{{ archive.action === 'import' ? '由结构信息重建的定义' : '原始定义' }}仅供参考，系统不会执行。此处只验证结构块。</small>
           </div>
           <pre v-if="definition">{{ definition.ddl || '没有可显示的定义' }}</pre>
         </template>
         <div v-else-if="detail === 'delete'" class="row">
           <label class="danger">永久删除此文件，输入 {{ archive.id.slice(0, 8) }} 确认
-            <input aria-label="删除确认" autocomplete="off" :value="deleting" :disabled="pending" @input="deleting = value($event)" />
+            <el-input aria-label="删除确认" autocomplete="off" v-model="deleting" :disabled="pending" />
           </label>
-          <button class="danger" :disabled="blocked || deleting !== archive.id.slice(0,8)" @click="removeArchive">永久删除</button>
+          <el-button type="danger" plain :disabled="blocked || deleting !== archive.id.slice(0,8)" @click="removeArchive">永久删除</el-button>
         </div>
         <template v-else>
           <div class="row">
             <label class="grow">目标连接
-              <select aria-label="目标连接" :disabled="blocked" :value="targetId" @change="targetId = value($event)">
-                <option value="">选择同引擎可写连接</option>
-                <option v-for="p in targets" :key="p.id" :value="p.id">{{ caption(p) }}</option>
-              </select>
+              <el-select aria-label="目标连接" :disabled="blocked" v-model="targetId">
+                <el-option value="" label="选择同引擎可写连接" />
+                <el-option v-for="p in targets" :key="p.id" :value="p.id" :label="caption(p)" />
+              </el-select>
             </label>
             <label>{{ archive.engine === 'postgresql' ? '目标模式' : '目标数据库' }}
-              <input aria-label="目标范围" :disabled="blocked || !target" :value="destination" @input="destination = value($event)" />
+              <el-input aria-label="目标范围" :disabled="blocked || !target" v-model="destination" />
             </label>
-            <label class="check"><input type="checkbox" aria-label="创建缺失表" :disabled="blocked || !target || archive.action === 'import'" :checked="createMissing"
-              @change="createMissing = checked($event)" />允许创建缺失表</label>
-            <button :disabled="blocked || !target || !destination.trim()" @click="start('preview')">只读预检</button>
+            <el-checkbox aria-label="创建缺失表" :disabled="blocked || !target || archive.action === 'import'" v-model="createMissing">允许创建缺失表</el-checkbox>
+            <el-button :disabled="blocked || !target || !destination.trim()" @click="start('preview')">只读预检</el-button>
           </div>
           <p v-if="archive.action === 'import'" class="warning">便携备份只允许恢复到已有的同构空表，请先核对来源及目标表定义。</p>
           <p v-if="!targets.length">没有可用的同引擎可写连接。只读连接不能恢复。</p>
@@ -379,19 +377,19 @@ function removeArchive() {
             <p v-if="expired" role="alert">预检已过期，请重新预检。</p>
             <div v-else class="row">
               <label class="grow">请输入「{{ review.confirmation }}」确认，预检有效至 {{ date(review.expires) }}
-                <input aria-label="恢复确认" autocomplete="off" :disabled="blocked" :value="challenge" @input="challenge = value($event)" />
+                <el-input aria-label="恢复确认" autocomplete="off" :disabled="blocked" v-model="challenge" />
               </label>
-              <button class="commit" :disabled="!ready" @click="start('restore')">确认恢复</button>
+              <el-button type="danger" :disabled="!ready" @click="start('restore')">确认恢复</el-button>
             </div>
           </template>
         </template>
       </section>
       <div class="row">
-        <button :disabled="blocked" @click="openImport">导入便携备份</button>
-        <label class="check"><input type="checkbox" aria-label="仅显示保留的备份" :checked="onlyArchives" @change="onlyArchives = checked($event); page = 0" />仅显示保留的备份</label>
+        <el-button :disabled="blocked" @click="openImport">导入便携备份</el-button>
+        <el-checkbox aria-label="仅显示保留的备份" v-model="onlyArchives" @change="page = 0">仅显示保留的备份</el-checkbox>
         <small class="end">{{ history.length }} 条 · {{ page+1 }} / {{ lastPage+1 }}</small>
-        <button :disabled="!page" @click="page--">上一页</button>
-        <button :disabled="page >= lastPage" @click="page++">下一页</button>
+        <el-button :disabled="!page" @click="page--">上一页</el-button>
+        <el-button :disabled="page >= lastPage" @click="page++">下一页</el-button>
       </div>
       <p v-if="!history.length" class="empty">暂无记录。完成备份后，可以在这里查看结构、校验文件或预检恢复。</p>
       <article v-for="item in visible" :key="item.id" class="row record">
@@ -406,11 +404,11 @@ function removeArchive() {
           <p>{{ item.message || item.phase }}<small v-if="['backup','import'].includes(item.action) && item.status === 'success' && !item.available"> · 文件已移除</small></p>
         </div>
         <template v-if="item.available">
-          <button :disabled="blocked || item.status !== 'success'" @click="show(item, 'definition')">查看定义</button>
-          <button :disabled="blocked" @click="start('verify',item)">校验</button>
-          <button :disabled="blocked || item.status !== 'success'" @click="show(item, 'export')">导出便携备份</button>
-          <button :disabled="blocked || item.status !== 'success'" @click="show(item, 'restore')">恢复</button>
-          <button class="danger" :disabled="blocked" @click="show(item, 'delete')">删除</button>
+          <el-button :disabled="blocked || item.status !== 'success'" @click="show(item, 'definition')">查看定义</el-button>
+          <el-button :disabled="blocked" @click="start('verify',item)">校验</el-button>
+          <el-button :disabled="blocked || item.status !== 'success'" @click="show(item, 'export')">导出便携备份</el-button>
+          <el-button :disabled="blocked || item.status !== 'success'" @click="show(item, 'restore')">恢复</el-button>
+          <el-button type="danger" plain :disabled="blocked" @click="show(item, 'delete')">删除</el-button>
         </template>
       </article>
     </template>
@@ -423,8 +421,7 @@ function removeArchive() {
 .backup { font-size: 13px; line-height: 1.55; overflow-wrap: anywhere; }
 .setup { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); gap: 12px; }
 .box { border: 1px solid var(--line); border-radius: 9px; padding: 14px; }
-.row, button, .check { display: flex; align-items: center; gap: 8px; }
-.row { flex-wrap: wrap; }
+.row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .grow { flex: 1 1 215px; min-width: 0; }
 .end { margin-left: auto; }
 p { margin: 0; }
@@ -434,18 +431,15 @@ small { font-size: 12px; }
 .path { padding-top: 6px; }
 .empty { text-align: center; padding: 30px 8px; }
 .record { border-top: 1px solid var(--line); padding-top: 10px; }
-label:not(.check) { display: flex; flex-direction: column; gap: 5px; }
-input:not([type=checkbox]), textarea, select, button { color: var(--text); background: #fff; font: inherit; font-size: 13px; border: 1px solid var(--line); padding: 6px 10px; border-radius: 6px; min-width: 0; max-width: 100%; }
-textarea { resize: vertical; }
-button { flex: none; gap: 5px; font-size: 12px; font-weight: 550; }
-button:hover:not(:disabled), button[aria-pressed=true] { color: var(--accent-dark); background: #f0effd; border-color: #d9d5f7; }
-button:disabled { cursor: default; opacity: .52; }
-.primary, .primary:hover:not(:disabled) { color: white; border-color: transparent; background: var(--accent-dark); }
+label:not(.ep-checkbox) { display: flex; flex-direction: column; gap: 5px; }
+.row > .ep-select { width: min(260px, 100%); }
+.row > .ep-input { flex: 1 1 160px; }
+.number-field { width: 92px; }
+button[aria-pressed=true] { color: var(--accent-dark); background: #f0effd; border-color: #d9d5f7; }
 .ok { color: #2e7865; }
 .warning { color: #995613; }
 [role=alert], .danger { color: var(--danger, #b53640); }
-.commit, .commit:hover:not(:disabled) { color: #fff; background: var(--danger, #b53640); border-color: transparent; }
-progress { margin-top: 8px; width: 100%; height: 7px; accent-color: var(--accent-dark); }
+.ep-progress { margin-top: 8px; }
 pre { overflow: auto; max-height: 220px; padding: 10px; margin: 0; border-radius: 6px; background: #f5f6fa; font-size: 12px; white-space: pre-wrap; }
 @media (max-width: 780px) { .setup { grid-template-columns: 100%; } }
 </style>

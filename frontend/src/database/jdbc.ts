@@ -1,5 +1,5 @@
 import type { Driver, Profile } from './api'
-import { connectionTemplate } from './engineTemplate.ts'
+import { connectionTemplate, jdbcOptionNames, reservedJdbcOption } from './engineTemplate.ts'
 
 // Parse into the same endpoint fields as the regular form. Neither credentials
 // nor a user-supplied URL are ever forwarded to the Agent.
@@ -8,6 +8,20 @@ type Address = Fields & { driver: Driver }
 
 const mysql = ['mysql', 'oceanbase', 'mariadb']
 const credentials = '请将账号和密码填写在独立输入框中，勿放入 JDBC 地址'
+
+const utf8 = new TextEncoder()
+
+export function jdbcOptionName(input: string, suggestions: string[]) {
+  const name = input.trim()
+  if (!/^[a-zA-Z][a-zA-Z0-9_.-]{0,127}$/.test(name)) throw new Error('JDBC 参数名称无效')
+  if (reservedJdbcOption(name)) throw new Error('不能通过额外参数设置 ' + name)
+  const key = name.toLowerCase()
+  return suggestions.find(option => option.toLowerCase() === key) ?? name
+}
+
+export function validJdbcValue(value: string) {
+  return !!value && value.trim() === value && !/[;\p{Cc}]/u.test(value) && utf8.encode(value).length <= 512
+}
 
 function decode(value: string) {
   try { return decodeURIComponent(value) }
@@ -33,6 +47,8 @@ function tlsMode(value: string) {
 function properties(address: Address, tail: string, initialTLS?: boolean) {
   const { driver } = address
   const { protocol } = connectionTemplate(driver.engine, driver)
+  const suggestions = jdbcOptionNames(driver)
+  let extraCount = 0
   let tls = initialTLS
   const seen = new Set<string>()
   const isQuery = tail.startsWith('?')
@@ -40,11 +56,11 @@ function properties(address: Address, tail: string, initialTLS?: boolean) {
     if (!pair) continue
     const index = pair.indexOf('=')
     if (index < 1) throw new Error('JDBC 参数应使用 名称=值 的格式')
-    const key = pair.slice(0, index).trim().toLowerCase()
+    const original = pair.slice(0, index).trim()
+    const key = original.toLowerCase()
     const raw = pair.slice(index + 1)
     const value = isQuery ? decode(raw.replaceAll('+', ' ')) : raw
     if (/^(user(name)?|uid|password|pwd|accesstoken|token|secret)$/.test(key)) throw new Error(credentials)
-    if (!/^[a-z][a-z0-9_.]*$/.test(key)) throw new Error('JDBC 参数名称无效')
     if (seen.has(key)) throw new Error('请移除重复的 JDBC 参数 ' + key)
     seen.add(key)
     if (protocol === 'iotdb' && key === 'sql_dialect') {
@@ -74,9 +90,9 @@ function properties(address: Address, tail: string, initialTLS?: boolean) {
         (protocol === 'gbase' && key === 'delimident' && value.toUpperCase() === 'Y')) {
       continue
     } else {
-      const name = driver.optionNames?.find(option => option.toLowerCase() === key)
-      if (!name) throw new Error('当前驱动不支持参数 ' + key + (driver.optionNames?.length ? '，请查看「额外参数」中的可选项' : '，请移除此参数或检查驱动版本'))
-      if (!value.trim() || /[\r\n\0]/.test(value)) throw new Error('请填写有效的 ' + name + ' 参数值')
+      if (++extraCount > 128) throw new Error('JDBC 参数不能超过 128 个')
+      const name = jdbcOptionName(original, suggestions)
+      if (!validJdbcValue(value)) throw new Error('请填写有效的 ' + name + ' 参数值')
       address.options ??= {}
       address.options[name] = value
       continue

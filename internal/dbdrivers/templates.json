@@ -1,4 +1,29 @@
 {
+  "reservedOptions": [
+    "user", "username", "uid", "pass", "password1", "password2", "password3", "credentials",
+    "url", "jdbcurl", "connectionstring", "host", "hostname", "hosts", "hostaddr", "port", "portnumber",
+    "server", "servername", "address", "database", "databasename", "dbname", "schema", "protocol",
+    "pghost", "pgport", "pgdbname", "pguser", "service", "instancename", "failoverpartner",
+    "encrypt", "useencryption", "usessl", "requiressl", "verifyservercertificate", "trustservercertificate",
+    "disablecertificateverification", "disablesslhostnameverification", "serverhostnameverification",
+    "hostnameincertificate", "servercertificate", "trustall", "trustallcertificates", "useinsecuretrustmanager",
+    "readonly", "readonlymode", "openmode", "accessmode", "accessmodedata", "sqldialect", "delimident",
+    "options", "init", "initsql", "connectionsql", "sessionvariables", "sessioninitstatement", "runscript",
+    "autodeserialize", "allowloadlocalinfile", "allowurlinlocalinfile", "allowlocalinfile", "allowloadlocalinfilepath",
+    "enableloadextension", "enableexternalaccess", "allowunsignedextensions", "allowcommunityextensions",
+    "autoloadknownextensions", "autoinstallknownextensions", "allowpersistentsecrets", "allowunredactedsecrets",
+    "basedir", "datadirectory", "tempdirectory", "tracelevelfile", "tracesystemout", "logwriter",
+    "useconfigs", "propertiestransform", "socketfactoryarg", "logger", "logpath", "jaasapplicationname",
+    "allowurlinfile", "localinfile", "proxy", "proxyhost", "proxyport", "socksproxyhost", "socksproxyport",
+    "constructor", "prototype"
+  ],
+  "reservedOptionSuffixes": [
+    "password", "passwd", "pwd", "passphrase", "secret", "token", "apikey", "accesskey", "privatekey",
+    "keyfile", "keytab", "certificatefile", "truststore", "keystore", "keystoreurl", "truststoreurl",
+    "factory", "factoryclass", "classname", "plugin", "plugins", "interceptor", "interceptors",
+    "callbackhandler", "loggerfile", "logfile", "socket", "socketpath", "configfile", "providerclass"
+  ],
+  "reservedOptionPrefixes": ["ssl", "tls", "javaxnetssl", "oraclenetssl", "truststore", "keystore"],
   "protocols": {
     "builtin": { "tls": true },
     "taosws": {},
@@ -8,11 +33,11 @@
     "trino": { "tls": true },
     "mysql": {
       "tls": true,
-      "options": ["serverTimezone", "characterEncoding", "useUnicode", "connectTimeout", "socketTimeout", "tcpKeepAlive", "tinyInt1isBit", "useServerPrepStmts", "rewriteBatchedStatements"]
+      "options": ["serverTimezone", "characterEncoding", "useUnicode", "allowPublicKeyRetrieval", "connectTimeout", "socketTimeout", "tcpKeepAlive", "tinyInt1isBit", "useServerPrepStmts", "rewriteBatchedStatements"]
     },
     "mariadb": {
       "tls": true,
-      "options": ["connectTimeout", "socketTimeout", "tcpKeepAlive", "tinyInt1isBit", "useServerPrepStmts", "connectionTimeZone"]
+      "options": ["connectTimeout", "socketTimeout", "tcpKeepAlive", "tinyInt1isBit", "useServerPrepStmts", "connectionTimeZone", "allowPublicKeyRetrieval"]
     },
     "postgresql": {
       "tls": true,

@@ -144,20 +144,20 @@ async function copy(items: SchemaDifference[]) {
 <template>
   <section class="schema-compare">
     <div class="command">
-      <button v-if="active" class="stop" :disabled="stopping" aria-label="取消结构对比" @click="running && stop(running)">
+      <el-button v-if="active" class="stop" type="danger" plain :disabled="stopping" aria-label="取消结构对比" @click="running && stop(running)">
         <Square :size="13" />{{ stopping ? '正在取消…' : '取消' }}
-      </button>
-      <button v-else class="run" aria-label="开始结构对比" @click="start">
+      </el-button>
+      <el-button v-else class="run" type="primary" aria-label="开始结构对比" @click="start">
         <Columns3 :size="14" />{{ result ? '重新对比' : '开始对比' }}
-      </button>
+      </el-button>
       <span v-if="!result">{{ source.table ? '表结构' : '全部可见基础表' }} · 源端 → 目标端</span>
       <template v-else>
         <strong>{{ result.changedTables }} 张表有差异 · {{ result.differences.length }} 项</strong>
         <span>源端 {{ result.sourceCount }} 张 · 目标端 {{ result.targetCount }} 张</span>
         <span v-if="result.skipped">已略过 {{ result.skipped }} 个非基础表对象</span>
-        <button v-if="result.differences.length" class="copy-script" aria-label="复制全部审核草案" @click="copy(result.differences)">
+        <el-button v-if="result.differences.length" class="copy-script" aria-label="复制全部审核草案" @click="copy(result.differences)">
           <Copy :size="13" />复制全部审核草案
-        </button>
+        </el-button>
       </template>
     </div>
     <p v-if="problem" class="error" role="alert">{{ problem }}</p>
@@ -184,20 +184,20 @@ async function copy(items: SchemaDifference[]) {
       </div>
       <template v-else>
         <div class="filters">
-          <label class="search"><Search :size="13" /><input v-model="query" placeholder="搜索表或对象名" aria-label="搜索结构差异" /></label>
-          <select v-model="category" aria-label="结构类型">
-            <option value="">全部类型</option>
-            <option v-for="(label,key) in diffLabels" :key="key" :value="key">{{ label }}</option>
-          </select>
-          <select v-model="change" aria-label="差异类型">
-            <option value="">全部差异</option>
-            <option v-for="(label,key) in changeLabels" :key="key" :value="key">{{ label }} · {{ stats[key] }}</option>
-          </select>
+          <el-input class="search" :prefix-icon="Search" v-model="query" placeholder="搜索表或对象名" aria-label="搜索结构差异" />
+          <el-select v-model="category" aria-label="结构类型">
+            <el-option value="" label="全部类型" />
+            <el-option v-for="(label,key) in diffLabels" :key="key" :value="key" :label="label" />
+          </el-select>
+          <el-select v-model="change" aria-label="差异类型">
+            <el-option value="" label="全部差异" />
+            <el-option v-for="(label,key) in changeLabels" :key="key" :value="key" :label="`${label} · ${stats[key]}`" />
+          </el-select>
           <span>{{ filtered.length }} 项</span>
           <div class="pagination">
-            <button aria-label="上一页结构差异" :disabled="!page" @click="page--"><ChevronLeft :size="14" /></button>
+            <el-button aria-label="上一页结构差异" :disabled="!page" @click="page--"><ChevronLeft :size="14" /></el-button>
             {{ page+1 }} / {{ pages }}
-            <button aria-label="下一页结构差异" :disabled="page+1>=pages" @click="page++"><ChevronRight :size="14" /></button>
+            <el-button aria-label="下一页结构差异" :disabled="page+1>=pages" @click="page++"><ChevronRight :size="14" /></el-button>
           </div>
         </div>
         <div v-if="detail" class="results">
@@ -218,9 +218,9 @@ async function copy(items: SchemaDifference[]) {
             </div>
             <div class="command">
               <strong>目标端 DDL · {{ reviewLabels[detail.proposal.kind] }}</strong>
-              <button v-if="detail.proposal.sql" class="copy-script" aria-label="复制当前审核草案" @click="copy([detail])">
+              <el-button v-if="detail.proposal.sql" class="copy-script" aria-label="复制当前审核草案" @click="copy([detail])">
                 <Copy :size="13" />复制本项
-              </button>
+              </el-button>
             </div>
             <p v-if="detail.proposal.warning" class="caution">{{ detail.proposal.warning }}</p>
             <pre v-if="detail.proposal.sql" class="ddl">{{ detail.proposal.sql }}</pre>
@@ -234,25 +234,20 @@ async function copy(items: SchemaDifference[]) {
 
 <style scoped>
 .schema-compare { display: flex; flex-direction: column; gap: 10px; font-size: 12px; }
-.command, .command button, .filters, .pagination, .search, .progress { display: flex; align-items: center; gap: 8px; }
+.command, .filters, .pagination, .progress { display: flex; align-items: center; gap: 8px; }
 .command, .filters, .progress { flex-wrap: wrap; color: var(--muted); }
 .command strong, .detail strong { color: var(--text); }
-button, select, .search { border: 1px solid var(--line); border-radius: 6px; color: var(--text); background: white; font: inherit; }
-button, select { padding: 6px 9px; }
-button:hover:not(:disabled) { background: #f1effc; }
-button:disabled { cursor: default; opacity: .5; }
-.run { background: var(--accent); border-color: var(--accent); color: white; }
-.run:hover:not(:disabled) { background: var(--accent-dark); }
-.stop, .error { color: var(--danger, #ac2e41); }
+.difference { border: 1px solid var(--line); border-radius: 6px; color: var(--text); background: white; font: inherit; }
+.difference:hover { background: #f1effc; }
+.error { color: var(--danger, #ac2e41); }
 .copy-script, .pagination { margin-left: auto; }
 .copy-script { color: var(--accent-dark); }
 p { margin: 0; overflow-wrap: anywhere; }
 .caution { color: #83571e; line-height: 1.5; }
 .progress { justify-content: center; gap: 14px; min-height: 90px; }
 .hint { color: var(--muted); text-align: center; padding: 22px 10px; display: flex; flex-direction: column; gap: 8px; line-height: 1.5; }
-.search { padding: 7px; gap: 5px; }
-.search input { color: inherit; font: inherit; border: 0; outline: none; width: 145px; padding: 0; }
-.search:focus-within { border-color: var(--accent); }
+.search { width: 175px; }
+.filters .ep-select { width: 135px; }
 .pagination button { display: grid; place-items: center; padding: 5px; }
 .results { display: grid; grid-template-columns: minmax(235px,30%) minmax(0,1fr); gap: 10px; height: clamp(228px,35dvh,430px); }
 .difference-list, .detail { min-width: 0; overflow: auto; border: 1px solid var(--line); border-radius: 7px; }

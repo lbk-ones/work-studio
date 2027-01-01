@@ -582,9 +582,9 @@ async function remove() {
           <div v-if="!custom.length" class="card empty-state compact">{{ selected || search.trim() ? '没有匹配的自定义流水线' : '暂无自定义流水线' }}</div>
           <div v-else class="library-grid"><article v-for="p in custom" :key="p.id" class="card library-card">
             <h3 :title="p.name">{{ p.name }}</h3>
-            <div class="row-actions"><PipelineTagBadge :tag="tagsByID.get(p.tagId ?? defaultTagID)" /><el-tag size="small">v{{ p.version }}</el-tag></div>
+            <div class="row-actions"><PipelineTagBadge :tag="tagsByID.get(p.tagId ?? defaultTagID)" /><el-tag>v{{ p.version }}</el-tag></div>
             <p :title="p.description">{{ p.description }}</p>
-            <div class="stage-chips" :title="stageSummary(p.stages)"><el-tag v-for="(stage, i) in p.stages" :key="i" size="small">{{ stage.name }}</el-tag></div>
+            <div class="stage-chips" :title="stageSummary(p.stages)"><el-tag v-for="(stage, i) in p.stages" :key="i">{{ stage.name }}</el-tag></div>
             <div class="row-actions pipeline-card-actions">
               <el-button @click="edit(p)">编辑</el-button><el-button text @click="historyPipeline = p">版本</el-button>
               <el-button class="icon-button" text title="复制流水线" aria-label="复制流水线" @click="edit(p, true)"><Copy :size="16" /></el-button>
@@ -607,7 +607,7 @@ async function remove() {
               </div>
             </div>
             <p :title="p.description">{{ p.description }}</p>
-            <div class="stage-chips" :title="stageSummary(p.stages)"><el-tag v-for="(stage, i) in p.stages" :key="i" size="small">{{ stage.name }}</el-tag></div>
+            <div class="stage-chips" :title="stageSummary(p.stages)"><el-tag v-for="(stage, i) in p.stages" :key="i">{{ stage.name }}</el-tag></div>
           </article>
         </div></section>
       </div>
@@ -628,10 +628,10 @@ async function remove() {
             <button type="button" class="outline-name" :aria-current="activeSection === stage ? 'location' : undefined" :title="stage.name"
               @click="showSection(stage, si)">{{ stage.name || `阶段 ${si + 1}` }}</button>
             <div class="outline-actions">
-              <button type="button" title="首插步骤" aria-label="首插步骤" :disabled="busy" @click="addStep(stage, si, 0)">加步</button>
-              <button type="button" title="上加阶段" aria-label="上加阶段" :disabled="busy" @click="addStage(si)">上加</button>
-              <button type="button" title="下加阶段" aria-label="下加阶段" :disabled="busy" @click="addStage(si + 1)">下加</button>
-              <button type="button" class="outline-delete" title="删除阶段" aria-label="删除阶段" :disabled="busy" @click="removeStage(si)"><Trash2 :size="13" /></button>
+              <el-button title="首插步骤" aria-label="首插步骤" :disabled="busy" @click="addStep(stage, si, 0)">加步</el-button>
+              <el-button title="上加阶段" aria-label="上加阶段" :disabled="busy" @click="addStage(si)">上加</el-button>
+              <el-button title="下加阶段" aria-label="下加阶段" :disabled="busy" @click="addStage(si + 1)">下加</el-button>
+              <el-button class="outline-delete" title="删除阶段" aria-label="删除阶段" :disabled="busy" @click="removeStage(si)"><Trash2 :size="13" /></el-button>
             </div>
           </div>
           <ol v-if="stage.steps.length">
@@ -643,9 +643,10 @@ async function remove() {
                 <button type="button" class="outline-name" :aria-current="activeSection === step ? 'location' : undefined" :title="step.name"
                   @click="showSection(step, si, i)">{{ step.name || `步骤 ${i + 1}` }}</button>
                 <div class="outline-actions">
-                  <button type="button" title="上加步骤" aria-label="上加步骤" :disabled="busy" @click="addStep(stage, si, i)">上加</button>
-                  <button type="button" title="下加步骤" aria-label="下加步骤" :disabled="busy" @click="addStep(stage, si, i + 1)">下加</button>
-                  <button type="button" class="outline-delete" title="删除步骤" aria-label="删除步骤" :disabled="busy" @click="removeStep(stage, i)"><Trash2 :size="13" /></button>
+                  <el-button title="上加步骤" aria-label="上加步骤" :disabled="busy" @click="addStep(stage, si, i)">上加</el-button>
+                  <el-button title="下加步骤" aria-label="下加步骤" :disabled="busy" @click="addStep(stage, si, i + 1)">下加</el-button>
+                  <el-button class="outline-delete" title="删除步骤" aria-label="删除步骤" :disabled="busy"
+                    @click="removeStep(stage, i)"><Trash2 :size="13" /></el-button>
                 </div>
               </div>
             </li>
@@ -683,7 +684,7 @@ async function remove() {
           <small>必填参数在预览时必须有值，可由默认参数、项目覆盖或运行参数提供。</small>
         </el-form-item>
       </div>
-      <div v-if="toolsProblem" class="inline-error" role="alert">加载编辑器选项失败 · {{ toolsProblem }} <el-button size="small" @click="loadTools">重试</el-button></div>
+      <div v-if="toolsProblem" class="inline-error" role="alert">加载编辑器选项失败 · {{ toolsProblem }} <el-button @click="loadTools">重试</el-button></div>
       <section v-for="(stage, si) in draft.stages" :id="`pipeline-stage-${si}`" :key="outlineKey(stage)" class="editor-stage">
         <div class="editor-row">
           <el-form-item class="editor-name" :prop="`stages.${si}.name`" :rules="requiredField('阶段名称')">
@@ -791,10 +792,8 @@ async function remove() {
 </template>
 
 <style scoped>
-.pipeline-card-actions { flex-wrap: nowrap; gap: 4px; }
-.pipeline-card-actions :deep(.ep-button) { height: 28px; margin-inline-start: 0; padding-inline: 7px; font-size: 12px; }
-.pipeline-card-actions :deep(.ep-button.icon-button) { width: 28px; padding-inline: 0; }
-.pipeline-card-actions :deep(.ep-button.pipeline-run-button) { height: 24px; padding-inline: 4px; }
+.pipeline-card-actions { flex-wrap: wrap; gap: 4px; }
+.pipeline-card-actions :deep(.ep-button:not(.icon-button)) { padding-inline: 7px; }
 .pipeline-references { min-width: 0; min-height: 0; overflow: auto; padding: 4px 0 6px 10px; border-left: 1px solid var(--line); }
 .reference-heading { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px; margin-bottom: 8px; }
 .reference-heading strong { font-size: 13px; }
@@ -828,7 +827,6 @@ async function remove() {
 .pipelines-page .stage-chips { height: 20px; gap: 4px; flex-wrap: nowrap; overflow: hidden; }
 .pipelines-page .stage-chips :deep(.ep-tag) { flex: 0 0 auto; max-width: 100%; overflow: hidden; }
 .pipelines-page .stage-chips :deep(.ep-tag__content) { overflow: hidden; text-overflow: ellipsis; }
-.pipelines-page .library-card :deep(.ep-button) { --ep-component-size: 28px; }
 .template-heading { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
 .template-heading h3 { min-width: 0; }
 .template-heading .pipeline-card-actions { flex-shrink: 0; }

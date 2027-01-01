@@ -148,7 +148,7 @@ onMounted(reload)
       </section>
       <small v-else>{{ busy ? '正在读取脚本…' : '请重新选择脚本' }}</small>
     </div>
-    <p v-if="error" role="alert">{{ error }} <el-button text size="small" @click="change(reload)">重新加载</el-button></p>
+    <p v-if="error" role="alert">{{ error }} <el-button text @click="change(reload)">重新加载</el-button></p>
     <template #footer>
       <div v-if="confirm" class="actions">
         <span role="alert">{{ confirm.message }}</span>

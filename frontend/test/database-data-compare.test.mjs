@@ -110,7 +110,7 @@ test('typed key filters preserve big integers, switching keys and limits invalid
   assert.deepEqual(ui.calls[0].filters, [{ column: 'ID', operator: '>=', value: '9007199254740993' }])
   await ui.set('单表行数上限', 50000)
   assert.ok(!ui.by('差异样本'))
-  ui.by('选用主键或唯一索引').props.onChange({ target: { value: '1' } })
+  ui.by('选用主键或唯一索引').props.onChange(1)
   await settle()
   assert.ok(!ui.by('筛选值 1'))
   await ui.click('开始数据对比')
@@ -118,6 +118,23 @@ test('typed key filters preserve big integers, switching keys and limits invalid
   assert.equal(ui.calls[1].limit, 50000)
   await ui.click('移除键字段 TITLE')
   assert.ok(ui.by('开始数据对比').props.disabled)
+})
+
+test('the key picker accepts field names, disables existing keys and permits re-adding a removed field', async t => {
+  const ui = await setup(t)
+  const picker = () => ui.by('添加键字段').props
+  const disabled = name => picker().options.find(o => o.value === name).disabled
+  assert.ok(disabled('ID'))
+  assert.ok(!disabled('TITLE'))
+  picker().onChange('TITLE')
+  await settle()
+  assert.ok(disabled('TITLE'))
+  await ui.click('移除键字段 TITLE')
+  assert.ok(!disabled('TITLE'))
+  picker().onChange('TITLE')
+  await settle()
+  await ui.click('开始数据对比')
+  assert.deepEqual(ui.calls[0].keys, ['ID', 'TITLE'])
 })
 
 test('progress is session scoped, cancellation and target changes suppress late responses until both settle', async t => {

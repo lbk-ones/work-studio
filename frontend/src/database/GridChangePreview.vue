@@ -114,9 +114,10 @@ async function save() {
           <div class="heading">
             <strong>{{ labels[selected.item.mode] }}第 {{ selected.row + 1 }} 行</strong>
             <template v-if="fields.length > pageSize">
-              <button aria-label="上一页字段" :disabled="page === 0" @click="page--"><ChevronLeft :size="14" /></button>
+              <el-button text type="primary" aria-label="上一页字段" :disabled="page === 0" @click="page--"><ChevronLeft :size="14" /></el-button>
               {{ page + 1 }} / {{ Math.ceil(fields.length / pageSize) }}
-              <button aria-label="下一页字段" :disabled="(page+1) * pageSize >= fields.length" @click="page++"><ChevronRight :size="14" /></button>
+              <el-button text type="primary" aria-label="下一页字段" :disabled="(page+1) * pageSize >= fields.length"
+                @click="page++"><ChevronRight :size="14" /></el-button>
             </template>
           </div>
           <div :key="index + '/' + page" class="records">
@@ -137,7 +138,7 @@ async function save() {
       <pre>{{ selected.sql }}</pre>
       <label v-if="production" class="target production">
         生产环境 · 请输入表名 {{ table.name }} 确认
-        <input v-model="typed" autocomplete="off" aria-label="输入生产表名确认" :disabled="saving || blocked" />
+        <el-input v-model="typed" autocomplete="off" aria-label="输入生产表名确认" :disabled="saving || blocked" />
       </label>
     </div>
     <template #footer>
@@ -154,9 +155,9 @@ async function save() {
 .grid-review { font-size: 12px; display: flex; flex-direction: column; max-height: 67dvh; gap: 10px; overflow-y: auto; }
 .target, .heading, p { display: flex; gap: 9px; align-items: center; flex-wrap: wrap; overflow-wrap: anywhere; }
 .target, p { border-radius: 6px; padding: 9px 12px; background: #f3f1ff; color: #4c3fb0; }
-.target span, .target input { margin-left: auto; }
+.target span, .target .ep-input { margin-left: auto; }
 .production, p { background: #fff0f2; color: #a8223b; }
-.target input { border: 1px solid #ddacb5; border-radius: 5px; padding: 6px; color: inherit; }
+.target .ep-input { width: min(240px, 100%); --ep-input-border-color: #ddacb5; }
 .body { display: grid; grid-template-columns: minmax(142px,20%) 1fr; gap: 10px; min-height: 125px; }
 .body label, .columns { display: flex; flex-direction: column; min-width: 0; gap: 6px; min-height: 0; }
 .body label { font-weight: 600; }
@@ -165,8 +166,6 @@ select { color: var(--text); font-size: 12px; }
 option { padding: 7px 5px; }
 option:checked { color: #4c3fb0; background: #edeaff; }
 .heading strong { margin-right: auto; }
-.heading button { display: grid; place-items: center; padding: 3px; border: 0; border-radius: 4px; color: #4c3fb0; }
-.heading button:disabled { opacity: .45; }
 .records { overflow: auto; max-height: 29dvh; }
 table { width: 100%; table-layout: fixed; text-align: left; border-spacing: 0; }
 th, td { border-bottom: 1px solid var(--line); padding: 7px; overflow-wrap: anywhere; vertical-align: top; }

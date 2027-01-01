@@ -178,7 +178,7 @@ function send() {
         </div>
         <div v-if="!olap" class="picker">
           <div>
-            <div class="heading"><b>可选字段</b><el-input v-model="search" aria-label="搜索索引字段" placeholder="搜索字段名" size="small" clearable /></div>
+            <div class="heading"><b>可选字段</b><el-input v-model="search" aria-label="搜索索引字段" placeholder="搜索字段名" clearable /></div>
             <div class="list">
               <label v-for="column in matches" :key="column.name" :title="column.issue || column.name">
                 <input type="checkbox" :disabled="!!column.issue && !chosen.has(column.name)" :checked="chosen.has(column.name)"
@@ -190,14 +190,15 @@ function send() {
           </div>
           <div>
             <div class="heading"><b>索引顺序 · {{ index.columns.length }}</b>
-              <el-button size="small" type="primary" text :disabled="!index.columns.length" @click="index.columns = []">清空</el-button>
+              <el-button type="primary" text :disabled="!index.columns.length" @click="index.columns = []">清空</el-button>
             </div>
             <div class="list">
               <div v-for="(column, pos) in index.columns" :key="column" @keydown.alt.up.prevent="move(pos, -1)" @keydown.alt.down.prevent="move(pos, 1)">
                 <small>{{ pos + 1 }}</small><span :title="column">{{ column }}</span>
-                <button type="button" :disabled="pos === 0" :aria-label="'上移 ' + column" @click="move(pos, -1)"><ArrowUp :size="14" /></button>
-                <button type="button" :disabled="pos === index.columns.length - 1" :aria-label="'下移 ' + column" @click="move(pos, 1)"><ArrowDown :size="14" /></button>
-                <button type="button" :aria-label="'移除 ' + column" @click="toggle(column)"><X :size="14" /></button>
+                <el-button text :disabled="pos === 0" :aria-label="'上移 ' + column" @click="move(pos, -1)"><ArrowUp :size="14" /></el-button>
+                <el-button text :disabled="pos === index.columns.length - 1" :aria-label="'下移 ' + column"
+                  @click="move(pos, 1)"><ArrowDown :size="14" /></el-button>
+                <el-button text :aria-label="'移除 ' + column" @click="toggle(column)"><X :size="14" /></el-button>
               </div>
               <p v-if="!index.columns.length">勾选左侧字段后可调整顺序</p>
             </div>
@@ -236,7 +237,7 @@ function send() {
       </template>
       <p class="note" :class="{ danger: change.kind === 'drop' }"><Info :size="14" />{{ note }}</p>
       <div class="heading"><FileCode2 :size="15" /><b>DDL 预览</b>
-        <el-button type="primary" size="small" text :disabled="!ready" @click="ready && emit('copy', result.sql)"><Copy :size="14" />复制 SQL</el-button>
+        <el-button type="primary" text :disabled="!ready" @click="ready && emit('copy', result.sql)"><Copy :size="14" />复制 SQL</el-button>
       </div>
       <pre v-if="ready" tabindex="0" class="preview" aria-label="DDL 预览"><code>{{ result.sql }}</code></pre>
       <div v-else class="issue" role="status"><AlertCircle :size="15" />{{ result.issue }}</div>
@@ -290,7 +291,7 @@ function send() {
 .list > * { height: 30px; padding: 0 9px; gap: 5px; }
 .list > :hover { background: #f8f8ff; }
 .list span { margin-right: auto; font-size: 12px; }
-.list button { height: 22px; width: 22px; padding: 2px; flex: none; }
+.list button { width: var(--ep-component-size); padding-inline: 0; flex: none; }
 .list small { color: var(--muted); max-width: 50%; }
 .list p { justify-content: center; color: var(--muted); height: 100%; }
 .note { color: var(--muted); line-height: 1.6; margin: 0; }

@@ -156,7 +156,7 @@ async function removeArtifacts() {
           <el-table-column type="expand">
             <template #default="{ row: group }">
               <div class="artifact-files">
-                <el-table :data="group.items" row-key="id" size="small" aria-label="本次执行的归档文件">
+                <el-table :data="group.items" row-key="id" aria-label="本次执行的归档文件">
                   <el-table-column label="制品名称" min-width="150" show-overflow-tooltip>
                     <template #default="{ row: item }"><strong :title="item.path">{{ item.name }}</strong></template>
                   </el-table-column>

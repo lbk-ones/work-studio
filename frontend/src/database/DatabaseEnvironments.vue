@@ -126,16 +126,16 @@ onBeforeUnmount(() => { disposed = true; stop() })
   <div class="environment">
     <div class="bar header">
       <label>项目
-        <select v-model="project" :disabled="!!running || !!editing" @change="work('读取环境', () => reload(''))">
-          <option value="" disabled>选择项目</option>
-          <option v-for="p in projects" :key="p.id" :value="p.id">{{ p.name }}</option>
-        </select>
+        <el-select v-model="project" :disabled="!!running || !!editing" @change="work('读取环境', () => reload(''))">
+          <el-option value="" disabled label="选择项目" />
+          <el-option v-for="p in projects" :key="p.id" :value="p.id" :label="p.name" />
+        </el-select>
       </label>
-      <button type="button" aria-label="刷新环境和时间线" :disabled="!!running || !!editing" @click="refresh"><RefreshCw :size="13" />刷新</button>
-      <button type="button" class="primary" :disabled="!project || !!running || !!editing" @click="edit()"><Plus :size="14" />新建环境</button>
+      <el-button aria-label="刷新环境和时间线" :disabled="!!running || !!editing" @click="refresh"><RefreshCw :size="13" />刷新</el-button>
+      <el-button type="primary" :disabled="!project || !!running || !!editing" @click="edit()"><Plus :size="14" />新建环境</el-button>
       <span class="grow"></span>
       <small v-if="running" role="status">{{ running }}…</small>
-      <button v-if="checking" type="button" :disabled="stopping" @click="stop">{{ stopping ? '正在取消' : '取消检查' }}</button>
+      <el-button v-if="checking" :disabled="stopping" @click="stop">{{ stopping ? '正在取消' : '取消检查' }}</el-button>
       <small v-else-if="notice" role="status">{{ notice }}</small>
     </div>
     <p v-if="problem" role="alert">{{ problem }}</p>
@@ -154,13 +154,13 @@ onBeforeUnmount(() => { disposed = true; stop() })
           <h3>{{ current.name }}</h3>
           <b v-if="current.production" class="danger">生产保护</b>
           <span class="grow"></span>
-          <button type="button" :disabled="!!running" @click="edit(current)"><Pencil :size="13" />编辑授权</button>
-          <button type="button" :disabled="!!running" @click="confirming = true"><Trash2 :size="13" />移除</button>
+          <el-button :disabled="!!running" @click="edit(current)"><Pencil :size="13" />编辑授权</el-button>
+          <el-button :disabled="!!running" @click="confirming = true"><Trash2 :size="13" />移除</el-button>
         </div>
         <div v-if="confirming" class="bar">
           <span class="danger">确认移除“{{ current.name }}”及其校验记录？引用它的流水线将无法通过校验。</span>
-          <button type="button" :disabled="!!running" @click="confirming = false">取消</button>
-          <button type="button" :disabled="!!running" class="danger" @click="remove(current)">确认移除</button>
+          <el-button :disabled="!!running" @click="confirming = false">取消</el-button>
+          <el-button :disabled="!!running" type="danger" plain @click="remove(current)">确认移除</el-button>
         </div>
         <div class="facts">
           <span>连接</span><strong>{{ connection ? profileLabel(connection, agents) : '已失效' }}</strong>
@@ -169,18 +169,18 @@ onBeforeUnmount(() => { disposed = true; stop() })
         </div>
         <p v-if="current.problem" role="alert">{{ current.problem }}</p>
         <div v-else class="bar tools">
-          <button type="button" :disabled="!!running" class="primary" @click="check(current, false)"><CheckCheck :size="14" />发布前校验</button>
-          <button type="button" :disabled="!!running" @click="check(current, true)"><Activity :size="14" />监控快照</button>
+          <el-button :disabled="!!running" type="primary" @click="check(current, false)"><CheckCheck :size="14" />发布前校验</el-button>
+          <el-button :disabled="!!running" @click="check(current, true)"><Activity :size="14" />监控快照</el-button>
           <small>独立只读会话 · 验证连接和范围可见性</small>
         </div>
         <div v-if="candidates.length" class="bar peers">
           <span>{{ current.name }}</span><ArrowRight :size="14" />
-          <select v-model="other" :disabled="!!running" aria-label="对比目标环境">
-            <option value="" disabled>选择目标环境</option>
-            <option v-for="item in candidates" :key="item.id" :value="item.id">{{ item.production ? '生产 · ' : '' }}{{ item.name }} / {{ item.scope }}</option>
-          </select>
-          <button type="button" :disabled="!target || !!running" @click="compare('schema')">连接并对比结构</button>
-          <button type="button" :disabled="!target || !!running" @click="compare('rows')">连接并对比数据</button>
+          <el-select v-model="other" :disabled="!!running" aria-label="对比目标环境">
+            <el-option value="" disabled label="选择目标环境" />
+            <el-option v-for="item in candidates" :key="item.id" :value="item.id" :label="`${item.production ? '生产 · ' : ''}${item.name} / ${item.scope}`" />
+          </el-select>
+          <el-button :disabled="!target || !!running" @click="compare('schema')">连接并对比结构</el-button>
+          <el-button :disabled="!target || !!running" @click="compare('rows')">连接并对比数据</el-button>
         </div>
         <small v-else-if="!current.problem">同一项目配置两个不同范围的同引擎环境后，可在此对比结构和数据。</small>
         <div class="bar history"><Clock3 :size="15" /><strong>发布与监控时间线</strong><small>最近 200 条 · 手动刷新</small></div>
@@ -201,7 +201,7 @@ onBeforeUnmount(() => { disposed = true; stop() })
             </div>
           </li>
         </ol>
-        <button v-if="events.length > visible" type="button" @click="visible += 20">显示更早的 20 条</button>
+        <el-button v-if="events.length > visible" @click="visible += 20">显示更早的 20 条</el-button>
       </div>
     </section>
     <div v-else-if="!running" class="empty">
@@ -213,15 +213,14 @@ onBeforeUnmount(() => { disposed = true; stop() })
 
 <style scoped>
 .environment { display: grid; grid-template-columns: minmax(0, 1fr); gap: 15px; font-size: 13px; }
-.bar,label,button,.empty { display: flex; align-items: center; gap: 8px; }
+.bar,label,aside button,.empty { display: flex; align-items: center; gap: 8px; }
 .bar { flex-wrap: wrap; }
 .bar > *,label { min-width: 0; max-width: 100%; }
 .grow { flex: 1; }
 h3,p,ol { margin: 0; overflow-wrap: anywhere; }
-button,select { font: inherit; font-size: 12px; background: white; color: var(--text); border-radius: 6px; padding: 7px 10px; border: 1px solid var(--line); }
-select { width: min(245px, 42vw); }
-button:hover:not(:disabled),button[aria-pressed=true] { color: var(--accent-dark); background: #f0effd; border-color: #d9d5f7; }
-.primary,.primary:hover:not(:disabled) { color: white; border-color: transparent; background: var(--accent-dark); }
+aside button { font: inherit; font-size: 12px; background: white; color: var(--text); border-radius: 6px; padding: 7px 10px; border: 1px solid var(--line); }
+.ep-select { width: min(245px, 42vw); }
+aside button:hover:not(:disabled), aside button[aria-pressed=true] { color: var(--accent-dark); background: #f0effd; border-color: #d9d5f7; }
 :disabled { opacity: .6; cursor: default; }
 .layout { display: grid; grid-template-columns: minmax(160px, 21%) minmax(0, 1fr); gap: 18px; }
 aside { display: flex; flex-direction: column; gap: 6px; max-height: 52vh; overflow: auto; }

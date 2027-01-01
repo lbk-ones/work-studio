@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import type { InputInstance } from 'element-plus'
 import { computed, inject, nextTick, ref, shallowRef, watch } from 'vue'
 import { ArrowLeft, ChevronRight, KeyRound, LoaderCircle, MousePointer2, RefreshCw, Search, Table2, TableProperties, View, X } from 'lucide-vue-next'
 import { errorText } from '../studio'
@@ -18,7 +19,7 @@ const props = defineProps<{
 const emit = defineEmits<{ insert: [text: string], close: [] }>()
 const active = inject('databaseActive', ref(true))
 const selected = shallowRef<DBObject>()
-const input = ref<HTMLInputElement>()
+const input = ref<InputInstance>()
 const list = ref<HTMLElement>()
 const search = ref('')
 const filter = ref('')
@@ -83,7 +84,7 @@ watch([selected, refresh, () => props.revision, cached], ([table, serial, , info
 function open(table?: DBObject) {
   selected.value = table
   filter.value = ''
-  void nextTick(() => { input.value?.focus({ preventScroll: true }); input.value?.select() })
+  void nextTick(() => { input.value?.input?.focus({ preventScroll: true }); input.value?.select() })
 }
 defineExpose({ open })
 watch([text, selected], () => {
@@ -93,11 +94,11 @@ watch([text, selected], () => {
 function key(event: KeyboardEvent) {
   if (event.isComposing || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return
   if (event.key === 'Escape') emit('close')
-  else if (event.key === 'Enter' && event.target === input.value && !selected.value && tables.value.length) open(tables.value[0])
+  else if (event.key === 'Enter' && event.target === input.value?.input && !selected.value && tables.value.length) open(tables.value[0])
   else if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
     const buttons = Array.from(list.value?.querySelectorAll<HTMLButtonElement>('button:enabled') ?? [])
     const index = buttons.indexOf(event.target as HTMLButtonElement)
-    if (index < 0 && event.target !== input.value) return
+    if (index < 0 && event.target !== input.value?.input) return
     if (event.key === 'ArrowUp' && index <= 0) input.value?.focus()
     else buttons[index + (event.key === 'ArrowDown' ? 1 : -1)]?.focus()
   } else return
@@ -109,28 +110,29 @@ function key(event: KeyboardEvent) {
 <template>
   <aside class="structure-preview" aria-label="结构预览" @keydown="key">
     <header>
-      <button v-if="selected" class="db-btn" type="button" title="返回表和视图" aria-label="返回表和视图" @click="open()"><ArrowLeft :size="15" /></button>
+      <el-button v-if="selected" class="db-btn" title="返回表和视图" aria-label="返回表和视图" @click="open()"><ArrowLeft :size="15" /></el-button>
       <TableProperties v-else :size="15" />
       <b class="truncate" :title="selected && qualified(engine, selected)">{{ selected?.name || '结构预览' }}</b>
-      <button v-if="selected" class="db-btn" type="button" :disabled="busy || loading" title="刷新结构" aria-label="刷新结构" @click="refresh++"><RefreshCw :size="13" /></button>
-      <button class="db-btn" type="button" title="关闭结构预览 (Esc)" aria-label="关闭结构预览" @click="emit('close')"><X :size="15" /></button>
+      <el-button v-if="selected" class="db-btn" :disabled="busy || loading" title="刷新结构"
+        aria-label="刷新结构" @click="refresh++"><RefreshCw :size="13" /></el-button>
+      <el-button class="db-btn" title="关闭结构预览 (Esc)" aria-label="关闭结构预览" @click="emit('close')"><X :size="15" /></el-button>
     </header>
     <div v-if="selected" class="summary">
       <div>
         <span class="truncate" :title="qualified(engine, selected)">{{ [viewKind(selected) || '表', ...scopeNames(engine, selected)].join(' · ') }}</span>
-        <button class="db-btn" type="button" title="在编辑器插入对象名" @click="emit('insert', selected.name)">
+        <el-button class="db-btn" title="在编辑器插入对象名" @click="emit('insert', selected.name)">
           <MousePointer2 :size="12" />{{ viewKind(selected) ? '插入视图名' : '插入表名' }}
-        </button>
+        </el-button>
       </div>
       <p v-if="selected.comment" class="truncate" :title="selected.comment">{{ selected.comment }}</p>
     </div>
-    <label class="db-search">
-      <Search :size="14" />
-      <input ref="input" v-model="text" :aria-label="prompt" :placeholder="prompt" autocomplete="off" />
-      <LoaderCircle v-if="searching || loading" class="db-spin" :size="13" />
-      <small v-else>{{ count }}{{ selected ? ' 列' : '' }}</small>
-      <button v-if="text" class="db-btn" type="button" aria-label="清空筛选" @click="text = ''; input?.focus()"><X :size="12" /></button>
-    </label>
+    <el-input class="structure-search" :prefix-icon="Search" ref="input" v-model="text" :aria-label="prompt" :placeholder="prompt" autocomplete="off">
+      <template #suffix>
+        <LoaderCircle v-if="searching || loading" class="db-spin" :size="13" />
+        <small v-else>{{ count }}{{ selected ? ' 列' : '' }}</small>
+        <el-button v-if="text" class="db-btn" aria-label="清空筛选" @click="text = ''; input?.focus()"><X :size="12" /></el-button>
+      </template>
+    </el-input>
     <div ref="list" class="entries">
       <template v-if="!selected">
         <button v-for="table in tables.slice(0, limit)" :key="objectKey(table)" type="button" class="relation"
@@ -163,7 +165,7 @@ function key(event: KeyboardEvent) {
           <button type="button" class="db-btn" :aria-label="'插入字段 ' + column.name" title="在编辑器插入字段名" @click="emit('insert', column.name)"><MousePointer2 :size="14" /></button>
         </div>
       </template>
-      <button v-if="count > limit" class="db-btn more" type="button" @click="limit += 80">显示更多（剩余 {{ count - limit }}）</button>
+      <el-button v-if="count > limit" class="db-btn more" @click="limit += 80">显示更多（剩余 {{ count - limit }}）</el-button>
     </div>
   </aside>
 </template>
@@ -171,13 +173,14 @@ function key(event: KeyboardEvent) {
 <style scoped>
 .structure-preview { min-height: 0; min-width: 0; display: flex; flex-direction: column; overflow: hidden; color: #414967; background: #fbfcff; container-type: inline-size; }
 header, .summary > div, .relation, .field, .field-name { display: flex; align-items: center; gap: 7px; }
-header { height: 32px; flex: none; padding: 0 6px 0 10px; border-bottom: 1px solid var(--line); }
+header { min-height: calc(var(--ep-component-size) + 3px); flex: none; padding: 0 6px 0 10px; border-bottom: 1px solid var(--line); }
 header b, .summary span, .relation > span, .field > div { min-width: 0; flex: 1; }
-.structure-preview .db-btn { padding-inline: 4px; height: 22px; }
+.structure-preview .db-btn { padding-inline: 4px; }
+.structure-preview .db-btn:not(.ep-button) { height: 22px; }
 .summary { padding: 5px 8px 0 10px; color: var(--muted); }
 .summary .db-btn, .relation > svg:first-child { color: var(--accent-dark); }
 .summary p { margin-top: 3px; }
-.db-search { margin: 7px 8px; flex: none; }
+.structure-search { margin: 7px 8px; flex: none; width: auto; }
 .entries { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; background: white; border-top: 1px solid var(--line); }
 .entries p { color: var(--muted); padding: 12px; overflow-wrap: anywhere; }
 .entries [role=alert] { color: #b23753; }

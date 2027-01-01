@@ -101,7 +101,7 @@ onBeforeUnmount(() => { revision++ })
     <div class="check-note">
       <span v-if="problem" role="alert" class="inline-error">{{ problem }}</span>
       <span v-else :class="{ warning: current?.production || !localBuild }">{{ notice }}</span>
-      <el-button text type="primary" size="small" :disabled="loading" @click="load">刷新环境</el-button>
+      <el-button text type="primary" :disabled="loading" @click="load">刷新环境</el-button>
       <small>保存版本后，请在项目的数据库环境中单独授权新版本。只读校验不会执行变更建议。</small>
     </div>
     <el-form-item label="基础表（可选）">

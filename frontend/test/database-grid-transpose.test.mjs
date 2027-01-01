@@ -237,7 +237,7 @@ test('only upgraded remote Agents and direct sessions expose batch edits for eli
   const fields = [{ ...columns[0], primaryKey: true }, columns[1]]
   const entry = result([['5', 'five']], fields)
   entry.pages[0].response.readOnly = false
-  const session = reactive({ profile: { engine: 'mysql', agentId: 'old' }, connection: { sessionId: 'old' } })
+  const session = reactive({ profile: { engine: 'mysql', agentId: 'old' }, connection: { sessionId: 'old' }, transaction: false })
   const ui = await pane(t, entry, true, { session })
   ui.tab.description = { columns: fields }
   await nextTick()

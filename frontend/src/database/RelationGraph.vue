@@ -83,8 +83,8 @@ function select(node: RelationNode, move = true) {
     void nextTick(() => place())
   }
 }
-function pick(event: Event) {
-  const next = graph.value.nodes.get((event.target as HTMLSelectElement).value)
+function pick(id: string) {
+  const next = graph.value.nodes.get(id)
   if (next) select(next)
 }
 function recenter(node: RelationNode) {
@@ -168,18 +168,18 @@ onBeforeUnmount(() => { disposed = true; stop() })
   <Modal title="外键关系图" width="min(1240px, calc(100vw - 40px))" :busy="saving" @close="close">
     <section class="relations">
       <div class="tools">
-        <select aria-label="选择图中的表" :value="selected.id" @change="pick">
-          <option v-for="card in scene.nodes" :key="card.entry.id" :value="card.entry.id">{{ label(card.entry) }}</option>
-        </select>
-        <button title="回到原表" @click="recenter(graph.root)"><Home :size="14" />起点</button>
-        <button title="将选中表作为布局中心" @click="recenter(selected)"><Focus :size="14" />居中</button>
-        <button title="切换横向或纵向布局" @click="rotate"><ArrowLeftRight v-if="vertical" :size="14" /><ArrowDownUp v-else :size="14" />{{ vertical ? '横向' : '纵向' }}</button>
+        <el-select aria-label="选择图中的表" :model-value="selected.id" @change="pick">
+          <el-option v-for="card in scene.nodes" :key="card.entry.id" :value="card.entry.id" :label="label(card.entry)" />
+        </el-select>
+        <el-button title="回到原表" @click="recenter(graph.root)"><Home :size="14" />起点</el-button>
+        <el-button title="将选中表作为布局中心" @click="recenter(selected)"><Focus :size="14" />居中</el-button>
+        <el-button title="切换横向或纵向布局" @click="rotate"><ArrowLeftRight v-if="vertical" :size="14" /><ArrowDownUp v-else :size="14" />{{ vertical ? '横向' : '纵向' }}</el-button>
         <span class="gap"></span>
-        <button aria-label="缩小" :disabled="zoom <= .025" @click="scale(zoom / 1.25)"><Minus :size="14" /></button>
-        <button title="实际大小" @click="scale(1)">{{ Math.round(zoom * 100) }}%</button>
-        <button aria-label="放大" :disabled="zoom >= 2.5" @click="scale(zoom * 1.25)"><Plus :size="14" /></button>
-        <button title="完整显示关系图" @click="fit()"><Expand :size="14" />适应</button>
-        <button class="save" :disabled="busy" @click="save"><Download :size="14" />导出 SVG</button>
+        <el-button aria-label="缩小" :disabled="zoom <= .025" @click="scale(zoom / 1.25)"><Minus :size="14" /></el-button>
+        <el-button title="实际大小" @click="scale(1)">{{ Math.round(zoom * 100) }}%</el-button>
+        <el-button aria-label="放大" :disabled="zoom >= 2.5" @click="scale(zoom * 1.25)"><Plus :size="14" /></el-button>
+        <el-button title="完整显示关系图" @click="fit()"><Expand :size="14" />适应</el-button>
+        <el-button class="save" :disabled="busy" @click="save"><Download :size="14" />导出 SVG</el-button>
       </div>
       <div class="workarea">
         <div ref="viewport" class="viewport" tabindex="0" aria-label="关系图，拖动空白处平移，双击表展开一跳"
@@ -215,17 +215,18 @@ onBeforeUnmount(() => { disposed = true; stop() })
           <header>
             <strong>{{ label(selected) }}</strong>
             <div class="tools">
-              <button class="expand" :disabled="busy || expanded || full" @click="expand()"><Network :size="14" />{{ expanded ? '已展开' : '展开一跳' }}</button>
-              <button :disabled="busy" @click="emit('visit', selected.table, true)"><LocateFixed :size="14" />定位</button>
-              <button :disabled="busy" @click="emit('visit', selected.table, false)"><Table2 :size="14" />表结构</button>
+              <el-button class="expand" :disabled="busy || expanded || full"
+                @click="expand()"><Network :size="14" />{{ expanded ? '已展开' : '展开一跳' }}</el-button>
+              <el-button :disabled="busy" @click="emit('visit', selected.table, true)"><LocateFixed :size="14" />定位</el-button>
+              <el-button :disabled="busy" @click="emit('visit', selected.table, false)"><Table2 :size="14" />表结构</el-button>
             </div>
             <div class="tools">
-              <select v-model="direction" aria-label="关系方向">
-                <option value="all">全部 ({{ relationRows.length }})</option>
-                <option value="outgoing">引用其他表</option>
-                <option value="incoming">被其他表引用</option>
-              </select>
-              <input v-model="search" type="search" aria-label="筛选关系" placeholder="表、列或约束名" />
+              <el-select v-model="direction" aria-label="关系方向">
+                <el-option value="all" :label="`全部 (${relationRows.length})`" />
+                <el-option value="outgoing" label="引用其他表" />
+                <el-option value="incoming" label="被其他表引用" />
+              </el-select>
+              <el-input v-model="search" type="search" aria-label="筛选关系" placeholder="表、列或约束名" />
             </div>
           </header>
           <div class="inspector">
@@ -236,7 +237,7 @@ onBeforeUnmount(() => { disposed = true; stop() })
               <div class="other">
                 <span>{{ role(edge) }}</span>
                 <button class="peer" @click="select(otherEnd(edge, selected))">{{ label(otherEnd(edge, selected)) }}</button>
-                <button :disabled="busy" title="打开关联表并定位首个关联列" @click="visitEdge(edge)"><Crosshair :size="14" /></button>
+                <el-button :disabled="busy" title="打开关联表并定位首个关联列" @click="visitEdge(edge)"><Crosshair :size="14" /></el-button>
               </div>
               <div>{{ edge.key.name || '未命名外键' }}</div>
               <code>{{ keyPairs(edge.key) }}</code>
@@ -248,7 +249,7 @@ onBeforeUnmount(() => { disposed = true; stop() })
       <div class="status">
         <span>{{ scene.nodes.length }} 张表 · {{ scene.links.length }} 条外键</span>
         <span>引用表 → 被引用表 · 双击展开，拖动空白处平移</span>
-        <span v-if="reading" role="status">读取 {{ reading.table.name }}… <button class="cancel" @click="stop">取消</button></span>
+        <span v-if="reading" role="status">读取 {{ reading.table.name }}… <el-button class="cancel" @click="stop">取消</el-button></span>
         <span v-else-if="message" role="status">{{ message }}</span>
       </div>
       <p v-if="!reverse" class="warning">当前驱动或 Agent 未提供反向查询，仅显示出向外键和图中已知引用。</p>
@@ -263,12 +264,11 @@ onBeforeUnmount(() => { disposed = true; stop() })
 .relations { display: flex; flex-direction: column; gap: 9px; min-height: 0; height: min(74vh, 790px); font-size: 12px; color: var(--text); }
 .tools, .status, .other { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; }
 .gap { flex: 1; }
-button, select, input { border: 1px solid var(--line); border-radius: 6px; padding: 5px 8px; background: white; color: inherit; min-width: 0; font-size: 12px; }
-button { display: inline-flex; align-items: center; justify-content: center; gap: 4px; min-height: 27px; }
-button:enabled:hover { color: var(--accent-dark); border-color: var(--accent); background: #f0ecff; }
-button:disabled { cursor: default; opacity: .5; }
+.peer { border: 1px solid var(--line); border-radius: 6px; padding: 5px 8px; background: white; color: inherit; min-width: 0; font-size: 12px; }
+.peer { display: inline-flex; align-items: center; justify-content: center; gap: 4px; min-height: 27px; }
+.peer:hover { color: var(--accent-dark); border-color: var(--accent); background: #f0ecff; }
 .expand, .save { background: #f2f0ff; color: var(--accent-dark); }
-.tools > select:first-child { max-width: 25vw; }
+.tools > .ep-select { width: min(240px, 25vw); }
 .workarea { display: grid; grid-template-columns: minmax(0,1fr) clamp(280px,26%,350px); flex: 1; min-height: 0; overflow: hidden; border: 1px solid var(--line); border-radius: 10px; }
 .viewport { overflow: auto; min-height: 0; overscroll-behavior: contain; background: radial-gradient(#d9dce8 1px, transparent 1.1px) 0 0 / 17px 17px, #f8f9fc; user-select: none; cursor: grab; }
 .viewport:active { cursor: grabbing; }
@@ -285,7 +285,7 @@ aside { display: flex; flex-direction: column; min-height: 0; overflow: hidden; 
 header, article { display: grid; gap: 7px; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; padding: 12px; }
 header { background: #fafbfe; }
 header strong { font-size: 14px; max-height: 44px; overflow: auto; }
-header input { flex: 1; }
+header .ep-input { flex: 1; }
 .inspector { min-height: 0; flex: 1; overflow: auto; }
 .other { flex-wrap: nowrap; color: #147a71; }
 .other > span { flex-shrink: 0; }

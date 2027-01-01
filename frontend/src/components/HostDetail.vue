@@ -102,7 +102,7 @@ const meters = computed(() => {
   <section class="detail">
     <div class="card facts">
       <span v-if="pinned" class="review"><Clock3 />历史快照 {{ sampleTime(pinned.at) }}
-        <el-button size="small" type="primary" link @click="latest">返回最新</el-button>
+        <el-button type="primary" link @click="latest">返回最新</el-button>
       </span>
       <span v-else><Clock3 />最近采样 {{ sampleTime(node.metricAt) }}</span>
       <span><Timer />已运行 {{ uptime(host?.uptimeSeconds) }}</span>
@@ -129,17 +129,17 @@ const meters = computed(() => {
     </section>
 
     <nav aria-label="主机监控详情">
-      <button v-for="item in tabs" :key="item.key" :aria-pressed="tab === item.key" @click="tab = item.key">
+      <el-button v-for="item in tabs" :key="item.key" text :aria-pressed="tab === item.key" @click="tab = item.key">
         {{ item.title }}<b v-if="item.key === 'diagnostics' && count">{{ count }}</b>
-      </button>
+      </el-button>
       <small v-if="pinned">回看 {{ sampleTime(pinned.at) }}</small>
     </nav>
     <p v-if="chartError" class="inline-error" role="alert">读取历史指标失败。{{ chartError }}</p>
     <div v-if="tab !== 'devices'" class="list-toolbar">
       <small>{{ loading ? '正在读取…' : history.length + ' 个样本' }} · {{ tab === 'trends' ? '点击图表回看当时的快照和故障' : '选择时间范围查找历史异常' }}</small>
       <div class="ranges" role="group" aria-label="历史时间范围">
-        <button v-for="m in [5, 15, 30, 60, 360, 1440, 2880]" :key="m" :aria-pressed="minutes === m"
-          @click="minutes = m">{{ m < 60 ? m + ' 分钟' : m / 60 + ' 小时' }}</button>
+        <el-button v-for="m in [5, 15, 30, 60, 360, 1440, 2880]" :key="m" text :aria-pressed="minutes === m"
+          @click="minutes = m">{{ m < 60 ? m + ' 分钟' : m / 60 + ' 小时' }}</el-button>
       </div>
     </div>
     <template v-if="tab === 'trends'">
@@ -162,7 +162,8 @@ const meters = computed(() => {
               <small>{{ formatBytes(v.available) }} 可用 / {{ formatBytes(v.total) }}</small>
             </div>
             <div :class="{ caution: (utilization(v.total, v.available) ?? 0) >= highUsage }">
-              <progress :aria-label="v.mount + ' 占用'" :value="utilization(v.total, v.available)" max="100" />
+              <el-progress :aria-label="v.mount + ' 占用'" :percentage="utilization(v.total, v.available) ?? 0"
+                :aria-valuetext="percent(utilization(v.total, v.available))" :stroke-width="7" :show-text="false" />
               <b>{{ percent(utilization(v.total, v.available)) }}</b>
             </div>
             <small v-if="v.files && v.filesFree != null">inode 已用 {{ percent(utilization(v.files, v.filesFree)) }} · 剩余 {{ v.filesFree.toLocaleString() }} 个</small>
@@ -203,7 +204,7 @@ small { font-size: 12px; font-weight: 400; }
 nav { border-bottom: 1px solid #dbdfec; gap: 26px; }
 nav small { margin-left: auto; color: var(--accent-dark); }
 button { border: 0; padding: 9px 1px 12px; font-size: 14px; font-weight: 600; color: var(--muted); background: none; }
-nav button { margin-bottom: -1px; border-bottom: 2px solid transparent; }
+nav button { border-radius: 0; margin-bottom: -1px; border-bottom: 2px solid transparent; }
 nav button[aria-pressed=true] { border-bottom-color: var(--accent); }
 button:hover, button[aria-pressed=true] { color: var(--accent-dark); }
 nav b { background: #ffebdb; color: #a04711; padding: 1px 6px; font-size: 11px; border-radius: 6px; }
@@ -227,10 +228,8 @@ nav b { background: #ffebdb; color: #a04711; padding: 1px 6px; font-size: 11px; 
 .volume small { white-space: nowrap; }
 .volume + .volume { margin-top: 13px; }
 .volume b { width: 52px; text-align: right; font-size: 11px; }
-progress { height: 7px; min-width: 0; flex: 1; border: 0; appearance: none; }
-progress::-webkit-progress-bar { border-radius: 4px; background-color: #eeeff6; }
-progress::-webkit-progress-value { border-radius: 4px; background-color: #7667de; }
-.caution progress::-webkit-progress-value { background-color: #d77431; }
+.volume .ep-progress { min-width: 0; flex: 1; }
+.caution :deep(.ep-progress-bar__inner) { background-color: #d77431; }
 table { border-spacing: 0; width: 100%; }
 th, td { text-align: right; white-space: nowrap; padding: 8px 6px; border-bottom: 1px solid var(--line); }
 th { position: sticky; top: 0; padding-top: 0; background: white; font-weight: 500; color: var(--muted); }

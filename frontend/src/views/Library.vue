@@ -210,8 +210,8 @@ async function transferEnvironment() {
     <template v-if="section === 'components'">
       <header class="page-heading"><div><h1>组件库</h1><p>在流水线中组合命令、脚本、归档、上传、部署和通知步骤。</p></div></header>
       <section class="library-grid"><article v-for="item in components" :key="item.id" class="card library-card">
-        <div class="library-card-top"><span class="icon-tile purple"><TerminalSquare v-if="item.id === 'process'" :size="20" /><Box v-else :size="20" /></span><el-tag size="small">v{{ item.version }}</el-tag></div>
-        <h3>{{ item.name }}</h3><p>{{ item.description }}</p><div class="stage-chips"><el-tag size="small">{{ item.category }}</el-tag></div>
+        <div class="library-card-top"><span class="icon-tile purple"><TerminalSquare v-if="item.id === 'process'" :size="20" /><Box v-else :size="20" /></span><el-tag>v{{ item.version }}</el-tag></div>
+        <h3>{{ item.name }}</h3><p>{{ item.description }}</p><div class="stage-chips"><el-tag>{{ item.category }}</el-tag></div>
         <details v-if="scriptCommands[item.id]" class="component-command-details">
           <summary>命令示例</summary>
           <dl class="component-commands">

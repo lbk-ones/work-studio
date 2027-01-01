@@ -156,9 +156,9 @@ onBeforeUnmount(()=>{disposed=true;cancel()})
       <small v-if="profile.production" class="prod">生产</small>
       <span class="spacer"></span>
       <span class="readonly"><LockKeyhole :size="12" /> 只读</span>
-      <button v-if="pending" class="db-btn" :disabled="stopping" @click="cancel"><Square :size="12" />{{ stopping ? '正在停止…' : '停止' }}</button>
-      <button v-if="expired" class="db-btn" :disabled="reconnecting || !!pending" @click="emit('reconnect')"><RefreshCw :size="13" />重新连接</button>
-      <button class="db-btn" :disabled="!!pending || reconnecting" @click="emit('disconnect')"><Unplug :size="13" />断开</button>
+      <el-button v-if="pending" text class="db-btn" :disabled="stopping" @click="cancel"><Square :size="12" />{{ stopping ? '正在停止…' : '停止' }}</el-button>
+      <el-button v-if="expired" text class="db-btn" :disabled="reconnecting || !!pending" @click="emit('reconnect')"><RefreshCw :size="13" />重新连接</el-button>
+      <el-button text class="db-btn" :disabled="!!pending || reconnecting" @click="emit('disconnect')"><Unplug :size="13" />断开</el-button>
     </header>
     <div v-if="!usable" class="note">
       {{ expired ? '连接已失效，请重新连接' : reconnecting ? '正在重新连接…' : active ? '图工作区需要独立的只读连接' : '会话已暂停' }}
@@ -166,13 +166,13 @@ onBeforeUnmount(()=>{disposed=true;cancel()})
     <div v-else class="body">
       <aside>
         <nav class="bar">
-          <button v-for="k of kinds" :key="k.value" class="db-btn" :class="{on:kind===k.value}" :aria-pressed="kind===k.value"
-            :disabled="disabled" @click="catalog(k.value,0,'')"><component :is="k.icon" :size="13" />{{ k.label }}</button>
+          <el-button v-for="k of kinds" :key="k.value" text class="db-btn" :class="{on:kind===k.value}" :aria-pressed="kind===k.value"
+            :disabled="disabled" @click="catalog(k.value,0,'')"><component :is="k.icon" :size="13" />{{ k.label }}</el-button>
         </nav>
         <form class="filter" @submit.prevent="catalog()">
-          <input v-model="filter" maxlength="256" type="search" :disabled="disabled" placeholder="筛选名称" aria-label="图对象名称" />
-          <button type="submit" aria-label="查找图对象" class="db-btn" :disabled="disabled"><Search :size="14" /></button>
-          <button type="button" aria-label="刷新图对象" class="db-btn" :disabled="disabled" @click="catalog(kind,offset,search)"><RefreshCw :size="13" /></button>
+          <el-input v-model="filter" maxlength="256" type="search" :disabled="disabled" placeholder="筛选名称" aria-label="图对象名称" />
+          <el-button text native-type="submit" aria-label="查找图对象" class="db-btn" :disabled="disabled"><Search :size="14" /></el-button>
+          <el-button text aria-label="刷新图对象" class="db-btn" :disabled="disabled" @click="catalog(kind,offset,search)"><RefreshCw :size="13" /></el-button>
         </form>
         <div class="list">
           <button v-for="name of list" :key="name" class="db-btn entry" :title="name" :disabled="disabled"
@@ -183,41 +183,44 @@ onBeforeUnmount(()=>{disposed=true;cancel()})
           <div v-if="!list.length && !pending" class="note">暂无对象，可刷新或更改条件</div>
         </div>
         <footer class="bar">
-          <button class="db-btn" :disabled="disabled || !offset" aria-label="图对象上一页" @click="catalog(kind,offset-limit,search)"><ChevronLeft :size="15" /></button>
+          <el-button text class="db-btn" :disabled="disabled || !offset" aria-label="图对象上一页"
+            @click="catalog(kind,offset-limit,search)"><ChevronLeft :size="15" /></el-button>
           第 {{ catalogPage }} 页
-          <button class="db-btn" :disabled="disabled || !more || offset>=10000" aria-label="图对象下一页" @click="catalog(kind,offset+limit,search)"><ChevronRight :size="15" /></button>
+          <el-button text class="db-btn" :disabled="disabled || !more || offset>=10000"
+            aria-label="图对象下一页" @click="catalog(kind,offset+limit,search)"><ChevronRight :size="15" /></el-button>
         </footer>
       </aside>
       <main>
         <div class="bar toolbar">
-          <button class="db-btn" :disabled="disabled" @click="browse('nodes','节点样本')"><Waypoints :size="14" />节点样本</button>
-          <button class="db-btn" :disabled="disabled" @click="browse('edges','关系样本')"><GitFork :size="14" />关系样本</button>
-          <button class="db-btn" :disabled="disabled" @click="browse('indexes','索引')"><Database :size="14" />索引</button>
-          <button class="db-btn" :disabled="disabled" @click="browse('constraints','约束')"><KeyRound :size="14" />约束</button>
+          <el-button text class="db-btn" :disabled="disabled" @click="browse('nodes','节点样本')"><Waypoints :size="14" />节点样本</el-button>
+          <el-button text class="db-btn" :disabled="disabled" @click="browse('edges','关系样本')"><GitFork :size="14" />关系样本</el-button>
+          <el-button text class="db-btn" :disabled="disabled" @click="browse('indexes','索引')"><Database :size="14" />索引</el-button>
+          <el-button text class="db-btn" :disabled="disabled" @click="browse('constraints','约束')"><KeyRound :size="14" />约束</el-button>
           <span class="spacer"></span>
-          <label>每页 <select v-model.number="pageSize" :disabled="disabled" aria-label="下一次查询每页条数">
-            <option v-for="n in [10,25,50,100]" :key="n" :value="n">{{ n }}</option>
-          </select></label>
+          <label>每页 <el-select v-model="pageSize" :disabled="disabled" aria-label="下一次查询每页条数">
+            <el-option v-for="n in [10,25,50,100]" :key="n" :value="n" :label="n" />
+          </el-select></label>
         </div>
         <div class="query">
-          <textarea v-model="text" aria-label="Cypher 只读查询" placeholder="MATCH (n) RETURN n LIMIT 25"
-            :spellcheck="false" maxlength="24576" @keydown.ctrl.enter.prevent="run" @keydown.meta.enter.prevent="run"></textarea>
+          <el-input type="textarea" v-model="text" aria-label="Cypher 只读查询" placeholder="MATCH (n) RETURN n LIMIT 25"
+            :spellcheck="false" maxlength="24576" @keydown.ctrl.enter.prevent="run" @keydown.meta.enter.prevent="run" />
           <div class="bar">
             <span class="truncate" title="仅支持单条只读查询，自动分页。跨页时建议指定稳定排序。">Cypher · 单条只读查询，翻页建议使用 ORDER BY</span>
             <span class="spacer"></span>
-            <button class="db-btn primary" :disabled="!canRun" title="Ctrl / ⌘ + Enter" @click="run"><Play :size="13" />运行查询</button>
+            <el-button text class="db-btn primary" :disabled="!canRun" title="Ctrl / ⌘ + Enter" @click="run"><Play :size="13" />运行查询</el-button>
           </div>
         </div>
         <div v-if="pending" role="status" class="bar status"><LoaderCircle :size="14" class="spinner" />{{ stopping ? '正在停止' : '读取中…' }}</div>
         <div v-else-if="problem" role="alert" class="alert"><CircleAlert :size="14" />{{ problem }}{{ snapshot ? ' 下方仍是上次成功的结果。' : '' }}</div>
         <template v-if="snapshot">
           <div class="bar result">
-            <button v-if="previous" class="db-btn" :disabled="disabled" @click="back"><ArrowLeft :size="13" />原结果</button>
+            <el-button v-if="previous" text class="db-btn" :disabled="disabled" @click="back"><ArrowLeft :size="13" />原结果</el-button>
             <strong class="truncate" :title="snapshot.query.title">{{ snapshot.query.title }}</strong>
             <span class="truncate">{{ snapshot.rows.length }} 行 · {{ snapshot.elapsed }} ms</span>
             <span class="spacer"></span>
-            <button class="db-btn" :class="{on:mode==='graph'}" :disabled="!snapshot.scene.nodes.length" @click="mode='graph'"><Network :size="13" />图</button>
-            <button class="db-btn" :class="{on:mode==='rows'}" @click="mode='rows'"><Grid2X2 :size="13" />表格</button>
+            <el-button text class="db-btn" :class="{on:mode==='graph'}" :disabled="!snapshot.scene.nodes.length"
+              @click="mode='graph'"><Network :size="13" />图</el-button>
+            <el-button text class="db-btn" :class="{on:mode==='rows'}" @click="mode='rows'"><Grid2X2 :size="13" />表格</el-button>
           </div>
           <div v-if="stale" class="warn">查询已修改，重新运行后才能翻页。</div>
           <div v-if="snapshot.scene.clipped" class="warn">部分图对象或属性超出显示限制。可切换至表格查看原始字段，或减少每页条数。</div>
@@ -249,9 +252,11 @@ onBeforeUnmount(()=>{disposed=true;cancel()})
           <footer class="bar">
             <span v-if="snapshot.scene.nodes.length" class="truncate">{{ snapshot.scene.nodes.length }} 个节点 · {{ snapshot.scene.edges.length }} 条关系</span>
             <span class="spacer"></span>
-            <button class="db-btn" :disabled="disabled || !snapshot.query.offset || stale" aria-label="图结果上一页" @click="step(-1)"><ChevronLeft :size="15" /></button>
+            <el-button text class="db-btn" :disabled="disabled || !snapshot.query.offset || stale"
+              aria-label="图结果上一页" @click="step(-1)"><ChevronLeft :size="15" /></el-button>
             第 {{ Math.floor(snapshot.query.offset/snapshot.query.limit)+1 }} 页
-            <button class="db-btn" :disabled="disabled || !snapshot.more || snapshot.query.offset>=10000 || stale" aria-label="图结果下一页" @click="step(1)"><ChevronRight :size="15" /></button>
+            <el-button text class="db-btn" :disabled="disabled || !snapshot.more || snapshot.query.offset>=10000 || stale"
+              aria-label="图结果下一页" @click="step(1)"><ChevronRight :size="15" /></el-button>
             <span v-if="snapshot.more && snapshot.query.offset>=10000">已到翻页上限，请缩小范围</span>
           </footer>
         </template>
@@ -281,9 +286,8 @@ aside { border-right:1px solid var(--line); }
 main { overflow:auto; }
 nav.bar, aside footer { justify-content:center; padding-inline:4px; }
 .filter { padding:10px 7px; }
-select, input, textarea { font:inherit; color:var(--text); border:1px solid var(--line); border-radius:5px; background:var(--surface); min-width:0; padding:5px 7px; }
-select { padding:3px 5px; }
-input { flex:1; }
+.ep-select { width: 75px; }
+.ep-input { flex:1; }
 .list, .sheet, .view, .table-view { flex:1; min-height:0; overflow:auto; }
 .view, .table-view { min-height:220px; }
 .list { padding:0 6px; }
@@ -293,7 +297,7 @@ input { flex:1; }
 .toolbar { flex-wrap:wrap; }
 .query { flex:none; margin:8px 10px; border-radius:7px; border:1px solid var(--line); }
 .query:focus-within { border-color:#9991da; }
-textarea { display:block; width:100%; border:0; outline:0; font:13px/1.55 "Cascadia Mono",Consolas,monospace; padding:9px 12px; height:74px; min-height:44px; max-height:32vh; resize:vertical; }
+:deep(.ep-textarea__inner) { display:block; width:100%; border:0; outline:0; font:13px/1.55 "Cascadia Mono",Consolas,monospace; padding:9px 12px; height:74px; min-height:44px; max-height:32vh; resize:vertical; }
 .query .bar { padding:4px 9px; border-top:1px solid var(--line); }
 .query .primary { background:var(--accent-dark); color:white; }
 .note { padding:14px; text-align:center; }

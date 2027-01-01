@@ -142,15 +142,15 @@ onBeforeUnmount(() => { off(); disconnect() })
         <b v-if="environment.production">生产 · </b>{{ environment.name }} · {{ profile?.name }} / {{ environment.scope }}
       </span>
       <el-select v-else v-model="profileId" :aria-label="label + '连接'" filterable placeholder="选择连接"
-        :disabled="disabled || opening || !!lease" size="small" @change="problem = ''">
+        :disabled="disabled || opening || !!lease" @change="problem = ''">
         <el-option v-for="p in profiles" :key="p.id" :value="p.id" :label="caption(p)" />
       </el-select>
-      <button v-if="lease" type="button" :disabled="disabled" :aria-label="'断开' + label" @click="!disabled && disconnect()">
+      <el-button v-if="lease" type="primary" plain :disabled="disabled" :aria-label="'断开' + label" @click="!disabled && disconnect()">
         <Unplug :size="13" />断开
-      </button>
-      <button v-else type="button" :disabled="disabled || opening || !profile" :aria-label="'连接' + label" @click="connect">
+      </el-button>
+      <el-button v-else type="primary" plain :disabled="disabled || opening || !profile" :aria-label="'连接' + label" @click="connect">
         <LoaderCircle v-if="opening" class="spin" :size="13" /><Cable v-else :size="13" />{{ opening ? '连接中' : '连接' }}
-      </button>
+      </el-button>
     </div>
     <div v-if="lease" class="side-row scope">
       <small><LockKeyhole :size="12" />只读</small>
@@ -169,13 +169,10 @@ onBeforeUnmount(() => { off(); disconnect() })
 
 <style scoped>
 .check-side { flex: 1 1 340px; min-width: 0; padding: 12px; border: 1px solid var(--line); border-radius: 9px; }
-.side-row, .side-row button, small { display: flex; align-items: center; gap: 7px; }
+.side-row, small { display: flex; align-items: center; gap: 7px; }
 .side-row :deep(.ep-select) { min-width: 0; flex: 1; }
 .fixed { flex: 1; font-size: 12px; overflow-wrap: anywhere; }
 .fixed b { color: var(--danger); }
-.side-row > button { flex: none; background: var(--bg, #f4f5fb); color: var(--accent-dark); border: 0; border-radius: 5px; font-size: 12px; padding: 5px 8px; gap: 5px; }
-.side-row > button:disabled { opacity: .5; cursor: default; }
-.side-row > button:hover:not(:disabled) { background: #edebfc; }
 .scope { flex-wrap: wrap; margin-top: 9px; font-size: 12px; }
 .scope :deep(.scope-trigger) { max-width: 100%; }
 .scope :deep(.scope-trigger b) { font-weight: 500; }

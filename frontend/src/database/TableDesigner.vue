@@ -120,7 +120,7 @@ function openEditor() {
         <b>字段</b><span>{{ rows.length }} 列</span>
         <span v-if="keys.length" class="key-count"><KeyRound :size="13" />{{ keyLabel }} {{ keys.length }} 列</span>
         <span class="spacer" />
-        <el-button size="small" type="primary" plain @click="add()"><Plus :size="14" />添加字段</el-button>
+        <el-button type="primary" plain @click="add()"><Plus :size="14" />添加字段</el-button>
       </div>
       <div ref="grid" class="columns">
         <table>
@@ -189,16 +189,16 @@ function openEditor() {
 
       <template v-if="olap">
         <div class="storage">
-          <label>表模型<el-select v-model="design.model" size="small" aria-label="表模型">
+          <label>表模型<el-select v-model="design.model" aria-label="表模型">
             <el-option value="primary" :label="engine === 'doris' ? '唯一键 UNIQUE' : '主键 PRIMARY'" />
             <el-option value="duplicate" label="明细 DUPLICATE" />
           </el-select></label>
-          <label>哈希分桶<el-select v-model="design.bucketKey" size="small" aria-label="分桶键">
+          <label>哈希分桶<el-select v-model="design.bucketKey" aria-label="分桶键">
             <el-option :value="0" label="首个键列" />
             <el-option v-for="field in keys" :key="field.id" :value="field.id" :label="field.name" />
           </el-select></label>
-          <label>分桶数<el-input v-model="design.buckets" size="small" inputmode="numeric" maxlength="4" aria-label="分桶数" /></label>
-          <label>副本数<el-select v-model="design.replicas" size="small" aria-label="副本数">
+          <label>分桶数<el-input v-model="design.buckets" inputmode="numeric" maxlength="4" aria-label="分桶数" /></label>
+          <label>副本数<el-select v-model="design.replicas" aria-label="副本数">
             <el-option value="" label="集群默认" />
             <el-option v-for="n in [1, 2, 3, 4, 5]" :key="n" :value="String(n)" />
           </el-select></label>
@@ -210,10 +210,10 @@ function openEditor() {
       </template>
       <template v-else-if="hive">
         <div class="storage">
-          <label>存储格式<el-select v-model="design.storage" size="small" aria-label="Hive 存储格式">
+          <label>存储格式<el-select v-model="design.storage" aria-label="Hive 存储格式">
             <el-option v-for="type in ['ORC', 'PARQUET', 'TEXTFILE']" :key="type" :value="type" />
           </el-select></label>
-          <label>分区列<el-select v-model="design.partition" size="small" aria-label="Hive 分区列">
+          <label>分区列<el-select v-model="design.partition" aria-label="Hive 分区列">
             <el-option :value="0" label="不分区" />
             <el-option v-for="field in partitions" :key="field.id" :value="field.id" :label="field.name" />
           </el-select></label>
@@ -223,7 +223,7 @@ function openEditor() {
       <template v-else-if="clickhouse">
         <div class="storage click-options">
           <b>MergeTree</b>
-          <label>按月分区<el-select v-model="design.monthKey" size="small" aria-label="按月分区字段">
+          <label>按月分区<el-select v-model="design.monthKey" aria-label="按月分区字段">
             <el-option :value="0" label="不分区" />
             <el-option v-for="field in months" :key="field.id" :value="field.id" :label="field.name" />
           </el-select></label>
@@ -237,7 +237,7 @@ function openEditor() {
         <FileCode2 :size="15" /><b>DDL 预览</b>
         <span>{{ sample ? '示例 · 请填写表名' : note ? '模板' : '' }}</span>
         <span class="spacer" />
-        <el-button size="small" type="primary" text :disabled="!ready" @click="copy">
+        <el-button type="primary" text :disabled="!ready" @click="copy">
           <Check v-if="copied" :size="14" /><Copy v-else :size="14" />{{ copied ? '已复制' : '复制 SQL' }}
         </el-button>
       </div>

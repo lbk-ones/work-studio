@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
 import { createServer } from 'vite'
-import { createRenderer, markRaw } from 'vue'
+import { createRenderer, h, markRaw } from 'vue'
 import { compileScript, parse } from 'vue/compiler-sfc'
 
 // Compile the client templates, including Vue's event modifiers, without a
@@ -31,6 +31,32 @@ export async function databaseComponent(t, name, mocks = {}) {
   })
   t.after(() => server.close())
   return (await server.ssrLoadModule('/src/database/' + name + '.vue')).default
+}
+
+// Keep the component event contract (update:modelValue / change with the
+// selected value). Only the rendered tags are simplified for the in-memory DOM.
+function registerControls(app) {
+  const controls = {
+    ElButton: 'button', ElInput: 'input', ElInputNumber: 'input', ElCheckbox: 'input',
+    ElSelect: 'select', ElSelectV2: 'select', ElForm: 'form', ElOption: 'option', ElProgress: 'progress',
+  }
+  for (const [name, tag] of Object.entries(controls)) {
+    const kebab = name.replace(/([a-z])([A-Z])/g, '$1-$2').toLowerCase()
+    if (app.component(name) || app.component(kebab)) continue
+    app.component(name, {
+      inheritAttrs: false,
+      props: ['modelValue', 'nativeType'],
+      setup(control, { attrs, slots }) {
+        return () => {
+          const props = { ...attrs, modelValue: control.modelValue }
+          if (name === 'ElButton') props.type = control.nativeType ?? 'button'
+          if (name === 'ElCheckbox') props.type = 'checkbox'
+          if (name === 'ElInputNumber') props.type = 'number'
+          return h(attrs.type === 'textarea' ? 'textarea' : tag, props, slots.default?.() ?? attrs.label)
+        }
+      },
+    })
+  }
 }
 
 export function mountClient(t, render, configure) {
@@ -63,6 +89,7 @@ export function mountClient(t, render, configure) {
   })
   const app = renderer.createApp(render)
   configure?.(app)
+  registerControls(app)
   t.after(() => app.unmount())
   app.mount(root)
   const find = cls => all().find(el => el.props.class?.split(' ').includes(cls))

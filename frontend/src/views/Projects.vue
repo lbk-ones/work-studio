@@ -324,7 +324,7 @@ async function remove() {
       </el-input>
       <div v-if="catalogLoading" class="empty-state compact">正在加载流水线…</div>
       <div v-else-if="catalogProblem" class="inline-error" role="alert">
-        {{ catalogProblem }} <el-button size="small" @click="loadPipelines">重试</el-button>
+        {{ catalogProblem }} <el-button @click="loadPipelines">重试</el-button>
       </div>
       <div v-else-if="!pickerPipelines.length" class="empty-state compact">{{ pipelinePicker.query.trim() ? '未找到匹配的模板' : '暂无可选流水线' }}</div>
       <div v-else class="pipeline-picker-grid">
@@ -334,8 +334,8 @@ async function remove() {
           <span class="pipeline-choice-meta">
             <span>{{ pipeline.builtin ? '内置模板' : `自定义 · v${pipeline.version}` }}</span>
             <PipelineTagBadge :tag="tagsByID.get(pipeline.tagId ?? defaultTagID)" />
-            <el-tag v-if="pipeline.id === pipelinePicker.project.pipelineId" size="small">项目默认</el-tag>
-            <el-tag v-else-if="pipeline.projectId === pipelinePicker.project.id" size="small">已关联</el-tag>
+            <el-tag v-if="pipeline.id === pipelinePicker.project.pipelineId">项目默认</el-tag>
+            <el-tag v-else-if="pipeline.projectId === pipelinePicker.project.id">已关联</el-tag>
           </span>
           <span v-if="pipeline.description" class="muted">{{ pipeline.description }}</span>
         </button>

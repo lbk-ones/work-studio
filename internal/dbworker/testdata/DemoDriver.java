@@ -16,6 +16,8 @@ public final class DemoDriver implements Driver {
         if (!acceptsURL(url)) return null;
         if (!"sa".equals(props.getProperty("user")) || props.getProperty("password","").isEmpty())
             throw new SQLException("Missing JDBC credentials");
+        if (!"a&b=2".equals(props.remove("vendor.Mixed-Case")))
+            throw new SQLException("Missing custom JDBC property");
         return DriverManager.getConnection("jdbc:h2:mem:books;MODE=STRICT",props);
     }
 

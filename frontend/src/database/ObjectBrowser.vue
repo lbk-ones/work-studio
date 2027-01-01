@@ -711,7 +711,7 @@ onBeforeUnmount(() => {
           <LoaderCircle v-if="loading" class="db-spin" :size="14" /><RefreshCw v-else :size="14" />
         </el-button>
       </div>
-      <el-input v-model="search" aria-label="搜索对象" placeholder="搜索对象，展开分类查看" :disabled="disabled" clearable size="small" @keydown.enter="loadOpen">
+      <el-input v-model="search" aria-label="搜索对象" placeholder="搜索对象，展开分类查看" :disabled="disabled" clearable @keydown.enter="loadOpen">
         <template #prefix><Search :size="13" /></template>
       </el-input>
       <small v-if="differentScope && !native" class="scope-note" title="切换浏览范围不会改变未限定表名使用的默认库或模式">
@@ -736,7 +736,7 @@ onBeforeUnmount(() => {
       <div v-if="rootOpen" class="connection-children" role="group" :aria-label="connectionName">
         <p v-if="catalogLoading" class="browser-empty">正在读取 Catalog…</p>
         <div v-if="catalogProblem" class="browser-error" role="alert">无法列出 Catalog · {{ catalogProblem }}
-          <button class="db-btn" :disabled="busy" @click="catalogProblem = ''; loadOpen()">重试</button>
+          <el-button class="db-btn" :disabled="busy" @click="catalogProblem = ''; loadOpen()">重试</el-button>
         </div>
         <NamespaceBranch :node="tree.root" :current="scopes.length > 1 ? scope : undefined" :collapsed="collapsed" :groups="openGroups"
           :request="request" :revision="revision" :disabled="busy || disabled" @toggle="toggleLevel" @activate="scope = $event"
@@ -745,8 +745,8 @@ onBeforeUnmount(() => {
             <div v-if="node.serverTools" class="server-tools">
               <strong><Activity :size="14" />监控管理</strong>
               <template v-if="engine === 'doris'">
-                <button v-for="tool in dorisInspections" :key="tool.sql" class="db-btn" :title="tool.sql" :disabled="disabled || busy"
-                  @click="emit('inspectServer', tool.sql, tool.label)">{{ tool.label }}<ChevronRight :size="13" /></button>
+                <el-button v-for="tool in dorisInspections" :key="tool.sql" class="db-btn" :title="tool.sql" :disabled="disabled || busy"
+                  @click="emit('inspectServer', tool.sql, tool.label)">{{ tool.label }}<ChevronRight :size="13" /></el-button>
               </template>
             </div>
             <section v-for="folder in node.folders" :key="folder.id"
@@ -759,13 +759,13 @@ onBeforeUnmount(() => {
                     {{ folder.label }}<span v-if="folder.global" class="folder-scope">{{ folder.global === 'server' ? '管理' : '存储' }}</span>
                     <small v-if="folder.loaded">{{ isKeyFolder(folder) ? folder.entries.length : folder.end }}{{ folder.more ? '+' : '' }}</small>
                   </button>
-                  <button v-if="folder.kind === createKind" class="db-btn create-object" :title="createLabel"
+                  <el-button v-if="folder.kind === createKind" class="db-btn create-object" :title="createLabel"
                     :aria-label="[createLabel, folder.owner?.catalog].filter(Boolean).join(' · ')"
-                    :disabled="disabled || busy || folder.loading" @click.stop="startCreate(folder)"><Plus :size="14" /></button>
-                  <button class="db-btn refresh-folder" :title="'刷新「' + folder.label + '」'" :aria-label="'刷新「' + folder.label + '」'"
+                    :disabled="disabled || busy || folder.loading" @click.stop="startCreate(folder)"><Plus :size="14" /></el-button>
+                  <el-button class="db-btn refresh-folder" :title="'刷新「' + folder.label + '」'" :aria-label="'刷新「' + folder.label + '」'"
                     :disabled="busy || folder.loading" :aria-busy="folder.loading" @click.stop="reloadFolder(folder)">
                     <LoaderCircle v-if="folder.loading" class="db-spin" :size="13" /><RefreshCw v-else :size="13" />
-                  </button>
+                  </el-button>
                 </div>
                 <template #dropdown>
                   <el-dropdown-menu>
@@ -784,12 +784,13 @@ onBeforeUnmount(() => {
                 </template>
               </el-dropdown>
               <template v-if="folder.open">
-                <button v-if="folder.exact" class="db-btn exact-filter" :disabled="busy || folder.loading"
+                <el-button v-if="folder.exact" class="db-btn exact-filter" :disabled="busy || folder.loading"
                   :title="'清除精确定位 ' + folder.exact" @click="folder.exact = ''; load(folder)">
                   <span class="truncate">精确定位 · {{ folder.exact }}</span><X :size="12" />
-                </button>
+                </el-button>
                 <div v-if="folder.problem" class="browser-error" role="alert">{{ folder.problem }}
-                  <button class="db-btn" :disabled="busy" @click="folder.loaded && !folder.refreshPending ? reloadFolder(folder) : readFolder(folder)">重试</button>
+                  <el-button class="db-btn" :disabled="busy"
+                    @click="folder.loaded && !folder.refreshPending ? reloadFolder(folder) : readFolder(folder)">重试</el-button>
                 </div>
                 <div role="tree" :aria-label="folder.label">
                   <template v-for="({ object: item, id, label, depth, prefix, open, count }, i) in visibleRows(folder)"
@@ -846,14 +847,16 @@ onBeforeUnmount(() => {
                 <p v-if="!folder.entries.length && !folder.problem" class="browser-empty">{{ !folder.loaded ? (folder.loading ? '正在加载…' : '等待读取…') : '暂无匹配对象' }}</p>
                 <div v-if="isKeyFolder(folder) && folder.more" class="objects-count">
                   <span>已加载 {{ folder.entries.length }} 个键</span>
-                  <button class="db-btn" :disabled="folder.loading || busy" @click="load(folder, folder.end)">
+                  <el-button class="db-btn" :disabled="folder.loading || busy" @click="load(folder, folder.end)">
                     <LoaderCircle v-if="folder.loading" class="db-spin" :size="13" />加载更多键
-                  </button>
+                  </el-button>
                 </div>
                 <div v-else-if="!isKeyFolder(folder) && (folder.offset || folder.more)" class="objects-count">
                   <span>{{ Math.min(folder.offset + 1, folder.end) }} – {{ folder.end }}{{ folder.more ? '+' : '' }}</span>
-                  <button class="db-btn" :disabled="!folder.offset || folder.loading || busy" aria-label="上一页对象" @click="load(folder, folder.previous.at(-1))"><ChevronLeft :size="13" /></button>
-                  <button class="db-btn" :disabled="!folder.more || folder.loading || busy" aria-label="下一页对象" @click="load(folder, folder.end)"><ChevronRight :size="13" /></button>
+                  <el-button class="db-btn" :disabled="!folder.offset || folder.loading || busy"
+                    aria-label="上一页对象" @click="load(folder, folder.previous.at(-1))"><ChevronLeft :size="13" /></el-button>
+                  <el-button class="db-btn" :disabled="!folder.more || folder.loading || busy"
+                    aria-label="下一页对象" @click="load(folder, folder.end)"><ChevronRight :size="13" /></el-button>
                 </div>
               </template>
             </section>
@@ -877,10 +880,10 @@ onBeforeUnmount(() => {
       </div>
       <small class="truncate" :title="selected.comment">{{ [viewKind(selected) || selected.type, selected.comment].filter(Boolean).join(' · ') }}</small>
       <div v-if="!isRelation && hasDefinition(selected)" class="object-actions">
-        <el-button size="small" :disabled="disabled" @click="activate(selected, 'ddl')"><FileCode2 :size="14" />查看创建语句</el-button>
+        <el-button :disabled="disabled" @click="activate(selected, 'ddl')"><FileCode2 :size="14" />查看创建语句</el-button>
       </div>
       <div v-if="isRelation" class="object-actions">
-        <el-button v-for="(label, key) in titles" :key="key" size="small" :disabled="disabled" @click="activate(selected, key)">{{ label }}</el-button>
+        <el-button v-for="(label, key) in titles" :key="key" :disabled="disabled" @click="activate(selected, key)">{{ label }}</el-button>
       </div>
     </div>
     <small v-else class="object-tip">{{ engine === 'redis' ? '单击键查看详情，点击代码图标生成命令' : native ? '双击查询对象，点击代码图标生成命令' : '双击浏览数据或查看创建语句' }}</small>
@@ -896,11 +899,10 @@ onBeforeUnmount(() => {
 .db-objects { min-width: 0; min-height: 0; display: flex; flex-direction: column; background: #fbfcff; }
 .object-top { padding: 4px 10px 10px; display: grid; gap: 7px; }
 .object-head, .object-row, .objects-count, .object-identity { display: flex; align-items: center; gap: 6px; }
-.object-head { height: 30px; gap: 2px; color: #454b68; }
+.object-head { min-height: var(--ep-component-size); gap: 2px; color: #454b68; }
 .object-head b { margin-left: 4px; }
-.object-head .ep-button, .object-identity .ep-button { width: 24px; height: 24px; margin: 0; padding: 0; color: #495577; }
+.object-head .ep-button, .object-identity .ep-button { width: var(--ep-component-size); margin: 0; padding: 0; color: #495577; }
 .object-head .create-top, .object-head .ep-button:hover, .object-identity .ep-button:hover { color: var(--accent-dark); }
-.object-top :deep(.ep-input__wrapper) { min-height: 28px; }
 .object-head b, .object-identity b, .objects-count span { flex: 1; min-width: 0; }
 .connection-head { display: flex; align-items: center; gap: 5px; flex: none; padding: 4px 9px 2px 6px; border-top: 1px solid var(--line); }
 .connection-node { flex: 1; min-width: 0; display: flex; gap: 6px; align-items: center; height: 31px; padding: 0 5px;

@@ -65,21 +65,19 @@ function unpin() {
   <div class="query-plan">
     <header>
       <strong><ListTree :size="14" />{{ plan.format || '执行计划' }} · {{ plan.nodes.length }} 个节点</strong>
-      <label v-if="['mysql', 'postgresql', 'highgo'].includes(engine)" title="再次点击编辑器的计划按钮后生效，不执行 ANALYZE。旧版 Agent 可能仍返回普通计划。">
-        <input v-model="tab.explainJSON" type="checkbox" />下次获取 JSON 计划
-      </label>
+      <el-checkbox v-if="['mysql', 'postgresql', 'highgo'].includes(engine)" title="再次点击编辑器的计划按钮后生效，不执行 ANALYZE。旧版 Agent 可能仍返回普通计划。" v-model="tab.explainJSON">下次获取 JSON 计划</el-checkbox>
       <span class="push" />
       <template v-if="compared && base">
         <span>基准 {{ base.time }}</span>
-        <button :aria-pressed="deltaOnly" @click="deltaOnly = !deltaOnly"><Diff :size="13" />仅变化</button>
+        <el-button text :aria-pressed="deltaOnly" @click="deltaOnly = !deltaOnly"><Diff :size="13" />仅变化</el-button>
       </template>
-      <button v-if="plan.nodes.length && !plan.notice" @click="pin"><Pin :size="13" />{{ base ? '更新基准' : '设为基准' }}</button>
-      <button v-if="pinned" title="清除本标签基准" aria-label="清除本标签基准" @click="unpin"><X :size="13" /></button>
+      <el-button v-if="plan.nodes.length && !plan.notice" text @click="pin"><Pin :size="13" />{{ base ? '更新基准' : '设为基准' }}</el-button>
+      <el-button v-if="pinned" text title="清除本标签基准" aria-label="清除本标签基准" @click="unpin"><X :size="13" /></el-button>
     </header>
     <div v-if="result.requestedJSONPlan && (plan.format === '文本 EXPLAIN' || plan.format === 'MySQL 表格')" class="note" role="status">
       本次请求了 JSON 计划，实际返回普通计划。旧版 Agent 可能不支持此选项。
     </div>
-    <div v-if="plan.notice" class="note warning" role="status">{{ plan.notice }} <button @click="emit('raw')">原始结果</button></div>
+    <div v-if="plan.notice" class="note warning" role="status">{{ plan.notice }} <el-button text @click="emit('raw')">原始结果</el-button></div>
     <div v-if="plan.nodes.length" class="plan-body">
       <div class="tree">
         <div class="row labels"><span>操作 / 对象</span><span>访问方式或索引</span><span>估算行</span><span>估算成本</span></div>
@@ -115,13 +113,12 @@ function unpin() {
 
 <style scoped>
 .query-plan { flex: 1; min-width: 0; min-height: 0; overflow: auto; display: flex; flex-direction: column; background: white; color: var(--text); font-size: 12px; container-type: inline-size; }
-header, header strong, label, button { display: flex; align-items: center; gap: 5px; }
+header, header strong, .row { display: flex; align-items: center; gap: 5px; }
 header { padding: 5px 10px; flex: none; gap: 9px; flex-wrap: wrap; border-bottom: 1px solid var(--line); }
 header strong { color: var(--accent-dark); }
 header label, .note, dt { color: var(--muted); }
-input { accent-color: var(--accent); margin: 0; }
-button { background: none; border: 0; color: inherit; font: inherit; padding: 4px 6px; border-radius: 5px; }
-button:hover { background: #f3f4f9; }
+.row { background: none; border: 0; color: inherit; font: inherit; padding: 4px 6px; border-radius: 5px; }
+.row:hover { background: #f3f4f9; }
 button[aria-pressed=true] { background: #eeeefc; color: var(--accent-dark); }
 .push { flex: 1; }
 .plan-body { flex: 1; min-height: 90px; display: grid; grid-template-columns: minmax(0, 1fr) minmax(200px, 26%); }

@@ -10,8 +10,8 @@ import {
   jdkCatalog, rememberAgentJdk, requiredJava, validJdkVersion,
 } from './connection'
 import { defaultDatabaseConnections, poolFields, poolOverrides, poolValues } from './connectionPool'
-import { formatJdbc, parseJdbc } from './jdbc'
-import { connectionTemplate, middlewareEngine, profileEngine } from './engineTemplate'
+import { formatJdbc, jdbcOptionName, parseJdbc, validJdbcValue } from './jdbc'
+import { connectionTemplate, jdbcOptionNames, middlewareEngine, profileEngine } from './engineTemplate'
 import DbEngineIcon from './DbEngineIcon.vue'
 
 const props = defineProps<{ profile?: Profile; agentId?: string }>()
@@ -121,9 +121,11 @@ const warning = computed(() => {
 const addressDraft = ref<string>()
 const invalidAddress = ref('')
 const address = computed(() => formatJdbc(model, driver.value))
-const optionNames = computed(() => driver.value?.optionNames ?? [])
+const optionNames = computed(() => driver.value ? jdbcOptionNames(driver.value) : [])
 const selectedOptions = computed(() => Object.keys(model.options ?? {}))
-const unusedOptions = computed(() => optionNames.value.filter(name => !selectedOptions.value.includes(name)))
+const selectedKeys = computed(() => new Set(selectedOptions.value.map(name => name.toLowerCase())))
+const unusedOptions = computed(() => optionNames.value.filter(name => !selectedKeys.value.has(name.toLowerCase())))
+const legacyOptions = computed(() => !local.value && online.value && !loading.value && !policy.value?.jdbcOptions)
 const optionIssue = computed(() => {
   if (redisMode.value) {
     if (redisMode.value === 'sentinel' && !model.options?.redisMaster?.trim()) return '请填写 Sentinel 监控的主节点名称'
@@ -132,8 +134,12 @@ const optionIssue = computed(() => {
     return ''
   }
   if (!selectedOptions.value.length || !driver.value || loading.value) return ''
-  if (selectedOptions.value.some(name => !optionNames.value.includes(name))) return '当前驱动或 Agent 不支持已选参数，请移除或升级后重试'
-  if (selectedOptions.value.some(name => !model.options?.[name]?.trim())) return '请填写参数值或移除空参数'
+  if (legacyOptions.value) return '使用额外 JDBC 参数需要升级 Agent。'
+  for (const name of selectedOptions.value) {
+    const value = model.options?.[name]
+    if (!value) return '请填写参数值或移除空参数'
+    if (!validJdbcValue(value)) return name + ' 的值不能含分号、控制字符或首尾空白，最长 512 字节'
+  }
   return ''
 })
 const isReady = computed(() => online.value && !missingClient.value && driver.value?.installed && !versions.value.incompatible && !jdkIssue.value &&
@@ -210,6 +216,14 @@ function typeAddress(input: string) {
     invalidAddress.value = errorText(e)
   }
 }
+function addOption(input: string) {
+  try {
+    const key = jdbcOptionName(input, optionNames.value)
+    if (selectedKeys.value.has(key.toLowerCase())) throw new Error('请移除重复的 JDBC 参数 ' + key)
+    if (selectedKeys.value.size >= 128) throw new Error('JDBC 参数不能超过 128 个')
+    changeOption(key, '')
+  } catch (e) { problem.value = errorText(e) }
+}
 function changeOption(key: string, value?: string) {
   const options = { ...model.options }
   if (value === undefined) delete options[key]
@@ -217,7 +231,7 @@ function changeOption(key: string, value?: string) {
   model.options = Object.keys(options).length ? options : undefined
 }
 function optionHint(name: string) {
-  if (/^(use|send|tcp|tiny|rewrite|compress|foreign_keys)/i.test(name)) return 'true 或 false'
+  if (name === 'allowPublicKeyRetrieval' || /^(use|send|tcp|tiny|rewrite|compress|foreign_keys)/i.test(name)) return 'true 或 false'
   if (/timeout/i.test(name)) return '非负整数，单位由驱动决定'
   if (/timezone/i.test(name)) return '例如 Asia/Shanghai'
   if (name === 'characterEncoding') return '例如 UTF-8'
@@ -414,7 +428,7 @@ async function pickFile() {
           </div>
           <div v-if="!local" class="jdk-line">
             <span><Coffee :size="14" />运行 JDK</span>
-            <el-select v-model="jdkVersion" size="small" aria-label="Agent 运行 JDK" :loading="loading"
+            <el-select v-model="jdkVersion" aria-label="Agent 运行 JDK" :loading="loading"
               :disabled="loading || (!jdks.length && !jdkVersion)" :filterable="jdks.length > 6">
               <el-option value="" :label="automaticJava ? '自动 · JDK ' + automaticJava : '自动 · 跟随 Agent'" />
               <el-option v-if="jdkVersion && !jdk" :value="jdkVersion" :label="jdkVersion + (online ? ' · 不可用' : ' · 待确认')" disabled />
@@ -534,27 +548,29 @@ async function pickFile() {
         <p v-if="!isFile && !canUseTLS" class="plain">该驱动尚未配置可验证的数据库 TLS。<template v-if="!local">桌面与 Agent 始终使用 HTTPS。</template></p>
         <div v-if="model.ssl" class="cert-line">
           <input ref="certPicker" type="file" hidden accept=".pem,.cer,.crt" @change="certificate">
-          <el-button size="small" @click="certPicker?.click()"><FileKey2 :size="14" />信任证书</el-button>
+          <el-button @click="certPicker?.click()"><FileKey2 :size="14" />信任证书</el-button>
           <span>{{ certificateName || '默认使用' + location + (native ? '系统信任库' : ' JDK 信任库') + '，可选择一张 PEM 证书' }}</span>
-          <button v-if="model.trustedCertificate" :disabled="!!busy" aria-label="移除证书" @click="model.trustedCertificate = ''; certificateName = ''"><X :size="14" /></button>
+          <el-button v-if="model.trustedCertificate" text type="danger" :disabled="!!busy"
+            aria-label="移除证书" @click="model.trustedCertificate = ''; certificateName = ''"><X :size="14" /></el-button>
         </div>
-        <section v-if="!native && (optionNames.length || selectedOptions.length)" class="jdbc-options" aria-label="额外参数">
+        <section v-if="!native && (!legacyOptions || selectedOptions.length)" class="jdbc-options" aria-label="额外参数">
           <div class="jdbc-option-head">
             <strong>额外参数</strong>
-            <el-select v-if="unusedOptions.length" :model-value="''" size="small" filterable aria-label="添加 JDBC 参数"
-              placeholder="＋ 添加参数" @change="key => changeOption(key, '')">
+            <el-select v-if="!legacyOptions" :model-value="''" filterable allow-create default-first-option
+              :disabled="!!busy || !driver || loading" aria-label="添加 JDBC 参数"
+              placeholder="选择或输入参数名，回车添加" @change="addOption">
               <el-option v-for="name in unusedOptions" :key="name" :value="name" :label="name" />
             </el-select>
           </div>
           <div v-for="key in selectedOptions" :key="key" class="jdbc-option">
             <code :title="key">{{ key }}</code>
-            <el-input :model-value="model.options?.[key]" size="small" :aria-label="key" :placeholder="optionHint(key)"
+            <el-input :model-value="model.options?.[key]" :aria-label="key" :placeholder="optionHint(key)"
               autocomplete="off" maxlength="512" @update:model-value="value => changeOption(key, value)" />
-            <button type="button" :aria-label="'移除参数 ' + key" :disabled="!!busy" @click="changeOption(key)"><X :size="13" /></button>
+            <el-button text type="danger" :aria-label="'移除参数 ' + key" :disabled="!!busy" @click="changeOption(key)"><X :size="13" /></el-button>
           </div>
           <p v-if="optionIssue" class="jdbc-error">{{ optionIssue }}</p>
         </section>
-        <p v-else-if="!native && !local && online && !loading && !policy?.jdbcOptions" class="plain">使用额外 JDBC 参数需要升级 Agent。</p>
+        <p v-else-if="!native && legacyOptions" class="plain">使用额外 JDBC 参数需要升级 Agent。</p>
         <details class="pool-settings">
           <summary>
             连接池与恢复
@@ -570,7 +586,7 @@ async function pickFile() {
             <template v-for="field in poolFields" :key="field.key">
               <label v-if="!(isFile || native) || (field.key !== 'maxConnections' && field.key !== 'idleMinutes')">
                 {{ field.label }}
-                <el-input-number v-model="pool[field.key]" :min="1" :max="field.max" :precision="0" size="small"
+                <el-input-number v-model="pool[field.key]" :min="1" :max="field.max" :precision="0"
                   :value-on-clear="field.initial" :aria-label="field.label + '（' + field.unit + '）'" controls-position="right" />
                 <span>{{ field.unit }}</span>
               </label>
@@ -606,7 +622,7 @@ async function pickFile() {
 aside { min-height: 0; display: flex; flex-direction: column; gap: 10px; border-right: 1px solid var(--line); padding-right: 10px; }
 .engines, .ep-form { overflow: auto; scrollbar-width: thin; min-width: 0; }
 .engines { display: flex; flex-direction: column; gap: 2px; padding-right: 5px; }
-.engines button, .colors button, .cert-line button:not(.ep-button) { border: 0; display: flex; align-items: center; background: transparent; }
+.engines button, .colors button { border: 0; display: flex; align-items: center; background: transparent; }
 .engines button { color: #465069; gap: 8px; font-size: 13px; padding: 9px; border-radius: 6px; text-align: left; }
 .engines button:hover { background: #f5f6fa; }
 .engines button[aria-pressed=true] { background: #eeebff; color: var(--accent-dark); font-weight: 650; }
@@ -635,10 +651,10 @@ aside { min-height: 0; display: flex; flex-direction: column; gap: 10px; border-
 .jdbc-options { padding: 9px 0; border-block: 1px solid var(--line); gap: 8px; }
 .jdbc-option-head { display: flex; justify-content: space-between; align-items: center; }
 .jdbc-option-head strong { font-size: 12px; color: #465069; }
-.jdbc-option-head .ep-select { width: 174px; }
-.jdbc-option { display: grid; align-items: center; gap: 8px; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr) 24px; }
+.jdbc-option-head .ep-select { width: min(260px, 75%); }
+.jdbc-option { display: grid; align-items: center; gap: 8px; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr) var(--ep-component-size); }
 .jdbc-option code { font-size: 12px; overflow-wrap: anywhere; color: #54607d; }
-.jdbc-option button { width: 24px; height: 24px; display: grid; place-items: center; color: var(--muted); border: 0; background: transparent; border-radius: 4px; }
+.jdbc-option button { width: var(--ep-component-size); padding-inline: 0; color: var(--muted); }
 .jdbc-option button:hover { color: #a53a46; background: #fff0f3; }
 .pool-settings { font-size: 12px; color: var(--text); }
 .pool-settings summary { padding: 8px 10px; background: var(--canvas); border-radius: 6px; cursor: pointer; font-weight: 600; }

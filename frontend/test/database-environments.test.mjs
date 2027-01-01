@@ -28,7 +28,7 @@ test('version changes require a new explicit grant, and a change of destination 
   const ui=mountClient(t,()=>h(Form,{draft,profiles:connections.value,agents:new Map(),pipelines:flows.value,disabled:false,onSave:value=>saves.push(value)}))
   const controls=type=>ui.all().filter(n=>n.type===type)
   const value=async(el,v)=>{el.props['onUpdate:modelValue'](v);await nextTick()}
-  const grant=()=>ui.find('grant').children[0]
+  const grant=()=>controls('input').find(el=>el.props.type==='checkbox')
   const button=()=>controls('button').find(n=>n.props.type==='submit')
   const submit=()=>controls('form')[0].props.onSubmit({preventDefault(){}})
   const options=controls('select')[2].options.map(o=>o.props.value)

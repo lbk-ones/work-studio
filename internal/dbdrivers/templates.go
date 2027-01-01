@@ -39,6 +39,10 @@ type sqlSyntax struct {
 }
 
 type registry struct {
+	ReservedOptions        []string
+	ReservedOptionPrefixes []string
+	ReservedOptionSuffixes []string
+
 	Protocols map[string]protocol
 	Dialects  map[string]sqlSyntax
 	Scopes    map[string][]p.DBNamespace
@@ -195,8 +199,8 @@ func Identifiers(engine, compatibility string) (namespace, quote string) {
 	return syntax.Namespace, syntax.Quote
 }
 
-// A saved offline profile may not know which protocol a custom driver uses.
-// The executor repeats this check with the resolved protocol before opening.
+// Suggestions and typed value checks come from the installed protocol. Offline
+// profiles without a resolved driver use the engine's combined suggestions.
 func optionNames(d Driver) []string {
 	var names []string
 	for _, f := range families {

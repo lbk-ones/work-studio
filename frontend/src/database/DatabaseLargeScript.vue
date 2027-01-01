@@ -156,32 +156,30 @@ onBeforeUnmount(() => {
 <template>
   <section class="script-file">
     <div class="line">
-      <button type="button" class="choose" :disabled="!!busy" @click="select"><FolderOpen :size="15"/>选择 SQL 文件</button>
+      <el-button class="choose" :disabled="!!busy" @click="select"><FolderOpen :size="15"/>选择 SQL 文件</el-button>
       <template v-if="file">
         <b class="filename" :title="file.name">{{ file.name }}</b>
         <small>{{ size(file.bytes) }} · {{ number(file.pages) }} 页</small>
-        <button type="button" :disabled="!!busy" aria-label="关闭文件" @click="release"><X :size="14"/></button>
+        <el-button :disabled="!!busy" aria-label="关闭文件" @click="release"><X :size="14"/></el-button>
       </template>
       <small v-else>UTF-8 编码的 .sql 或 .txt · 最大 8 GiB</small>
       <small class="guard"><ShieldCheck :size="14" />独立连接 · 首错即停 · 不自动重试</small>
     </div>
     <div class="line config">
       <label>目标连接
-        <select v-model="profileId" :disabled="!!busy">
-          <option value="">请选择可写连接</option>
-          <option v-for="p in targets" :key="p.id" :value="p.id">
-            {{ p.production ? '【生产】' : '' }}{{ p.name }} · {{ p.database }} · {{ agent(p.agentId) }}
-          </option>
-        </select>
+        <el-select v-model="profileId" :disabled="!!busy">
+          <el-option value="" label="请选择可写连接" />
+          <el-option v-for="p in targets" :key="p.id" :value="p.id" :label="`${p.production ? '【生产】' : ''}${p.name} · ${p.database} · ${agent(p.agentId)}`" />
+        </el-select>
       </label>
-      <label>每批最多 <input v-model.number="batchSize" type="number" min="1" max="500" :disabled="!!busy" /> 条</label>
-      <label>每批超时 <input v-model.number="timeout" type="number" min="1" max="600" :disabled="!!busy" /> 秒</label>
-      <button v-if="active" type="button" class="end stop" :disabled="stopping" @click="stop">
+      <label>每批最多 <el-input type="number" class="number-field" v-model.number="batchSize" :min="1" :max="500" :disabled="!!busy" /> 条</label>
+      <label>每批超时 <el-input type="number" class="number-field" v-model.number="timeout" :min="1" :max="600" :disabled="!!busy" /> 秒</label>
+      <el-button v-if="active" type="danger" plain class="end stop" :disabled="stopping" @click="stop">
         <Square :size="13"/>{{ stopping ? '正在停止…' : '停止' }}
-      </button>
-      <button v-else type="button" class="end check" :disabled="!!busy || !file || !target || !validScriptOptions(options)" @click="check">
+      </el-button>
+      <el-button v-else class="end check" :disabled="!!busy || !file || !target || !validScriptOptions(options)" @click="check">
         <ScanText :size="15"/>{{ review ? '重新预检' : '预检文件' }}
-      </button>
+      </el-button>
     </div>
     <small v-if="!targets.length" class="warning">请先保存一个已指定数据库的 MySQL 或 PostgreSQL 可写连接。</small>
     <small v-else-if="target && !validScriptOptions(options)" class="warning">请输入整数，每批 1 至 500 条，超时 1 至 600 秒。</small>
@@ -193,12 +191,13 @@ onBeforeUnmount(() => {
           <span v-if="progress.status === 'checking'">{{ size(progress.readBytes) }} / {{ size(progress.bytes) }} · 已识别 {{ number(progress.total) }} 条</span>
           <span v-else>已执行 {{ number(progress.completed) }} 条 · 已提交 {{ number(progress.committed) }} / {{ number(progress.total) }} 条，共 {{ number(progress.batches) }} 批</span>
           <small>{{ (progress.elapsedMs / 1000).toFixed(1) }} 秒</small>
-          <button v-if="progress.page && progress.status !== 'completed' && !active" type="button" class="end locate" :disabled="!!busy" @click="view(progress.page)">
+          <el-button v-if="progress.page && progress.status !== 'completed' && !active" class="end locate" :disabled="!!busy" @click="view(progress.page)">
             定位第 {{ progress.number }} 条 · 第 {{ progress.line }} 行
-          </button>
+          </el-button>
         </template>
       </div>
-      <progress v-if="active" :value="progress ? scriptPercent(progress) : undefined" max="100" aria-label="文件处理进度" />
+      <el-progress v-if="active" :percentage="progress ? scriptPercent(progress) : 50" :indeterminate="!progress"
+        :aria-valuetext="progress ? undefined : '准备中'" :show-text="false" aria-label="文件处理进度" />
       <div v-if="progress?.message" class="warning">{{ progress.message }}{{ progress.rolledBack ? '。已回滚当前批次。' : '' }}</div>
       <b v-if="progress?.uncertain" role="alert">提交或回滚状态未知，请先核对数据库，勿直接重跑。</b>
       <span v-else-if="progress?.partial" class="warning">可能已有部分变更生效，请先核对数据库。</span>
@@ -207,12 +206,13 @@ onBeforeUnmount(() => {
       <div class="line">
         <b>文件预览</b>
         <small>每页约 32 KiB</small>
-        <button type="button" class="end" aria-label="上一页" :disabled="!!busy || page.page <= 1" @click="view(page.page-1)"><ChevronLeft :size="14" /></button>
+        <el-button class="end" aria-label="上一页" :disabled="!!busy || page.page <= 1" @click="view(page.page-1)"><ChevronLeft :size="14" /></el-button>
         <label>
-          <input v-model.number="jump" type="number" aria-label="预览页码" min="1" :max="file.pages" :disabled="!!busy" @keydown.enter.prevent="view(jump)" /> / {{ file.pages }}
+          <el-input type="number" class="number-field" v-model.number="jump"
+            aria-label="预览页码" :min="1" :max="file.pages" :disabled="!!busy" @keydown.enter.prevent="view(jump)" /> / {{ file.pages }}
         </label>
-        <button type="button" :disabled="!!busy || !Number.isInteger(jump) || jump < 1 || jump > file.pages" @click="view(jump)">跳转</button>
-        <button type="button" aria-label="下一页" :disabled="!!busy || page.page >= file.pages" @click="view(page.page+1)"><ChevronRight :size="14" /></button>
+        <el-button :disabled="!!busy || !Number.isInteger(jump) || jump < 1 || jump > file.pages" @click="view(jump)">跳转</el-button>
+        <el-button aria-label="下一页" :disabled="!!busy || page.page >= file.pages" @click="view(page.page+1)"><ChevronRight :size="14" /></el-button>
       </div>
       <pre :key="page.page" tabindex="0">{{ page.text }}</pre>
     </div>
@@ -234,17 +234,17 @@ onBeforeUnmount(() => {
       </div>
       <div v-if="review.markers?.length" class="markers" aria-label="语句定位">
         <small>前 8 条和部分风险语句</small>
-        <button v-for="item in review.markers" :key="item.number" type="button" :class="{ warning: item.danger }"
-          :disabled="!!busy" @click="view(item.page)">#{{ item.number }} {{ item.verb }} · 行 {{ item.line }}</button>
+        <el-button v-for="item in review.markers" :key="item.number" :class="{ warning: item.danger }"
+          :disabled="!!busy" @click="view(item.page)">#{{ item.number }} {{ item.verb }} · 行 {{ item.line }}</el-button>
       </div>
       <small v-if="review.engine === 'mysql'" class="warning">MySQL DDL 单独执行，可能隐式提交。非事务表的写入无法保证回滚。</small>
       <small v-if="expired" class="warning">预检已过期，请重新预检。</small>
       <div v-else class="line">
-        <label><input v-model="reviewed" type="checkbox" :disabled="!!busy"/>已审查文件和目标，理解停止后已提交的批次仍然生效</label>
+        <el-checkbox class="wrap-check" v-model="reviewed" :disabled="!!busy">已审查文件和目标，理解停止后已提交的批次仍然生效</el-checkbox>
         <label v-if="review.confirmation" class="confirm">输入 <b>{{ review.confirmation }}</b>
-          <input v-model="confirmation" autocomplete="off" spellcheck="false" :disabled="!!busy" aria-label="执行确认文字"/>
+          <el-input v-model="confirmation" autocomplete="off" spellcheck="false" :disabled="!!busy" aria-label="执行确认文字" />
         </label>
-        <button type="button" class="end run" :disabled="!runnable" @click="execute"><Play :size="14"/>确认执行</button>
+        <el-button type="primary" class="end run" :disabled="!runnable" @click="execute"><Play :size="14"/>确认执行</el-button>
       </div>
     </div>
     <small>仅支持普通增删改、SELECT、表和索引 DDL，单条最多 1 MiB。预检检查文件和语句边界，无法验证权限、语法或数据约束。SELECT 结果不展示。请只执行可信文件。</small>
@@ -255,8 +255,8 @@ onBeforeUnmount(() => {
 .script-file, .inspect, .review, .report, .empty { display: flex; flex-flow: column; gap: 10px; min-width: 0; }
 .script-file { color: var(--text); font-size: 13px; overflow: auto; }
 .script-file > * { flex-shrink: 0; }
-.line, .markers, label, button, .guard { display: flex; align-items: center; gap: 7px; }
-.line, .review label { flex-wrap: wrap; overflow-wrap: anywhere; }
+.line, .markers, label:not(.ep-checkbox), .guard { display: flex; align-items: center; gap: 7px; }
+.line, .review .confirm { flex-wrap: wrap; overflow-wrap: anywhere; }
 .config, .report, .review { border: 1px solid var(--line); border-radius: 9px; padding: 10px; background: #f7f8fc; }
 .end, .guard { margin-left: auto; }
 small, .empty { font-size: 12px; color: var(--muted); }
@@ -264,18 +264,13 @@ small, .empty { font-size: 12px; color: var(--muted); }
 .empty { align-items: center; text-align: center; padding: 48px 8px; }
 .empty b { font-size: 14px; color: var(--text); }
 .filename { max-width: min(480px,52vw); text-overflow: ellipsis; white-space: nowrap; overflow: hidden; }
-button, input, select { font: inherit; font-size: 12px; border-radius: 6px; border: 1px solid var(--line); background: #fff; color: var(--text); padding: 6px 9px; }
-select { max-width: min(350px, 50vw); }
-input[type=number] { width: 84px; }
-input[type=checkbox] { margin: 0; accent-color: var(--accent); }
-button:hover:not(:disabled) { border-color: var(--accent-dark); }
-button:disabled { cursor: default; opacity: .5; }
-.run { color: white; background: var(--accent, #6457d8); border-color: transparent; }
-.stop, [role=alert] { color: var(--danger); }
+.ep-select { width: min(290px, 50vw); }
+.number-field { width: 84px; }
+.confirm .ep-input { width: min(270px, 100%); }
+[role=alert] { color: var(--danger); }
 .warning, .confirm { color: #93530e; }
 pre, p { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
 pre { font: 12px/1.55 ui-monospace, monospace; background: #f7f8fc; border: 1px solid var(--line); border-radius: 7px; padding: 9px; tab-size: 4; overflow: auto; min-height: 80px; max-height: min(23vh, 260px); }
 .markers { overflow-x: auto; padding-bottom: 3px; white-space: nowrap; }
 .confirm b, .review small { user-select: text; }
-progress { width: 100%; height: 7px; accent-color: var(--accent); }
 </style>

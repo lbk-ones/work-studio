@@ -108,24 +108,22 @@ const labels = computed(() => {
         <strong :title="name">{{ name }}</strong>
         <span class="space"></span>
         <label>概览采样
-          <select v-model.number="seconds" aria-label="采样间隔">
-            <option :value="0">仅手动</option>
-            <option v-for="value in [5,15,30,60]" :key="value" :value="value">{{ value }} 秒</option>
-          </select>
+          <el-select v-model="seconds" aria-label="采样间隔">
+            <el-option :value="0" label="仅手动" />
+            <el-option v-for="value in [5,15,30,60]" :key="value" :value="value" :label="`${value} 秒`" />
+          </el-select>
         </label>
-        <label title="关闭面板后继续采集当前连接的数值概览，断开后自动停止">
-          <input v-model="background" type="checkbox" :disabled="!seconds" />后台采样
-        </label>
-        <button v-if="running" class="cancel" @click="cancel"><Square :size="12" />取消</button>
-        <button v-else class="refresh" @click="refresh"><RefreshCw :size="13" />刷新</button>
+        <el-checkbox title="关闭面板后继续采集当前连接的数值概览，断开后自动停止" v-model="background" :disabled="!seconds">后台采样</el-checkbox>
+        <el-button v-if="running" class="cancel" @click="cancel"><Square :size="12" />取消</el-button>
+        <el-button v-else class="refresh" @click="refresh"><RefreshCw :size="13" />刷新</el-button>
       </div>
       <nav aria-label="实例诊断类别">
-        <button v-for="(title,key) in diagnoses" :key="key" :aria-pressed="page === key" @click="page = key">{{ title }}</button>
+        <el-button v-for="(title,key) in diagnoses" :key="key" :aria-pressed="page === key" @click="page = key">{{ title }}</el-button>
         <span class="space"></span>
-        <select v-if="page === 'summary'" v-model.number="minutes" aria-label="趋势范围">
-          <option v-for="value in [5,15,60]" :key="value" :value="value">最近 {{ value }} 分钟</option>
-        </select>
-        <input v-else v-model="search" type="search" aria-label="筛选诊断行" placeholder="筛选当前快照" />
+        <el-select v-if="page === 'summary'" v-model="minutes" aria-label="趋势范围">
+          <el-option v-for="value in [5,15,60]" :key="value" :value="value" :label="`最近 ${value} 分钟`" />
+        </el-select>
+        <el-input v-else v-model="search" type="search" aria-label="筛选诊断行" placeholder="筛选当前快照" />
       </nav>
       <p v-if="error" role="alert">{{ error }} · 请检查权限、引擎版本和连接池状态。{{ page === 'summary' && summary ? '保留上次成功采样。' : '' }}</p>
       <p v-if="notice" role="status">{{ notice }}</p>
@@ -189,13 +187,12 @@ const labels = computed(() => {
 
 <style scoped>
 .monitor { display: flex; flex-direction: column; gap: 12px; height: min(74vh, 820px); min-height: 0; font-size: 12px; color: var(--text); }
-.toolbar, nav, .caption, footer, label { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.toolbar, nav, .caption, footer, label:not(.ep-checkbox) { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
 .toolbar strong { max-width: 40%; font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .space { flex: 1; }
-button, select, input { min-width: 0; font: inherit; color: inherit; border: 1px solid var(--line); background: white; border-radius: 6px; padding: 5px 8px; }
-input { accent-color: var(--accent); }
-button { display: inline-flex; gap: 5px; align-items: center; min-height: 27px; justify-content: center; }
-button:hover, button[aria-pressed=true] { background: #f0ecff; color: var(--accent-dark); }
+.ep-input { width: min(210px, 100%); }
+.ep-select { width: 128px; }
+th button:hover, button[aria-pressed=true] { background: #f0ecff; color: var(--accent-dark); }
 .refresh { color: var(--accent-dark); }
 nav { border-bottom: 1px solid var(--line); padding-bottom: 8px; }
 nav button { padding-inline: 12px; border: 0; font-weight: 600; }
@@ -212,7 +209,10 @@ nav button { padding-inline: 12px; border: 0; font-weight: 600; }
 .data { border: 1px solid var(--line); border-radius: 9px; }
 table { border-spacing: 0; width: 100%; text-align: left; }
 th { position: sticky; top: 0; background: #f6f7fc; }
-th button { border: 0; background: transparent; font-weight: 600; white-space: nowrap; }
+th button {
+  display: inline-flex; gap: 5px; align-items: center; min-height: 27px; padding: 5px 8px;
+  border: 0; background: transparent; color: inherit; font-weight: 600; white-space: nowrap;
+}
 td, th { padding: 5px 6px; border-bottom: 1px solid var(--line); }
 td { padding: 9px 14px; min-width: 52px; max-width: 280px; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 td.statement { min-width: 240px; font: 12px/1.5 "Cascadia Mono", Consolas, monospace; }

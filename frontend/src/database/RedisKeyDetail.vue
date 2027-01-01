@@ -184,8 +184,8 @@ onBeforeUnmount(() => { disposed = true; serial++ })
     <div v-if="error" class="warning" role="alert">{{ error }}</div>
     <div v-if="pending" class="warning" role="alert">
       <span class="grow">修改尚未保存，是否切换到 DB {{ pending.catalog }} 的{{ pending.key === undefined ? '新建键表单' : '「' + pending.key + '」' }}？</span>
-      <el-button size="small" @click="resume">继续编辑</el-button>
-      <el-button size="small" type="danger" plain @click="cancel(true)">放弃并切换</el-button>
+      <el-button @click="resume">继续编辑</el-button>
+      <el-button type="danger" plain @click="cancel(true)">放弃并切换</el-button>
     </div>
     <RedisKeyForm v-if="editing" :key="editing.op + ':' + editing.catalog" :op="editing.op" :name="creating ? '' : current?.key ?? ''"
       :type="creating ? undefined : page?.type" :ttl="creating ? undefined : ttl" :row="editing.row"
@@ -193,12 +193,12 @@ onBeforeUnmount(() => { disposed = true; serial++ })
     <div v-else-if="page" class="values" :class="{ collection: page.type !== 'string' }">
       <section v-if="page.type !== 'string'" class="panel">
         <div class="bar">
-          <el-input v-model="search" size="small" placeholder="筛选本页成员" aria-label="筛选本页成员" clearable />
-          <el-button v-if="!readOnly" size="small" :disabled="locked" @click="edit('add')">
+          <el-input v-model="search" placeholder="筛选本页成员" aria-label="筛选本页成员" clearable />
+          <el-button v-if="!readOnly" :disabled="locked" @click="edit('add')">
             <Plus :size="14" />{{ page.type === 'stream' ? '追加消息' : '添加成员' }}
           </el-button>
         </div>
-        <el-table :data="members" size="small" height="100%"
+        <el-table :data="members" height="100%"
           :row-class-name="({ row }: { row: RedisRow }) => toRaw(row) === selected ? 'selected-value' : ''"
           empty-text="暂无匹配成员" @row-click="(row: RedisRow) => selected = toRaw(row)">
           <el-table-column v-if="page.type === 'hash'" prop="field" label="字段" min-width="90" show-overflow-tooltip />
@@ -216,8 +216,8 @@ onBeforeUnmount(() => { disposed = true; serial++ })
         <footer class="bar paging">
           <span>第 {{ cursors.length }} 页 · {{ members.length }} 项</span>
           <span class="grow" />
-          <el-button text size="small" :disabled="locked || cursors.length === 1" aria-label="上一页" @click="load(cursors.slice(0, -1))"><ChevronLeft :size="15" /></el-button>
-          <el-button text size="small" :disabled="locked || !page.next" aria-label="下一页" @click="load([...cursors, page.next])"><ChevronRight :size="15" /></el-button>
+          <el-button text :disabled="locked || cursors.length === 1" aria-label="上一页" @click="load(cursors.slice(0, -1))"><ChevronLeft :size="15" /></el-button>
+          <el-button text :disabled="locked || !page.next" aria-label="下一页" @click="load([...cursors, page.next])"><ChevronRight :size="15" /></el-button>
         </footer>
       </section>
       <section class="panel preview">
@@ -225,12 +225,12 @@ onBeforeUnmount(() => { disposed = true; serial++ })
           <div class="bar">
             <b class="truncate" :title="selected.field">{{ selected.field || (page.type === 'string' ? '键值' : '成员值') }}</b>
             <span class="grow" />
-            <el-button v-if="pretty" text :type="json ? 'primary' : 'default'" size="small" @click="json = !json">{{ json ? '原文' : 'JSON' }}</el-button>
-            <el-button text size="small" title="复制原始值" aria-label="复制原始值" @click="copy(selected.value)"><Copy :size="14" /></el-button>
-            <el-button v-if="!readOnly && page.type !== 'stream'" type="primary" plain size="small" :disabled="locked" @click="edit('update', selected)">
+            <el-button v-if="pretty" text :type="json ? 'primary' : 'default'" @click="json = !json">{{ json ? '原文' : 'JSON' }}</el-button>
+            <el-button text title="复制原始值" aria-label="复制原始值" @click="copy(selected.value)"><Copy :size="14" /></el-button>
+            <el-button v-if="!readOnly && page.type !== 'stream'" type="primary" plain :disabled="locked" @click="edit('update', selected)">
               <Pencil :size="13" />修改值
             </el-button>
-            <el-button v-if="!readOnly && page.type !== 'string'" text type="danger" size="small" :disabled="locked" title="移除成员" aria-label="移除成员" @click="edit('remove', selected)"><Trash2 :size="14" /></el-button>
+            <el-button v-if="!readOnly && page.type !== 'string'" text type="danger" :disabled="locked" title="移除成员" aria-label="移除成员" @click="edit('remove', selected)"><Trash2 :size="14" /></el-button>
           </div>
           <pre tabindex="0" aria-label="当前值">{{ (json && pretty) || selected.value || '（空字符串）' }}</pre>
           <footer v-if="page.type === 'stream'" class="bar paging">Stream 消息只支持追加和移除。</footer>

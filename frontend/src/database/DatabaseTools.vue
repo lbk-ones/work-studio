@@ -95,26 +95,26 @@ onMounted(load)
   <Modal title="数据库工具" width="min(1200px, calc(100vw - 36px))" :busy="busy" @close="!busy && emit('close')">
     <div class="tools">
       <div class="modes">
-        <button type="button" :disabled="busy || reading" :aria-pressed="mode === 'schema'" @click="select('schema')">
+        <el-button text :disabled="busy || reading" :aria-pressed="mode === 'schema'" @click="select('schema')">
           <Columns3 :size="15" />结构对比
-        </button>
-        <button type="button" :disabled="busy || reading" :aria-pressed="mode === 'rows'" @click="select('rows')">
+        </el-button>
+        <el-button text :disabled="busy || reading" :aria-pressed="mode === 'rows'" @click="select('rows')">
           <Table2 :size="15" />数据对比
-        </button>
-        <button v-for="item in utilities" :key="item.key" type="button" :disabled="busy || reading"
+        </el-button>
+        <el-button v-for="item in utilities" :key="item.key" text :disabled="busy || reading"
           :aria-pressed="mode === item.key" @click="select(item.key)">
           <component :is="item.icon" :size="15" />{{ item.label }}
-        </button>
-        <button type="button" :disabled="busy || reading" :aria-pressed="mode === 'file'" @click="select('file')">
+        </el-button>
+        <el-button text :disabled="busy || reading" :aria-pressed="mode === 'file'" @click="select('file')">
           <FileSearch :size="15" />文件快查
-        </button>
-        <button type="button" :disabled="busy || reading" :aria-pressed="mode === 'environment'" @click="select('environment')">
+        </el-button>
+        <el-button text :disabled="busy || reading" :aria-pressed="mode === 'environment'" @click="select('environment')">
           <Layers :size="15" />项目环境
-        </button>
+        </el-button>
         <small v-if="comparing"><ShieldCheck :size="14" />独立只读会话 · 不自动执行生成的 SQL</small>
       </div>
       <DatabaseFileQuery v-if="mode === 'file'" @busy="busy = $event" />
-      <p v-else-if="error" role="alert">{{ error }} <button @click="load">重试</button></p>
+      <p v-else-if="error" role="alert">{{ error }} <el-button @click="load">重试</el-button></p>
       <p v-else-if="(utility || mode === 'environment') && loading" role="status">正在读取已保存的连接…</p>
       <DatabaseEnvironments v-else-if="mode === 'environment'" :profiles="profiles" :agents="agents" :initial-profile="initialProfile"
         :initial-project="lastProject" @busy="busy = $event" @compare="compareEnvironments" @navigate="emit('close')" />
@@ -122,7 +122,7 @@ onMounted(load)
         :initial-profile="initialProfile" @busy="busy = $event" />
       <template v-else>
         <div v-if="pair" class="modes">
-          <button type="button" :disabled="busy || reading" @click="select('environment')">返回项目环境</button>
+          <el-button :disabled="busy || reading" @click="select('environment')">返回项目环境</el-button>
           <small>已锁定环境范围。更换连接需先退出环境对比。</small>
         </div>
         <div class="sides">
@@ -150,12 +150,10 @@ onMounted(load)
 
 <style scoped>
 .tools { display: flex; flex-direction: column; gap: 14px; overflow: auto; max-height: calc(100dvh - 140px); color: var(--text); }
-.modes, .modes button, .modes small, .sides, .tools-hint { display: flex; align-items: center; gap: 8px; }
+.modes, .modes small, .sides, .tools-hint { display: flex; align-items: center; gap: 8px; }
 .modes, .sides { flex-wrap: wrap; flex: none; }
 .modes button { padding: 7px 12px; font-weight: 550; font-size: 13px; border: 0; border-radius: 7px; background: transparent; color: var(--muted); }
 .modes button[aria-pressed=true] { color: var(--accent-dark); background: #f0effd; }
-.modes button:hover:not(:disabled) { background: #f1f2f8; }
-.modes button:disabled { cursor: default; }
 .modes small { margin-left: auto; color: #37705f; font-size: 12px; gap: 5px; }
 .sides { align-items: stretch; }
 .arrow { align-self: center; color: var(--muted); }

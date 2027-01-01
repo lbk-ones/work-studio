@@ -199,7 +199,7 @@ func TestDatabaseProfileVaultAndAgentIdentity(t *testing.T) {
 	if _, err = s.DatabaseSave(ctx, DatabaseSettings{Profile: profile, Password: password}); err == nil {
 		t.Fatal("saved credentials as JDBC options")
 	}
-	profile.Options = map[string]string{"serverTimezone": "Asia/Shanghai", "useUnicode": "true"}
+	profile.Options = map[string]string{"serverTimezone": "Asia/Shanghai", "useUnicode": "true", "allowPublicKeyRetrieval": "true", "cachePrepStmts": "true"}
 	if profile, err = s.DatabaseSave(ctx, DatabaseSettings{Profile: profile, Password: password}); err != nil {
 		t.Fatal(err)
 	}

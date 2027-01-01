@@ -84,16 +84,16 @@ function enter(e: KeyboardEvent) {
         <button type="button" :aria-pressed="join === 'OR'" @click="join = 'OR'">任一满足 · OR</button>
       </div>
       <small v-else>按从上到下的顺序排序</small>
-      <button class="db-btn close" type="button" aria-label="关闭规则面板" @click="emit('cancel')"><X :size="15" /></button>
+      <el-button text class="db-btn close" aria-label="关闭规则面板" @click="emit('cancel')"><X :size="15" /></el-button>
     </header>
     <div class="rule-list" ref="list">
       <div v-if="prefix" class="raw">
         <span>保留原表达式</span><code class="truncate" :title="prefix">{{ prefix }}</code>
-        <button type="button" class="db-btn" title="从本次编辑中移除原表达式" aria-label="移除原表达式" @click="prefix = ''"><X :size="14" /></button>
+        <el-button text class="db-btn" title="从本次编辑中移除原表达式" aria-label="移除原表达式" @click="prefix = ''"><X :size="14" /></el-button>
       </div>
       <div v-for="(row, i) in rows" :key="i" class="rule" :class="{ sort: order }">
         <span class="position">{{ order ? i + (prefix ? 2 : 1) : i || prefix ? join : '当' }}</span>
-        <el-select v-model="row.field" size="small" filterable placeholder="选择字段" no-match-text="没有匹配的字段"
+        <el-select v-model="row.field" filterable placeholder="选择字段" no-match-text="没有匹配的字段"
           :aria-label="'第 ' + (i+1) + ' 项字段'" popper-class="clause-picker" :fit-input-width="false">
           <el-option v-for="col in columns" :key="col.name" :label="col.name" :value="col.name"
             :disabled="!!order && rows.some(r => r !== row && r.field === col.name)">
@@ -106,29 +106,31 @@ function enter(e: KeyboardEvent) {
             <button type="button" :aria-pressed="row.direction === 'DESC'" @click="row.direction = 'DESC'"><ArrowDown :size="12" />降序</button>
           </div>
           <div class="move">
-            <button type="button" class="db-btn" title="提高优先级" :aria-label="'上移第 ' + (i+1) + ' 项'" :disabled="i === 0" @click="move(i, -1)"><ArrowUp :size="13" /></button>
-            <button type="button" class="db-btn" title="降低优先级" :aria-label="'下移第 ' + (i+1) + ' 项'" :disabled="i === rows.length-1" @click="move(i, 1)"><ArrowDown :size="13" /></button>
+            <el-button text class="db-btn" title="提高优先级" :aria-label="'上移第 ' + (i+1) + ' 项'"
+              :disabled="i === 0" @click="move(i, -1)"><ArrowUp :size="13" /></el-button>
+            <el-button text class="db-btn" title="降低优先级" :aria-label="'下移第 ' + (i+1) + ' 项'"
+              :disabled="i === rows.length-1" @click="move(i, 1)"><ArrowDown :size="13" /></el-button>
           </div>
         </template>
         <template v-else>
-          <select v-model="row.op" :aria-label="'第 ' + (i+1) + ' 项运算符'">
-            <option v-for="o in filterOperators" :key="o.op" :value="o.op">{{ o.label }}{{ o.op.length <= 2 ? ' ' + o.op : '' }}</option>
-          </select>
+          <el-select v-model="row.op" :aria-label="'第 ' + (i+1) + ' 项运算符'">
+            <el-option v-for="o in filterOperators" :key="o.op" :value="o.op" :label="`${o.label}${o.op.length <= 2 ? ' ' + o.op : ''}`" />
+          </el-select>
           <div class="operands">
             <small v-if="!filterValueCount(row.op)">无需输入值</small>
-            <input v-else v-model="row.value" :placeholder="hint(row)" :aria-label="'第 ' + (i+1) + ' 项条件值'" />
+            <el-input v-else v-model="row.value" :placeholder="hint(row)" :aria-label="'第 ' + (i+1) + ' 项条件值'" />
             <template v-if="filterValueCount(row.op) === 2">
-              <small>至</small><input v-model="row.upper" placeholder="结束值" :aria-label="'第 ' + (i+1) + ' 项结束值'" />
+              <small>至</small><el-input v-model="row.upper" placeholder="结束值" :aria-label="'第 ' + (i+1) + ' 项结束值'" />
             </template>
           </div>
         </template>
-        <button class="db-btn remove" type="button" :aria-label="'删除第 ' + (i+1) + ' 项'" title="移除" @click="rows.splice(i, 1)"><Trash2 :size="13" /></button>
+        <el-button text class="db-btn remove" :aria-label="'删除第 ' + (i+1) + ' 项'" title="移除" @click="rows.splice(i, 1)"><Trash2 :size="13" /></el-button>
       </div>
     </div>
     <div class="add-row">
-      <button type="button" class="db-btn add" :disabled="!columns.length || (order && rows.length >= columns.length)" @click="add">
+      <el-button text class="db-btn add" :disabled="!columns.length || (order && rows.length >= columns.length)" @click="add">
         <Plus :size="14" />{{ order ? '添加排序字段' : '添加条件' }}
-      </button>
+      </el-button>
       <small v-if="!columns.length">尚无字段信息，可直接输入 SQL</small>
     </div>
     <div class="preview" aria-live="polite">
@@ -138,10 +140,10 @@ function enter(e: KeyboardEvent) {
       <span v-else>不设置{{ name }}条件</span>
     </div>
     <footer>
-      <button type="button" class="db-btn" @click="rows = []; prefix = ''">清空</button>
-      <button type="button" class="db-btn cancel" @click="emit('cancel')">取消</button>
-      <button type="button" class="db-btn draft" @click="fill(false)">填入编辑器</button>
-      <button type="button" class="db-btn apply" :disabled="disabled" @click="fill(true)"><Check :size="14" />应用</button>
+      <el-button text class="db-btn" @click="rows = []; prefix = ''">清空</el-button>
+      <el-button text class="db-btn cancel" @click="emit('cancel')">取消</el-button>
+      <el-button text class="db-btn draft" @click="fill(false)">填入编辑器</el-button>
+      <el-button text class="db-btn apply" :disabled="disabled" @click="fill(true)"><Check :size="14" />应用</el-button>
     </footer>
   </section>
 </template>
@@ -167,11 +169,8 @@ small { font-size: 11px; color: var(--muted); }
 .raw { padding: 3px 7px; margin-bottom: 8px; color: #586282; background: #f6f7fc; border-radius: 5px; white-space: nowrap; }
 .raw code { flex: 1; }
 .position { color: var(--muted); font-size: 11px; text-align: center; }
-.rule :deep(.ep-select__wrapper) { min-height: 28px; }
 .rule :deep(.ep-select) { min-width: 0; }
-.rule input, .rule select { min-width: 0; flex: 1; width: 100%; font-size: 12px; color: var(--text); background: white; height: 28px; padding: 0 7px; border: 1px solid var(--ep-border-color); border-radius: 4px; }
-.rule input:focus, .rule select:focus { outline: none; border-color: var(--accent); }
-.rule input::placeholder { color: #8d95ad; }
+.operands .ep-input { min-width: 0; flex: 1; }
 .move { gap: 0; }
 .clause-panel .remove:hover { color: #bb324e; background: #fdf1f3; }
 .add-row { padding: 2px 12px 9px; }

@@ -174,7 +174,7 @@ async function action(task: () => Promise<unknown>, success = '') {
       </div>
       <header class="page-heading"><div><h1>{{ run ? run.projectName + ' #' + run.number : '执行详情' }}</h1><p v-if="run"><template v-if="!independentRun">{{ run.pipeline }} · </template>v{{ run.version }} · {{ formatTime(run.startedAt || run.createdAt) }} · {{ run.agentName || '本机' }}</p></div>
         <div v-if="run" class="row-actions execution-actions">
-          <el-tag v-if="independentRun" size="small" type="info">独立执行</el-tag>
+          <el-tag v-if="independentRun" type="info">独立执行</el-tag>
           <PipelineTagBadge :tag="run.tag" /><Status :status="run.status" />
           <RouterLink :to="artifactsLink(run.id)" class="button"><Package :size="16" />查看制品</RouterLink>
           <el-button v-if="active" type="danger" plain @click="action(() => api.Cancel(id))"><Square :size="14" />取消任务</el-button>

@@ -177,8 +177,8 @@ function review() {
         <strong v-if="production" class="danger">生产环境</strong>
         <span>仅本次内容 · 发送前预览 · 不执行 SQL</span>
         <span class="space" />
-        <button v-if="config && mode === 'compose'" type="button" :disabled="loading || reading"
-          @click="problem = note = ''; mode = 'config'">模型设置</button>
+        <el-button v-if="config && mode === 'compose'" :disabled="loading || reading"
+          @click="problem = note = ''; mode = 'config'">模型设置</el-button>
       </header>
       <p v-if="!config && loading" role="status">正在读取本机设置…</p>
       <template v-if="config">
@@ -192,49 +192,44 @@ function review() {
           </div>
           <template v-if="mode === 'compose'">
             <div class="buttons tasks" role="group" aria-label="辅助任务">
-              <button v-for="item in choices" :key="item.id" type="button" :aria-pressed="action === item.id"
-                :disabled="loading || item.id !== 'generate' && !!selected.problem" @click="choose(item.id)">{{ item.label }}</button>
+              <el-button v-for="item in choices" :key="item.id" :aria-pressed="action === item.id"
+                :disabled="loading || item.id !== 'generate' && !!selected.problem" @click="choose(item.id)">{{ item.label }}</el-button>
             </div>
             <small v-if="selected.problem">{{ selected.problem }}</small>
             <label v-if="generating">查询需求
-              <textarea v-model="question" aria-label="查询需求" rows="4" spellcheck="false" autocomplete="off" maxlength="4096"
+              <el-input type="textarea" v-model="question" aria-label="查询需求" :rows="4" spellcheck="false" autocomplete="off" maxlength="4096"
                 placeholder="例如，统计每个地区近七天的订单数，按数量降序排列" :disabled="loading" />
             </label>
             <label v-else>待发送的 SQL 选区
-              <textarea v-model="sql" aria-label="待发送的 SQL 选区" rows="6" spellcheck="false" autocomplete="off" maxlength="24576" :disabled="loading" />
+              <el-input type="textarea" v-model="sql" aria-label="待发送的 SQL 选区" :rows="6" spellcheck="false" autocomplete="off" maxlength="24576" :disabled="loading" />
             </label>
             <small v-if="!generating && selected.masked">选区副本已移除注释或用 ? 替换部分字面量。请检查列名和语义，原脚本不变。</small>
             <small :class="{ danger: bytes > maxBytes }">{{ bytes }} / {{ maxBytes }} 字节 · 请自行移除凭据、业务值和隐私信息。选区或需求中写出的对象名也会发送。</small>
             <fieldset :disabled="loading">
-              <label class="check">
-                <input v-model="useDialect" type="checkbox" aria-label="附加 SQL 方言" />附加 SQL 方言 · {{ engineNames[engine] || engine }}
-              </label>
+              <el-checkbox class="wrap-check" v-model="useDialect" aria-label="附加 SQL 方言">附加 SQL 方言 · {{ engineNames[engine] || engine }}</el-checkbox>
               <AssistantSchema v-model="picks" :tables="tables" :blocked="blocked || loading" :load-description="loadDescription" @reading="reading = $event" />
             </fieldset>
             <div class="buttons">
               <small>不会自动附加脚本、结果、历史或数据库连接信息。</small>
               <span class="space" />
-              <button type="button" class="primary" :disabled="!ready" @click="prepare">{{ loading ? '正在预览' : '预览发送内容' }}</button>
+              <el-button type="primary" :disabled="!ready" @click="prepare">{{ loading ? '正在预览' : '预览发送内容' }}</el-button>
             </div>
           </template>
           <template v-else-if="mode === 'confirm' && preview">
             <strong>最终请求正文 · JSON · {{ encodedSize(preview.payload) }} 字节</strong>
             <pre aria-label="最终请求正文">{{ preview.payload }}</pre>
             <small>密钥仅用于此接口的认证头。模型服务可能保留请求或产生费用。请核对上方服务地址、模型和全部内容，确认仅本次有效。</small>
-            <label v-if="!sending" class="check">
-              <input v-model="approved" type="checkbox" aria-label="同意本次发送" />
-              我已核对目标及内容，同意将本次请求发送给上述服务
-            </label>
+            <el-checkbox v-if="!sending" class="wrap-check" v-model="approved" aria-label="同意本次发送">我已核对目标及内容，同意将本次请求发送给上述服务</el-checkbox>
             <div class="buttons">
               <template v-if="sending">
                 <span role="status">正在等待模型回复…</span>
                 <span class="space" />
-                <button type="button" @click="stop">停止请求</button>
+                <el-button @click="stop">停止请求</el-button>
               </template>
               <template v-else>
-                <button type="button" @click="edit">返回编辑</button>
+                <el-button @click="edit">返回编辑</el-button>
                 <span class="space" />
-                <button type="button" class="primary" :disabled="!canSend" @click="send">确认发送</button>
+                <el-button type="primary" :disabled="!canSend" @click="send">确认发送</el-button>
               </template>
             </div>
           </template>
@@ -244,14 +239,12 @@ function review() {
             <small class="danger">模型可能给出错误或不安全的建议。请核对语义、权限、占位符和执行成本。新页使用正常的本地草稿设置。</small>
             <small v-if="!draft">未识别为单条可审查的只读查询，仅供预览。</small>
             <small v-else-if="blocked">会话正在使用或处于事务中，暂不新建 SQL 页。</small>
-            <label v-if="draft" class="check">
-              <input v-model="reviewed" type="checkbox" aria-label="确认人工审查" />
-              {{ action === 'explain' ? '将解释逐行添加为注释' : '我会在新 SQL 页中人工审查查询' }}
-            </label>
+            <el-checkbox v-if="draft" class="wrap-check" v-model="reviewed"
+              aria-label="确认人工审查">{{ action === 'explain' ? '将解释逐行添加为注释' : '我会在新 SQL 页中人工审查查询' }}</el-checkbox>
             <div class="buttons">
-              <button type="button" @click="edit">返回编辑</button>
+              <el-button @click="edit">返回编辑</el-button>
               <span class="space" />
-              <button type="button" class="primary" :disabled="!canReview" @click="review">送到新 SQL 页审查 <ArrowRight :size="14" /></button>
+              <el-button type="primary" :disabled="!canReview" @click="review">送到新 SQL 页审查 <ArrowRight :size="14" /></el-button>
             </div>
           </template>
         </template>
@@ -259,7 +252,7 @@ function review() {
       <p v-if="note" role="status">{{ note }}</p>
       <div v-if="problem" class="buttons">
         <p class="danger" role="alert">{{ problem }}</p>
-        <button type="button" :disabled="loading || reading" @click="reload">重新加载设置</button>
+        <el-button :disabled="loading || reading" @click="reload">重新加载设置</el-button>
       </div>
     </div>
   </Modal>
@@ -267,23 +260,16 @@ function review() {
 
 <style scoped>
 .assistant { display: grid; grid-template-columns: minmax(0,1fr); gap: 12px; max-height: min(705px, calc(100dvh - 150px)); padding: 2px 5px 2px 2px; color: var(--text); font-size: 13px; line-height: 1.6; overflow: auto; overflow-wrap: anywhere; }
-header, .assistant :deep(.buttons), .assistant :deep(.check) { display: flex; align-items: center; gap: 8px; }
-header, .assistant :deep(.buttons) { flex-wrap: wrap; }
+header, .assistant :deep(.buttons) { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
 header { color: var(--accent-dark); }
 .assistant :deep(.space) { flex: 1; }
 .assistant :deep(p), pre, fieldset { margin: 0; }
 .assistant :deep(small) { color: var(--muted); font-size: 12px; }
 .assistant :deep(.danger) { color: var(--danger, #b43825); }
-.assistant :deep(button), .assistant :deep(input:not([type=checkbox])), .assistant :deep(select), textarea { padding: 7px 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); color: inherit; font: inherit; }
-.assistant :deep(input:not([type=checkbox])), .assistant :deep(select), textarea { display: block; width: 100%; min-width: 0; box-sizing: border-box; }
-.assistant :deep(button) { cursor: pointer; display: inline-flex; gap: 6px; align-items: center; padding: 5px 10px; }
-.assistant :deep(button:hover:not(:disabled)), .tasks button[aria-pressed=true] { color: var(--accent-dark); background: #f2efff; border-color: #c7c1f7; }
-.assistant :deep(button.primary) { color: white; background: var(--accent); border-color: transparent; }
-.assistant :deep(button:disabled), .assistant :deep(input:disabled) { opacity: .53; cursor: default; }
-.assistant :deep(input[type=checkbox]) { margin: 0; accent-color: var(--accent); flex: none; }
+.tasks button[aria-pressed=true] { color: var(--accent-dark); background: #f2efff; border-color: #c7c1f7; }
 .destination, pre { padding: 10px 12px; border-radius: 7px; background: #f5f6fb; }
 .destination code { display: block; user-select: text; }
 pre { user-select: text; font-size: 12px; white-space: pre-wrap; max-height: 35vh; overflow: auto; tab-size: 2; }
 fieldset { border: 0; padding: 0; display: grid; gap: 9px; min-width: 0; }
-textarea { resize: vertical; min-height: 90px; max-height: 30vh; margin-top: 4px; }
+:deep(.ep-textarea__inner) { resize: vertical; min-height: 90px; max-height: 30vh; margin-top: 4px; }
 </style>

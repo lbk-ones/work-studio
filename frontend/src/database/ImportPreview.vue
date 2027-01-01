@@ -53,30 +53,30 @@ watch(indexes, items => {
 <template>
   <section class="import-preview">
     <div class="preview-controls">
-      <el-radio-group v-model="preview" aria-label="导入预览" size="small">
+      <el-radio-group v-model="preview" aria-label="导入预览">
         <el-radio-button :value="false">列映射</el-radio-button>
         <el-radio-button :value="true">预览前 {{ source.rows.length }} 行</el-radio-button>
       </el-radio-group>
       <span class="preview-space" />
       <template v-if="!preview">
-        <el-button size="small" text :disabled="disabled" @click="reset('name')">按名称</el-button>
-        <el-button size="small" text :disabled="disabled" @click="reset('position')">按顺序</el-button>
-        <el-button size="small" text :disabled="disabled" @click="reset('skip')">全部跳过</el-button>
+        <el-button text :disabled="disabled" @click="reset('name')">按名称</el-button>
+        <el-button text :disabled="disabled" @click="reset('position')">按顺序</el-button>
+        <el-button text :disabled="disabled" @click="reset('skip')">全部跳过</el-button>
       </template>
       <small v-else>预览只显示长字段的前缀，导入时读取完整值</small>
     </div>
     <div class="preview-controls">
-      <el-input v-model="search" :prefix-icon="Search" size="small" clearable placeholder="搜索源列或目标列" aria-label="搜索导入列" />
-      <el-radio-group v-model="filter" size="small" aria-label="筛选列映射">
+      <el-input v-model="search" :prefix-icon="Search" clearable placeholder="搜索源列或目标列" aria-label="搜索导入列" />
+      <el-radio-group v-model="filter" aria-label="筛选列映射">
         <el-radio-button value="all">已映射 {{ report.mapped }} / {{ mapping.length }}</el-radio-button>
         <el-radio-button value="skipped">跳过 {{ report.skipped }}</el-radio-button>
         <el-radio-button v-if="report.errors.size" value="errors">异常 {{ report.errors.size }}</el-radio-button>
       </el-radio-group>
       <span class="preview-space" />
       <template v-if="indexes.length > size">
-        <el-button size="small" text :disabled="offset === 0" aria-label="上一页导入列" @click="offset -= size"><ChevronLeft :size="14" /></el-button>
+        <el-button text :disabled="offset === 0" aria-label="上一页导入列" @click="offset -= size"><ChevronLeft :size="14" /></el-button>
         {{ offset + 1 }}–{{ offset + visible.length }}
-        <el-button size="small" text :disabled="offset + size >= indexes.length" aria-label="下一页导入列" @click="offset += size"><ChevronRight :size="14" /></el-button>
+        <el-button text :disabled="offset + size >= indexes.length" aria-label="下一页导入列" @click="offset += size"><ChevronRight :size="14" /></el-button>
       </template>
     </div>
     <div class="preview-scroll" :key="offset + ':' + filter + ':' + preview">
@@ -95,7 +95,7 @@ watch(indexes, items => {
             <td :title="sample(source.rows[0]?.[i])">{{ sample(source.rows[0]?.[i]) }}</td>
             <td><ArrowRight :size="12" /></td>
             <td>
-              <el-select :model-value="mapping[i] || undefined" size="small" :aria-label="'映射 ' + source.columns[i]"
+              <el-select :model-value="mapping[i] || undefined" :aria-label="'映射 ' + source.columns[i]"
                 clearable filterable :disabled="disabled" placeholder="跳过" :filter-method="value => targets = value"
                 @visible-change="open => { if (!open) targets = '' }" @update:model-value="value => change(i, value)">
                 <el-option v-for="column in options(i)" :key="column.name" :label="column.name" :value="column.name"

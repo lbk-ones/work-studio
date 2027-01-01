@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import type { InputInstance } from 'element-plus'
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { storeToRefs } from 'pinia'
 import { ArrowDown, ChevronRight, Copy, Eraser, List, LockKeyhole, Play, RefreshCw, ShieldCheck, Square, Terminal, WifiOff } from 'lucide-vue-next'
@@ -26,7 +27,7 @@ const guidance = computed(() => {
   return '请在 agent.json 中启用 shell.enabled 并重启 Agent。需要限制命令时同时启用 shell.allowlistEnabled。'
 })
 const input = ref('')
-const prompt = ref<HTMLInputElement>()
+const prompt = ref<InputInstance>()
 const showCommands = ref(false)
 const valid = computed(() => !blocked.value && commands.value.includes(input.value.trim()))
 const matches = computed(() => valid.value ? commands.value : commands.value.filter(name => name.toLowerCase().includes(input.value.trim().toLowerCase())))
@@ -120,8 +121,8 @@ function recall(delta: number) {
   input.value = history.value[historyIndex] ?? ''
 }
 
-function complete(event: KeyboardEvent) {
-  if (matches.value.length !== 1 || !input.value || event.shiftKey) return
+function complete(event: Event) {
+  if (matches.value.length !== 1 || !input.value || ('shiftKey' in event && event.shiftKey)) return
   if (matches.value[0] === input.value) return
   event.preventDefault()
   pick(matches.value[0])
@@ -218,10 +219,10 @@ async function stop() {
     <section class="agent-console" aria-label="命令终端">
       <header>
         <Terminal :size="16" /><code class="truncate" :title="node.address">{{ node.address }}</code>
-        <button v-if="expanded" title="白名单命令" aria-label="白名单命令" :aria-expanded="showCommands"
-          @click="showCommands = !showCommands"><List :size="15" />白名单命令</button>
-        <button :disabled="!chunks.length" title="复制完整输出" aria-label="复制完整输出" @click="copy(allOutput.join(''))"><Copy :size="15" /></button>
-        <button :disabled="running || !last" title="清屏" aria-label="清屏" @click="clear"><Eraser :size="15" /></button>
+        <el-button v-if="expanded" title="白名单命令" aria-label="白名单命令" :aria-expanded="showCommands"
+          @click="showCommands = !showCommands"><List :size="15" />白名单命令</el-button>
+        <el-button :disabled="!chunks.length" title="复制完整输出" aria-label="复制完整输出" @click="copy(allOutput.join(''))"><Copy :size="15" /></el-button>
+        <el-button :disabled="running || !last" title="清屏" aria-label="清屏" @click="clear"><Eraser :size="15" /></el-button>
         <TerminalExpandButton v-if="!expanded" :expanded="false" @toggle="expanded = true" />
       </header>
       <div v-if="!last" class="welcome">
@@ -243,13 +244,13 @@ async function stop() {
             <span v-if="elapsed"> · {{ elapsed }}</span>
           </p>
         </div>
-        <button v-if="!follow" class="bottom" @click="bottom"><ArrowDown :size="14" />回到底部</button>
+        <el-button v-if="!follow" class="bottom" @click="bottom"><ArrowDown :size="14" />回到底部</el-button>
       </div>
       <form @submit.prevent="run">
         <ChevronRight :size="17" />
-        <input ref="prompt" v-model="input" aria-label="命令名" spellcheck="false" autocomplete="off" maxlength="80"
+        <el-input ref="prompt" v-model="input" aria-label="命令名" spellcheck="false" autocomplete="off" maxlength="80"
           :placeholder="blocked ? '等待节点就绪' : '输入白名单命令名'" :disabled="running || !!blocked"
-          @keydown.up.prevent="recall(-1)" @keydown.down.prevent="recall(1)" @keydown.tab="complete" @keydown.esc="if (input || showCommands) { $event.stopPropagation(); pick('') }">
+          @keydown.up.prevent="recall(-1)" @keydown.down.prevent="recall(1)" @keydown.tab="complete" @keydown.esc="if (input || showCommands) { $event.stopPropagation(); pick('') }" />
         <el-button v-if="running" type="danger" :loading="stopping" :disabled="!runID" @click="stop"><Square :size="13" />停止</el-button>
         <el-button v-else type="primary" native-type="submit" :disabled="!valid"><Play :size="14" />执行</el-button>
       </form>
@@ -327,8 +328,11 @@ form {
   margin: 0 14px; padding: 6px 7px 6px 10px; border-radius: 9px; border: 1px solid #383e5e; background: #20253b;
   svg { color: #bcb1ff; }
   &:focus-within { border-color: #988af6; }
-  input { min-width: 0; flex: 1; padding: 0; font-family: "Cascadia Mono", Consolas, monospace; color: #f5f6ff; border: 0; outline: none; background: transparent; }
-  input::placeholder { color: #a0a9c3; }
+  .ep-input {
+    flex: 1; min-width: 0; --ep-input-bg-color: transparent; --ep-input-text-color: #f5f6ff;
+    --ep-input-placeholder-color: #a0a9c3; --ep-input-border-color: transparent;
+  }
+  :deep(.ep-input__inner) { font-family: "Cascadia Mono", Consolas, monospace; }
   button svg { color: inherit; }
 }
 </style>

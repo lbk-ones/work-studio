@@ -13,7 +13,7 @@ const drivers = [driver('redis', 'builtin', 6379), driver('mysql', '8', 3306),
   driver('hive', '4.2.1', 10000, 21), driver('hive', '4.1.0', 10000)]
 const node = (id, managedJdk = true) => ({
   id, name: id, address: 'https://host', connection: 'ONLINE',
-  capabilities: { database: { enabled: true, pooled: true, managedJdk } },
+  capabilities: { database: { enabled: true, pooled: true, managedJdk, jdbcOptions: id !== 'legacy' } },
 })
 const profile = { id: 'p', name: 'private', host: 'db', port: 3306, database: 'test', user: 'user',
   agentId: 'a', engine: 'mysql', driverId: 'mysql@8', hasPassword: true }
@@ -84,6 +84,33 @@ test('old Agents retain Redis but require explicit support for new native aliase
     await reopen({ ...saved, agentId: 'local' })
     assert.equal(button('测试连接').props.disabled, false)
   }
+})
+
+test('JDBC dialog adds custom names, preserves pasted options and rejects duplicate keys without erasing values', async t => {
+  const { button, click, field, settings, text, reopen } = await form(t)
+  field('JDBC 地址').props['onUpdate:modelValue']('jdbc:mysql://db/devdb?allowpublickeyretrieval=true')
+  await settle()
+  assert.equal(field('allowPublicKeyRetrieval').props['model-value'], 'true')
+  const add = () => field('添加 JDBC 参数')
+  assert.ok('allow-create' in add().props)
+  add().props.onChange('cachePrepStmts')
+  await settle()
+  field('cachePrepStmts').props['onUpdate:modelValue']('true')
+  await settle()
+  add().props.onChange('CachePrepStmts')
+  await settle()
+  assert.match(text(), /重复的 JDBC 参数/)
+  assert.equal(field('cachePrepStmts').props['model-value'], 'true')
+  await click(button('测试连接'))
+  await click(button('保存并连接'))
+  assert.equal(settings.length, 2)
+  for (const s of settings) assert.deepEqual(s.profile.options, { allowPublicKeyRetrieval: 'true', cachePrepStmts: 'true' })
+  await reopen({ ...profile, agentId: 'local', options: { 'vendor.My-Option': 'test' } })
+  assert.equal(field('vendor.My-Option').props['model-value'], 'test')
+  assert.ok(add())
+  await reopen({ ...profile, agentId: 'legacy' })
+  assert.equal(add(), undefined)
+  assert.match(text(), /额外 JDBC 参数需要升级/)
 })
 
 test('Agent JDK selection controls pasted URLs, driver compatibility, tests and saved profiles', async t => {

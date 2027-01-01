@@ -168,7 +168,7 @@ async function transfer(action: Action, pin = fingerprint.value) {
           <template v-else-if="tab === 1">
             <div class="row-actions">
               <strong>授权目录 · {{ draft.authorizedDirectories.length }}</strong>
-              <el-button size="small" :disabled="locked" @click="draft.authorizedDirectories.push({ alias: '', path: '' })">
+              <el-button :disabled="locked" @click="draft.authorizedDirectories.push({ alias: '', path: '' })">
                 <Plus :size="14" />添加目录
               </el-button>
             </div>

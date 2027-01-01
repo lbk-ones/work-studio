@@ -51,6 +51,7 @@ final class Postgres {
 
     static void checkContext(Metadata m) throws SQLException {
         checkCatalog(m.db,m.catalog);
+        if (m.req.objectType.equals("EVENT TRIGGER") && (m.req.action.equals("objects") || m.req.action.equals("ddl"))) return;
         if (m.req.action.equals("objects") && Set.of("ROLE","TABLESPACE","EXTENSION").contains(m.req.objectType)) return;
         if (m.schema.isEmpty() && !m.req.action.equals("catalogs") && !m.req.action.equals("schemas"))
             throw new SQLException("当前 search_path 没有可用模式，请选择目标模式","3F000");
@@ -68,6 +69,9 @@ final class Postgres {
                         pg_catalog.has_table_privilege('pg_catalog.pg_type','SELECT'),
                         EXISTS (SELECT 1 FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace
                            WHERE n.nspname='pg_catalog' AND c.relname='pg_extension'
+                             AND pg_catalog.has_table_privilege(c.oid,'SELECT')),
+                        EXISTS (SELECT 1 FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace
+                           WHERE n.nspname='pg_catalog' AND c.relname='pg_event_trigger'
                              AND pg_catalog.has_table_privilege(c.oid,'SELECT'))
                  """)) {
             if (rs.next()) {
@@ -76,12 +80,14 @@ final class Postgres {
                 db.canReadViewDependencies = rs.getBoolean(3);
                 if (!rs.getBoolean(4)) kinds.remove("TYPE");
                 if (!rs.getBoolean(5)) kinds.remove("EXTENSION");
+                if (db.cockroach || !rs.getBoolean(6)) kinds.remove("EVENT TRIGGER");
             }
         } catch (SQLException | UnsupportedOperationException unavailable) {
             kinds.remove("ROLE");
             kinds.remove("TABLESPACE");
             kinds.remove("TYPE");
             kinds.remove("EXTENSION");
+            kinds.remove("EVENT TRIGGER");
         }
     }
 

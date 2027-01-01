@@ -130,6 +130,11 @@ final class MetadataChecks {
     }
 
     public static void main(String[] args) {
+        for (String entry : args) {
+            String[] pair = entry.split(":",2);
+            if (!RoutineDetails.isRoutine(pair[1]) || !MetadataAdapter.forEngine(pair[0]).definitionKinds().contains(pair[1]))
+                throw new AssertionError("Missing routine details provider for "+entry);
+        }
         check("postgresql",9,0,"FOREIGN TABLE",false);
         check("postgresql",9,1,"FOREIGN TABLE",true);
         check("postgresql",9,0,"EXTENSION",false);
@@ -148,6 +153,9 @@ final class MetadataChecks {
         checkReported("tidb","v4.0.0","SEQUENCE",true);
         checkReported("starrocks","2.5.20","ROLE",false);
         checkReported("starrocks","3.0.0","ROLE",true);
+        checkReported("starrocks","2.5.20","GLOBAL FUNCTION",false);
+        checkReported("starrocks","2.5.20","FUNCTION",true);
+        checkReported("starrocks","3.0.0","GLOBAL FUNCTION",true);
         checkReported("starrocks","unknown","ROLE",true);
         checkReported("clickhouse","21.9.6.24","FUNCTION",false);
         checkReported("clickhouse","21.10.3.9","FUNCTION",true);

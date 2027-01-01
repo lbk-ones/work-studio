@@ -125,8 +125,21 @@ record MetadataAdapter(String engine, Reader catalogs, Reader schemas, Reader ta
             }
             case "postgresql","mariadb","sqlserver","hive" -> {
                 DatabaseMetaData md = DbSession.optional(db.conn::getMetaData,null);
-                if (md != null) filterVersion(kinds,DbSession.optional(md::getDatabaseMajorVersion,0),
+                if (md != null && !db.cockroach) filterVersion(kinds,DbSession.optional(md::getDatabaseMajorVersion,0),
                     DbSession.optional(md::getDatabaseMinorVersion,-1));
+                if (db.cockroach) {
+                    // CockroachDB uses a PostgreSQL compatibility version
+                    // over JDBC. Only gate on its own vYY.N release string.
+                    Matcher parts = VERSION.matcher(version);
+                    if (parts.find() && version.startsWith("v")) {
+                        int major = Integer.parseInt(parts.group(1)), minor = Integer.parseInt(parts.group(2));
+                        if (major < 23 || major == 23 && minor < 2) kinds.remove("PROCEDURE");
+                        if (major < 24 || major == 24 && minor < 3) kinds.remove("TRIGGER");
+                    }
+                    if (kinds.contains("TRIGGER") &&
+                        !supports(db.conn,"SELECT trigger_name,event_object_table FROM information_schema.triggers WHERE false"))
+                        kinds.remove("TRIGGER");
+                }
                 if (engine.equals("postgresql")) Postgres.filterCatalogs(db,kinds);
             }
             case "mysql","tidb","starrocks","clickhouse" -> {
@@ -141,13 +154,14 @@ record MetadataAdapter(String engine, Reader catalogs, Reader schemas, Reader ta
                 }
             }
         }
-        if (db.conn != null) filterOptional(db.conn,kinds);
+        if (db.conn != null) filterOptional(db,kinds);
         return kinds;
     }
 
     // Check version-dependent catalog sources with bounded probes. No
     // database, schema, role or node list is fetched at connection time.
-    private void filterOptional(Connection conn, Set<String> kinds) {
+    private void filterOptional(DbSession db, Set<String> kinds) {
+        Connection conn = db.conn;
         if (kinds.contains("BUILTIN TYPE") && !DbSession.optional(() -> {
             DatabaseMetaData driver = conn.getMetaData();
             if (driver == null) return false;
@@ -156,6 +170,18 @@ record MetadataAdapter(String engine, Reader catalogs, Reader schemas, Reader ta
             }
         },false)) kinds.remove("BUILTIN TYPE");
         switch (engine) {
+            case "sqlserver" -> {
+                // Server-scoped triggers are unavailable on some hosted editions.
+                if (kinds.contains("SERVER TRIGGER") &&
+                    !supports(conn,"SELECT name,is_disabled FROM sys.server_triggers WHERE 1=0"))
+                    kinds.remove("SERVER TRIGGER");
+            }
+            case "mysql","mariadb" -> {
+                if (kinds.contains("GLOBAL FUNCTION")) {
+                    db.mysqlFunctions = MySqlRoutines.detect(db);
+                    if (db.mysqlFunctions == null) kinds.remove("GLOBAL FUNCTION");
+                }
+            }
             case "trino" -> {
                 // SHOW FUNCTIONS existed before the scoped FROM form.
                 if (!supports(conn,"SHOW FUNCTIONS FROM system.jdbc LIKE 'WorkStudioMetadataProbe'"))
@@ -169,22 +195,43 @@ record MetadataAdapter(String engine, Reader catalogs, Reader schemas, Reader ta
                 if (!supports(conn,"SELECT name FROM system.disks WHERE 0")) kinds.remove("DISK");
             }
             case "opengauss","gaussdb","kingbase","vastbase" -> {
-                // Check the three sources in one round trip. A missing view
-                // must not suppress other, independently readable catalogs.
+                // Check the catalog views and exact routine APIs in one
+                // round trip. A missing column or function is not an error.
                 Set<String> readable = new HashSet<>();
-                try (Statement stmt = conn.createStatement(); ResultSet rows = stmt.executeQuery("""
-                    SELECT c.relname FROM pg_catalog.pg_class c
+                String catalogs = """
+                      FROM pg_catalog.pg_class c
                       JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace
                      WHERE n.nspname='pg_catalog' AND c.relname IN ('pg_roles','pg_tablespace','pg_indexes')
                        AND pg_catalog.has_table_privilege(c.oid,'SELECT')
+                    """;
+                try (Statement stmt = conn.createStatement(); ResultSet rows = stmt.executeQuery(
+                    "SELECT c.relname::text "+catalogs+"""
+                    UNION ALL
+                    SELECT a.attname::text FROM pg_catalog.pg_attribute a
+                     WHERE a.attrelid='pg_catalog.pg_proc'::regclass AND NOT a.attisdropped
+                       AND a.attname IN ('prokind','proisagg')
+                    UNION ALL
+                    SELECT p.proname::text||':'||t.typname::text FROM pg_catalog.pg_proc p
+                      JOIN pg_catalog.pg_namespace n ON n.oid=p.pronamespace
+                      JOIN pg_catalog.pg_type t ON t.oid=p.prorettype
+                     WHERE n.nspname='pg_catalog' AND p.pronargs=1 AND p.proargtypes[0]='oid'::regtype
+                       AND p.proname IN ('pg_get_functiondef','pg_get_function_identity_arguments','pg_get_function_result')
                     """)) {
                     while (rows.next()) readable.add(rows.getString(1));
                 } catch (SQLException | UnsupportedOperationException unavailable) {
+                    // A restricted pg_proc or an incompatible cast must not
+                    // hide the legacy catalogs. Retry only the original query.
                     readable.clear();
+                    try (Statement stmt = conn.createStatement(); ResultSet rows = stmt.executeQuery("SELECT c.relname "+catalogs)) {
+                        while (rows.next()) readable.add(rows.getString(1));
+                    } catch (SQLException | UnsupportedOperationException denied) {
+                        readable.clear();
+                    }
                 }
                 if (!readable.contains("pg_roles")) kinds.remove("ROLE");
                 if (!readable.contains("pg_tablespace")) kinds.remove("TABLESPACE");
                 if (!readable.contains("pg_indexes")) kinds.remove("INDEX");
+                db.pgRoutineSource = VendorRoutines.PgSource.detect(readable);
             }
         }
     }
@@ -211,7 +258,12 @@ record MetadataAdapter(String engine, Reader catalogs, Reader schemas, Reader ta
             }
             case "mysql" -> { if (major < 5 || (major == 5 && minor == 0)) kinds.remove("EVENT"); }
             case "tidb" -> { if (major < 4) kinds.remove("SEQUENCE"); }
-            case "starrocks" -> { if (major < 3) kinds.remove("ROLE"); }
+            case "starrocks" -> {
+                if (major < 3) {
+                    kinds.remove("ROLE");
+                    kinds.remove("GLOBAL FUNCTION");
+                }
+            }
             case "clickhouse" -> {
                 if (major < 21 || (major == 21 && minor >= 0 && minor < 10)) kinds.remove("FUNCTION");
             }
@@ -233,23 +285,28 @@ record MetadataAdapter(String engine, Reader catalogs, Reader schemas, Reader ta
         return "";
     }
 
-    // Only extra, non-relation sources. Listing an object does not imply
-    // that JDBC can supply a runnable definition for it.
+    // A provider can return native DDL or read-only details (message only).
+    // Never offer a metadata description as an executable script.
     Set<String> definitionKinds() {
         return switch (engine) {
             case "oracle", "dm" -> Set.of("FUNCTION","PROCEDURE","TRIGGER","INDEX","SEQUENCE","PACKAGE","PACKAGE BODY","TYPE","SYNONYM");
             // YashanDB 23.4 lists sequences, but GET_DDL('SEQUENCE') is not supported.
             case "yashandb" -> Set.of("FUNCTION","PROCEDURE","TRIGGER","INDEX");
-            case "postgresql" -> Set.of("FUNCTION","PROCEDURE","TRIGGER","INDEX","TYPE","EXTENSION");
+            case "postgresql" -> Set.of("FUNCTION","PROCEDURE","TRIGGER","EVENT TRIGGER","INDEX","TYPE","EXTENSION");
             case "opengauss","gaussdb","vastbase","kingbase" -> Set.of("FUNCTION","PROCEDURE","TRIGGER","INDEX");
-            case "mysql","oceanbase" -> Set.of("FUNCTION","PROCEDURE","TRIGGER","EVENT","INDEX");
-            case "mariadb" -> Set.of("FUNCTION","PROCEDURE","TRIGGER","EVENT","SEQUENCE","INDEX");
+            case "mysql" -> Set.of("FUNCTION","GLOBAL FUNCTION","PROCEDURE","TRIGGER","EVENT","INDEX");
+            case "oceanbase" -> Set.of("FUNCTION","PROCEDURE","TRIGGER","EVENT","INDEX");
+            case "mariadb" -> Set.of("FUNCTION","GLOBAL FUNCTION","PROCEDURE","TRIGGER","EVENT","SEQUENCE","INDEX");
+            case "doris" -> Set.of("FUNCTION","GLOBAL FUNCTION","PROCEDURE");
+            case "starrocks" -> Set.of("FUNCTION","GLOBAL FUNCTION");
+            case "generic" -> Set.of("FUNCTION","PROCEDURE");
+            case "h2","iris","gbase","shenzhou" -> Set.of("FUNCTION","PROCEDURE","TRIGGER");
             case "tidb" -> Set.of("SEQUENCE");
             case "db2" -> Set.of("FUNCTION","PROCEDURE","TRIGGER");
-            case "sqlserver" -> Set.of("FUNCTION","PROCEDURE","TRIGGER","INDEX");
+            case "sqlserver" -> Set.of("FUNCTION","PROCEDURE","TRIGGER","DATABASE TRIGGER","SERVER TRIGGER","INDEX");
             case "sqlite" -> Set.of("TRIGGER","INDEX");
             case "duckdb" -> Set.of("FUNCTION","SEQUENCE","INDEX");
-            case "clickhouse" -> Set.of("FUNCTION");
+            case "clickhouse","trino","tdengine","iotdb","hive" -> Set.of("FUNCTION");
             default -> Set.of();
         };
     }

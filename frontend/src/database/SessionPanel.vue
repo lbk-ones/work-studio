@@ -11,7 +11,7 @@ import Modal from '../components/Modal.vue'
 import { api, copyText, errorText, useStudio } from '../studio'
 import { db, localDatabaseID, type Column, type DBObject, type Profile, type Script } from './api'
 import { analytical, baseTable, objectKey, qualified, quote, scopeNames, viewKind } from './dialect'
-import type { Scope } from './metadata'
+import { objectTitle, relationKind, type Scope } from './metadata'
 import { parseOrder } from './gridSql'
 import SortChoice from './SortChoice.vue'
 import PageSizeSelect from './PageSizeSelect.vue'
@@ -87,7 +87,7 @@ const {
   savedScripts, hiddenScripts, availableScripts, scriptTab,
   issue, objectsRevision, cancelled, newTab, closeTab, closeResult, execute, inspect, openObject, browse, reloadColumns, runTableOperation, createNative, writeRedisKey,
   metadata, describe, loadDescription, descriptionFor, loadRelations, loadLineage, flip, transaction, transactionChanged, setGridBusy, stop, resetMetadata,
-  refreshing, refreshResult, resizeResult, invalidateFolder,
+  refreshing, refreshResult, resizeResult, invalidateFolder, updateRoutinePage,
 } = useWorkspace(props.session, () => databaseActive.value)
 const profile = computed(() => props.session.profile)
 const production = computed(() => isProduction(profile.value))
@@ -122,7 +122,7 @@ const sqlEditor = ref<InstanceType<typeof SqlEditor>>()
 const resultPane = ref<InstanceType<typeof ResultPane>>()
 const browser = ref<InstanceType<typeof ObjectBrowser>>()
 const strip = ref<{ reveal: (focus?: boolean) => void, show: () => void }>()
-const tabLabel = (item: Tab) => item.table ? qualified(engine.value, item.table) : item.title
+const tabLabel = (item: Tab) => item.table ? objectTitle(item.table, qualified(engine.value, item.table)) : item.title
 function tabDescription(item: Tab) {
   if (item.kind === 'query') return ['SQL 脚本', item.origin].filter(Boolean).join(' · ')
   return (item.kind === 'table' ? '表数据' : '对象结构') + ' · ' + tabLabel(item)
@@ -771,8 +771,8 @@ watch(databaseActive, active => {
       <ObjectBrowser ref="browser" :key="engine" v-show="searchSide" initially-collapsed :session="session" :revision="objectsRevision" :request="metadata" :disabled="navigationBlocked" :busy="metadataBlocked"
         :export-blocked="exportBlocked" @export-tables="exportTables"
         :visible="searchSide && databaseActive" :load-description="loadDescription" :description-for="descriptionFor" :create-native="createNative"
-        :can-locate="!!tab?.table || !!result?.references?.length" @locate="locateResult()" @preview="openPreview"
-        @refresh="resetMetadata" @update="items => objects = items" @open="openObject" @query="createQuery" @generate="insertQuery"
+        :can-locate="tab?.table ? !!relationKind(tab.table) : !!result?.references?.length" @locate="locateResult()" @preview="openPreview"
+        @refresh="resetMetadata" @update="items => objects = items" @routine-page="updateRoutinePage" @open="openObject" @query="createQuery" @generate="insertQuery"
         @command="previewNative" @insert="insert" @error="issue = $event"
         @redis-key="openRedisKey" @inspect-server="inspectServer"
         @table-menu="showMenu" @connection-menu="(event, reference) => showMenu(event, null, reference)" @mock="startMock" @refresh-folder="invalidateFolder" />

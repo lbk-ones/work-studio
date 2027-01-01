@@ -7,10 +7,11 @@ import { setImmediate as settle } from 'node:timers/promises'
 import { databaseComponent, mountClient } from '../test-support/database-client.mjs'
 import { engineNames, metadataTemplate, nativeEngine } from '../src/database/engineTemplate.ts'
 import { objectFolders } from '../src/database/objectFolders.ts'
+import { isRoutine } from '../src/database/metadata.ts'
 import { redisKeyRows } from '../src/database/redisKeyTree.ts'
 import { dorisInspections } from '../src/database/objectTree.ts'
 import { splitSQL } from '../src/database/sqlScript.ts'
-import { objectKey } from '../src/database/dialect.ts'
+import { objectKey, qualified } from '../src/database/dialect.ts'
 import { metadataSource, parserFor } from '../src/database/sqlCompletion.ts'
 
 const table = { type: 'TABLE', name: 'books', schema: 'public', catalog: 'library', comment: '' }
@@ -533,12 +534,25 @@ test('Database Objects belong to the database and preserve each selected schema 
   assert.deepEqual([calls.at(-1).action, calls.at(-1).catalog, calls.at(-1).schema], ['objects', 'library', 'reports'])
 })
 
-test('JDBC manifests offer both object groups and honor the negotiated subset', () => {
+test('JDBC manifests expose supported object groups and honor the negotiated subset', () => {
   for (const engine of Object.keys(engineNames).filter(name => !nativeEngine(name))) {
     const model = metadataTemplate(engine)
     const folders = objectFolders(engine, model)
     assert.deepEqual(folders.map(f => f.kind), model.kinds, engine + ' has unlabeled object kinds')
-    assert.ok(folders.some(f => !f.global && !f.relation), engine + ' lacks Database Objects')
+    for (const type of model.kinds.filter(kind => /(?:FUNCTION|PROCEDURE|TRIGGER)$/.test(kind))) {
+      assert.ok(isRoutine({ type }), engine + ' lacks a detail view for ' + type)
+    }
+    if (['mysql', 'mariadb', 'doris', 'selectdb', 'starrocks'].includes(engine)) {
+      assert.equal(folders.find(f => f.kind === 'GLOBAL FUNCTION')?.global, 'server')
+      assert.equal(folders.find(f => f.kind === 'FUNCTION')?.global, undefined)
+      assert.ok(!objectFolders(engine).some(f => f.kind === 'GLOBAL FUNCTION'), 'legacy connection')
+    }
+    if (['postgresql', 'highgo'].includes(engine))
+      assert.ok(folders.find(f => f.kind === 'EVENT TRIGGER')?.databaseScoped)
+    if (['tdengine', 'iotdb'].includes(engine)) {
+      assert.equal(folders.find(f => f.kind === 'FUNCTION')?.global, 'server')
+      assert.ok(folders.every(f => f.global || f.relation), engine + ' should not duplicate server objects in every database')
+    } else assert.ok(folders.some(f => !f.global && !f.relation), engine + ' lacks Database Objects')
     assert.ok(folders.some(f => f.global), engine + ' lacks Server Objects')
     assert.deepEqual(objectFolders(engine, { ...model, kinds: [] }), [])
   }
@@ -710,7 +724,38 @@ test('Redis prefixes merge SCAN pages, navigate visible rows and isolate the sam
   assert.equal(hints.length, 6)
 })
 
-test('only negotiated routine definitions open a DDL tab and carry the selected overload', async t => {
+test('new routine directories require negotiation on pre-metadata Agents', () => {
+  for (const engine of ['doris', 'selectdb', 'cockroachdb']) {
+    const routines = model => objectFolders(engine, model).map(folder => folder.kind).filter(type => isRoutine({ type }))
+    assert.deepEqual(routines(null), ['FUNCTION'], engine)
+    assert.ok(routines(metadataTemplate(engine)).includes('PROCEDURE'), engine)
+  }
+})
+
+test('only successful current routine pages refresh open details, without contributing SQL table hints', async t => {
+  const pages = [], hints = [], pending = Promise.withResolvers()
+  const session = reactive({ profile: { engine: 'postgresql' }, connection: connection('pg', ['FUNCTION']) })
+  const fn = { type: 'FUNCTION', name: 'lookup', catalog: '', schema: '', specificName: 'lookup_1', comment: 'first' }
+  let calls = 0
+  const { all, button, folders } = await mount(t, async () => {
+    if (++calls === 2) return pending.promise
+    return { objects: [{ ...fn, comment: calls === 1 ? 'first' : 'latest' }] }
+  }, { session, onRoutinePage: rows => pages.push(rows), onUpdate: rows => hints.push(rows) })
+  await click(button('Database Objects'))
+  await click(folders()[0])
+  await click(button('刷新「函数」'))
+  const search = all().find(el => el.props['aria-label'] === '搜索对象')
+  search.props['onUpdate:modelValue']('lookup')
+  for (const handle of [search.props.onKeydown].flat()) handle({ key: 'Enter' })
+  await settle()
+  pending.resolve({ objects: [{ ...fn, comment: 'superseded' }] })
+  await settle()
+  assert.deepEqual(pages.map(([item]) => [item.catalog, item.schema, item.comment]),
+    [['library', 'public', 'first'], ['library', 'public', 'latest']])
+  assert.ok(hints.every(rows => !rows.length))
+})
+
+test('routine clicks open the exact definition once and insertion stays explicit', async t => {
   const opened = [], inserts = []
   const fn = { ...table, name: 'sum_pay', type: 'FUNCTION', specificName: 'sum_pay_2' }
   const { session, button, role, folders } = await mount(t, async req => ({
@@ -723,10 +768,149 @@ test('only negotiated routine definitions open a DDL tab and carry the selected 
   await click(button('Database Objects'))
   await click(folders()[0])
   await click(folders()[1])
-  role('treeitem')[0].props.onDblclick({})
-  role('treeitem')[1].props.onDblclick({})
+  const row = role('treeitem')[0]
+  row.props.onClick({ detail: 1 })
+  row.props.onClick({ detail: 2 })
+  row.props.onDblclick({ detail: 2 })
+  await settle()
   assert.deepEqual(opened, [[fn, 'ddl']])
-  assert.deepEqual(inserts, ['seq'])
+  assert.deepEqual(inserts, [])
+  await click(button('插入对象名'))
+  assert.deepEqual(inserts, ['sum_pay'])
+  await click(button('查看详情'))
+  role('treeitem')[1].props.onDblclick({})
+  assert.deepEqual(opened, [[fn, 'ddl'], [fn, 'ddl']])
+  assert.deepEqual(inserts, ['sum_pay', 'seq'])
+})
+
+test('procedures and triggers on older Agents open local object information without inserting into SQL', async t => {
+  const opened = []
+  const session = reactive({ profile: { engine: 'postgresql' }, connection: connection('old', ['PROCEDURE', 'TRIGGER']) })
+  const proc = { ...table, type: 'PROCEDURE', name: 'book_proc', specificName: 'book_proc_42' }
+  const trigger = { ...table, type: 'TRIGGER', name: 'sync', ownerTable: 'books' }
+  const { button, role, folders } = await mount(t, async req => ({
+    objects: [req.objectType === 'PROCEDURE' ? proc : trigger],
+  }), { session, onOpen: (...args) => opened.push(args), onInsert: () => assert.fail('unexpected SQL insertion') })
+  await click(button('Database Objects'))
+  for (const f of folders()) await click(f)
+  await click(role('treeitem')[0])
+  const row = role('treeitem')[1]
+  for (const handler of [row.props.onKeydown].flat()) handler({ key: 'Enter', target: row, currentTarget: row })
+  await settle()
+  assert.deepEqual(opened, [[proc, 'metadata'], [trigger, 'metadata']])
+  await click(button('sync 详情'))
+  assert.deepEqual(opened.at(-1), [trigger, 'metadata'])
+})
+
+test('PostgreSQL event triggers open once per database across selected schemas', async t => {
+  const calls = [], opened = []
+  const info = connection('pg', ['TRIGGER', 'EVENT TRIGGER'])
+  info.metadata.globals = metadataTemplate('postgresql').globals
+  info.metadata.definitions = ['EVENT TRIGGER']
+  const session = reactive({ profile: { engine: 'postgresql' }, connection: info })
+  const trigger = { ...table, schema: '', name: 'watch_ddl', type: 'EVENT TRIGGER' }
+  const { all, button, folders, role, content } = await mount(t, async req => {
+    calls.push([req.objectType, req.catalog, req.schema])
+    return { objects: [trigger] }
+  }, { session, onOpen: (...args) => opened.push(args), onInsert: () => assert.fail('unexpected SQL insertion') })
+  all().find(el => el.type === 'scope-picker').props['onUpdate:modelValue'](['public', 'reports'])
+  await settle()
+  await click(button('Database Objects'))
+  const events = folders().filter(el => content(el) === '事件触发器')
+  assert.equal(events.length, 1)
+  await click(events[0])
+  await click(role('treeitem')[0])
+  assert.deepEqual(calls, [['EVENT TRIGGER', 'library', '']])
+  assert.deepEqual(opened, [[trigger, 'ddl']])
+  assert.equal(qualified('postgresql', { ...trigger, schema: 'public' }), 'watch_ddl')
+})
+
+test('SQL Server separates DML triggers from database and server triggers', async t => {
+  const kinds = ['TRIGGER', 'DATABASE TRIGGER', 'SERVER TRIGGER']
+  const info = connection('sqlserver', kinds)
+  info.metadata.globals = { 'DATABASE TRIGGER': 'database', 'SERVER TRIGGER': 'server' }
+  info.metadata.definitions = kinds
+  const session = reactive({ profile: { engine: 'sqlserver', database: 'library' }, connection: info })
+  const calls = [], opened = []
+  const { button, folders, role, content } = await mount(t, async req => {
+    calls.push([req.objectType, req.catalog, req.schema])
+    return { objects: [{ catalog: req.catalog || '', schema: req.schema || '', type: req.objectType, name: 'audit',
+      comment: '', ...(req.objectType === 'TRIGGER' && { ownerTable: 'books' }) }] }
+  }, { session, onOpen: (...args) => opened.push(args), onInsert: () => assert.fail('unexpected SQL insertion') })
+  await click(button('Database Objects'))
+  await click(button('Server Objects'))
+  for (const label of ['触发器', '数据库触发器', '服务器触发器']) {
+    await click(folders().find(el => content(el).startsWith(label)))
+    const group = role('tree').find(el => el.props['aria-label'] === label)
+    await click(role('treeitem').find(el => group.contains(el)))
+  }
+  assert.deepEqual(calls, [['TRIGGER', 'library', 'public'], ['DATABASE TRIGGER', 'library', ''], ['SERVER TRIGGER', undefined, undefined]])
+  assert.deepEqual(opened.map(([item, target]) => [item.type, item.ownerTable, target]),
+    [['TRIGGER', 'books', 'ddl'], ['DATABASE TRIGGER', undefined, 'ddl'], ['SERVER TRIGGER', undefined, 'ddl']])
+})
+
+test('empty local functions point to server-wide functions only when negotiated and unfiltered', async t => {
+  const info = connection('d', ['FUNCTION', 'GLOBAL FUNCTION'])
+  info.metadata.globals = { 'GLOBAL FUNCTION': 'server' }
+  const session = reactive({ profile: { engine: 'doris', database: 'library' }, connection: info })
+  const { button, folders, content, all } = await mount(t, async req => {
+    if (req.objectType === 'GLOBAL FUNCTION') throw Object.assign(new Error('unsupported'), { result: { sqlState: '0A000' } })
+    return { objects: [] }
+  }, { session })
+  await click(button('Database Objects'))
+  await click(folders().find(el => content(el).startsWith('函数')))
+  const hint = () => all().filter(el => el.props.class === 'browser-empty').map(content).join(' ')
+  assert.match(hint(), /全局函数请在 Server Objects 中查看/)
+  const search = all().find(el => el.props['aria-label'] === '搜索对象').props['onUpdate:modelValue']
+  search('missing')
+  await settle()
+  assert.doesNotMatch(hint(), /全局函数/)
+  search('')
+  await click(button('Server Objects'))
+  await click(folders().find(el => content(el).startsWith('全局函数')))
+  assert.equal(folders().some(el => content(el).startsWith('全局函数')), false)
+  assert.equal(hint(), '暂无匹配对象')
+})
+
+test('Doris server-wide functions are separate from database functions with the same name', async t => {
+  const calls = [], opened = [], inserts = []
+  const revision = shallowRef(0)
+  const session = reactive({
+    profile: { name: 'Doris', engine: 'doris', database: 'dev' },
+    connection: { sessionId: 'd', catalog: 'dev', schema: '', metadata: {
+      kinds: ['FUNCTION', 'GLOBAL FUNCTION'], definitions: ['FUNCTION', 'GLOBAL FUNCTION'],
+      globals: { 'GLOBAL FUNCTION': 'server' }, namespaces: [{ kind: 'DATABASE', field: 'catalog', selectable: true }],
+    } },
+  })
+  const { button, folders, role, content } = await mount(t, async req => {
+    calls.push([req.objectType, req.catalog, req.schema])
+    if (req.objectType === 'GLOBAL FUNCTION' && !revision.value) return { objects: [] }
+    return { objects: [{ name: 'plus_one', type: req.objectType, comment: 'plus_one(INT) → INT · ALIAS',
+      schema: '', catalog: req.catalog || '', specificName: 'plus_one(INT)' }] }
+  }, { session, get revision() { return revision.value }, onOpen: (...args) => opened.push(args), onInsert: (...args) => inserts.push(args) })
+  await click(button('Database Objects'))
+  await click(button('Server Objects'))
+  for (const label of ['函数', '全局函数']) {
+    await click(folders().find(el => content(el).startsWith(label)))
+    if (label === '全局函数') {
+      assert.equal(role('treeitem').length, 1)
+      // A CREATE invalidates metadata, including an already-open empty directory.
+      revision.value++
+      await settle()
+      assert.equal(role('treeitem').length, 2)
+    }
+    const row = role('treeitem').at(-1)
+    assert.equal(content(row).match(/plus_one/g)?.length, 1)
+    assert.match(row.props['aria-label'], /→ INT · ALIAS/)
+    await click(row)
+  }
+  const pair = [['FUNCTION', 'dev', ''], ['GLOBAL FUNCTION', undefined, undefined]]
+  assert.deepEqual(calls, [...pair, ...pair])
+  assert.deepEqual(opened.map(([item, target]) => [item.type, item.catalog, item.specificName, target]),
+    [['FUNCTION', 'dev', 'plus_one(INT)', 'ddl'], ['GLOBAL FUNCTION', '', 'plus_one(INT)', 'ddl']])
+  assert.deepEqual(inserts, [])
+  await click(button('插入对象名'))
+  assert.deepEqual(inserts, [['plus_one', undefined]])
 })
 
 test('nested namespace branches keep the actual catalog, switch databases and retain collapsed pages', async t => {

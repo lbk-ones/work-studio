@@ -4,6 +4,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	p "work-studio/pkg/agentprotocol"
@@ -83,8 +84,62 @@ func testCatalogDatabase(t *testing.T, cache string) {
 			if result, err := s.Call(t.Context(), q); err == nil || result.SQLState != "0A000" {
 				t.Error("expected external functions to be unsupported")
 			}
-			if fn := only(p.DBRequest{Action: "objects", ObjectType: "FUNCTION", Catalog: "sales"}); fn.Schema != parent {
-				t.Errorf("missing function catalog: %+v", fn)
+			fn := only(p.DBRequest{Action: "objects", ObjectType: "FUNCTION", Catalog: "sales"})
+			if fn.Schema != parent || fn.Name != "local_fn" || fn.SpecificName != "local_fn(int)" {
+				t.Errorf("missing function catalog or signature: %+v", fn)
+			}
+			localDDL := p.DBRequest{Action: "ddl", ObjectType: fn.Type, Catalog: fn.Catalog, Schema: fn.Schema, Table: fn.Name, SpecificName: fn.SpecificName}
+			if ddl := run(t, s, localDDL); !ddl.NativeDDL || !strings.Contains(ddl.DDL, "abs(a)") {
+				t.Fatalf("missing local function: %+v", ddl)
+			}
+			if engine == "doris" {
+				changed := p.DBRequest{Action: "ddl", ObjectType: "FUNCTION", Table: "changed", Catalog: "sales", SpecificName: "changed(int)"}
+				if got := run(t, s, changed); got.NativeDDL || got.DDL != "" || !strings.Contains(got.Message, changed.SpecificName) {
+					t.Fatalf("accepted a different overload from SHOW CREATE: %+v", got)
+				}
+				localDDL.Catalog = "archive"
+				if details := run(t, s, localDDL); details.DDL != "" || !strings.Contains(details.Message, fn.SpecificName) {
+					t.Fatalf("wrong definition for another database: %+v", details)
+				}
+				proc := only(p.DBRequest{Action: "objects", ObjectType: "PROCEDURE", Catalog: "sales"})
+				if proc.Name != "sales_p" || proc.Schema != parent || proc.Catalog != "sales" {
+					t.Fatalf("procedure from wrong database: %+v", proc)
+				}
+				ddl := run(t, s, p.DBRequest{Action: "ddl", Table: proc.Name, ObjectType: proc.Type, Catalog: proc.Catalog, Schema: proc.Schema})
+				if !ddl.NativeDDL || ddl.DDL != "CREATE PROCEDURE sales_p() SELECT 1" {
+					t.Fatalf("wrong procedure output: %+v", ddl)
+				}
+				archive := only(p.DBRequest{Action: "objects", ObjectType: "PROCEDURE", Catalog: "archive"})
+				if archive.Name != "archive_p" || archive.Schema != parent || archive.Catalog != "archive" {
+					t.Fatalf("procedure from wrong catalog: %+v", archive)
+				}
+			}
+			// Even when browsing an external catalog, a global function
+			// has no parent. The same-named local function must not win.
+			globals := p.DBRequest{Action: "objects", ObjectType: "GLOBAL FUNCTION", Catalog: obj.Catalog, Schema: obj.Schema, Search: "LOCAL_FN", Limit: 1}
+			first := run(t, s, globals)
+			if len(first.Objects) != 1 || !first.More || first.Objects[0].SpecificName != "local_fn(bigint)" {
+				t.Fatalf("missing first overload: %+v", first)
+			}
+			globals.Offset = 1
+			global := only(globals)
+			if global.Name != fn.Name || global.Catalog != "" || global.Schema != "" || global.Type != globals.ObjectType ||
+				global.SpecificName != "local_fn(decimalv3(18,3), bigint)" || strings.Contains(global.Comment, "private") {
+				t.Fatalf("wrong global identity: %+v", global)
+			}
+			create := p.DBRequest{Action: "ddl", ObjectType: global.Type, Table: global.Name, SpecificName: global.SpecificName}
+			if ddl := run(t, s, create); !ddl.NativeDDL || !strings.HasPrefix(ddl.DDL, "CREATE GLOBAL ALIAS FUNCTION "+global.SpecificName) {
+				t.Fatalf("missing global definition: %+v", ddl)
+			}
+			create.SpecificName = first.Objects[0].SpecificName
+			if details := run(t, s, create); details.DDL != "" || !strings.Contains(details.Message, create.SpecificName) {
+				t.Fatalf("signature lost when SHOW CREATE is unavailable: %+v", details)
+			}
+			for _, signature := range []string{"", "local_fn(int)", "local_fn(int); SELECT 1"} {
+				create.SpecificName = signature
+				if _, err := s.Call(t.Context(), create); err == nil {
+					t.Errorf("accepted ambiguous or stale function signature %q", signature)
+				}
 			}
 			q.Table, q.ObjectType, q.Action = obj.Name, obj.Type, "describe"
 			if desc := run(t, s, q); len(desc.Columns) != 1 || desc.Columns[0].Name != "id" || len(desc.ForeignKeys) != 0 {

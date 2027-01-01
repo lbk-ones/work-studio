@@ -41,7 +41,13 @@ JDBC 驱动、Agent 传输和前端显示分别控制缓冲。编辑器查询在
 
 工作台按连接隔离对象。命名空间路径、所属关系对象、类型、名称和可选的重载标识共同确定身份。虚拟目录只负责展示。例如通过模式的索引目录和表成员看到的同一个索引共享身份。外键的目标对象保留自己的命名空间，直接依赖只列一层，以免循环展开。PostgreSQL 在读取视图或物化视图结构时按重写规则查询关系依赖，合并同一关系上的多列引用。
 
-`metadata.definitions` 列出可请求创建语句的非表对象类型。请求 `ddl` 时传入原始类型、名称、命名空间及对象列表返回的 `ownerTable` 和 `specificName`。[ObjectDefinition](../../internal/dbworker/java/ObjectDefinition.java) 精确匹配触发器所属表和例程重载，遇到缺少权限、对象歧义或无可读源码时直接报错。MySQL 和 SQL Server 索引、PostgreSQL 枚举、复合类型、域和扩展、DuckDB 宏的重建结果均标明 `nativeDdl=false`。
+`metadata.definitions` 列出可请求定义或只读详情的非表对象类型。请求 `ddl` 时传入原始类型、名称、命名空间及对象列表返回的 `ownerTable` 和 `specificName`。[ObjectDefinition](../../internal/dbworker/java/ObjectDefinition.java) 按所属表和重载标识查询，遇到歧义会拒绝猜测。MySQL 和 SQL Server 索引、PostgreSQL 枚举、复合类型、域和扩展、DuckDB 宏的重建结果均标明 `nativeDdl=false`。
+
+有些驱动只提供参数和返回类型，有些账号可查看对象却不能读取完整源码。[RoutineDetails](../../internal/dbworker/java/RoutineDetails.java) 将这些详情放入 `message`，保持 `ddl` 为空。前端不把这些文本作为 SQL 打开或修改。取消、连接中断或事务内查询失败时保留原错误。旧 Agent 没有声明相应能力时，前端直接展示列表元数据。
+
+[AnalyticFunctions](../../internal/dbworker/java/AnalyticFunctions.java) 分别请求库内和全局函数的完整签名列表，按需读取指定重载。只使用服务器返回并通过检查的类型列表构造查询。[VendorRoutines](../../internal/dbworker/java/VendorRoutines.java) 按 PostgreSQL 衍生库实际提供的系统目录和返回类型选择读取方式，并区分 SQL Server 触发器的三个作用域。连接时不预读所有例程或源码。
+
+通用 JDBC 在没有参数行时按名称和重载标识复核目录记录，避免将无参数、无返回值的过程误报为已删除。DuckDB 在数据库内完成函数搜索和分页，参数名相同的宏通过参数类型区分。带类型声明或具有多个重载的宏只展示相应函数体，避免替换一个宏时覆盖其他重载。
 
 Doris 和 StarRocks 的数据库名继续使用 JDBC 的 `catalog` 字段，独立 Catalog 名使用 `schema` 字段。工作进程通过 `SHOW CATALOGS` 列出目录，按 Catalog、数据库、表分别引用标识符，不执行隐式目录切换。当前内部 Catalog 才会补查函数、外键、备注和物化视图信息，避免将内部库的同名对象关联到外部表。服务器级对象不带数据库或模式，按需读取，不在连接时预取。
 

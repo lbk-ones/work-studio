@@ -2,6 +2,26 @@
 
 最新结果见[提交前复核记录](review.md)。下文按测试时间保留当时的版本、样本和测试数量。
 
+## 2027-01-01 函数、存储过程和触发器
+
+- [对象能力回归](../../internal/dbworker/session_test.go) 比对内置 JDBC 产品和通用 JDBC 模板，确保每一种可列出的函数、过程和触发器都有相应的详情读取能力。实库仍受版本、权限和当前命名空间限制。
+- 在 Kiri 的 23 个现有 SQL 服务上，用只读连接分别打开已发布的例程和触发器目录，目录有对象时抽样读取详情。空目录只验证列表请求。Doris 实例中分别读到了库内函数和全局函数的创建语句。MySQL 能读取可加载函数详情，MariaDB 可加载函数目录为空。瀚高的事件触发器仅验证目录和详情字段。
+- 隔离实例覆盖 Doris 4.1.3、SelectDB 2.1.6、StarRocks 4.2.1 的全局和库内函数，MySQL 8.4、MariaDB 11.4 的例程、触发器及受限账号，PostgreSQL 17 和 CockroachDB 25.4 的重载、过程和触发器，以及 SQL Server 2025 的三种触发器与加密模块。测试对象均在临时实例内创建。
+- PostgreSQL 17 另测[数据库级事件触发器](../../internal/studio/database_routine_test.go)的事件、标签和执行函数。Trino 476 的内存连接器用 [JDBC 484 读取两个重载](../../internal/studio/database_vendor_routines_test.go)，包含带引号的参数名和 `decimal(12,3)`。列表和创建语句顺序不同时能按参数类型返回对应定义。
+- 本机和 WSS Agent 分别运行 [DuckDB 目录测试](../../internal/studio/database_catalog_jdbc_test.go) 和 [通用 JDBC 重载测试](../../internal/studio/database_generic_test.go)。DuckDB 1.4.5、1.5.6 均验证普通宏和跨目录访问，1.5.6 另测参数同名但类型不同的重载。通用 JDBC 用 H2 验证重载、无参数且无返回值的过程。工作进程另测 H2 别名和触发器、SQLite 触发器。
+- PostgreSQL 17 隔离实例验证了聚合函数和受限系统目录对事务与目录探测的影响。旧版 PostgreSQL、CockroachDB、StarRocks 的版本分支、SQL Server 缺少源码权限及 MySQL 触发器所属表变化另用模拟测试覆盖。
+- KingbaseES、GBase 8s、神通和 Vastbase 没有可用实例。7 个驱动版本通过 JDBC 探针，另有[厂商目录模拟测试](../../internal/dbworker/testdata/VendorRoutineChecks.java)。这些结果无法确认真实服务器上的目录权限或具体方言。
+
+### DuckDB 函数目录分页
+
+在同一 JVM、同一个单线程 DuckDB 1.5.6 内存库中创建 4,000 个单参数宏，每页 80 条。对比审查前在 Java 中筛选和跳过行的实现与本次数据库端筛选分页。每组交替执行，预热 6 轮后记录 25 轮中位数，逐轮核对对象列表和下一页标记。分配量来自 JVM 当前调用线程，不含 DuckDB 原生内存，也不代表进程峰值。
+
+| 场景 | 耗时变化 | 每次调用分配量变化 |
+| --- | --- | --- |
+| 第一页 | 66.9 → 62.9 ms | 846.1 → 44.6 KiB |
+| 跳过 3,000 条 | 62.8 → 61.7 ms | 1,760.4 → 44.6 KiB |
+| 按名称搜索命中一条 | 63.2 → 60.1 ms | 1,795.0 → 7.8 KiB |
+
 ## 2026-12-31 工作台扩展
 
 按阶段记录测试名称、实际版本、测试环境和限制。

@@ -1694,6 +1694,25 @@ test('folder invalidation matches kind and exact scope, preserving unrelated tab
   assert.equal(ws.objectsRevision.value, 0)
 })
 
+test('database trigger refresh ignores the selected schema but respects the owning database', async t => {
+  const reads = []
+  const ws = open(t, async (_, req) => {
+    reads.push(req.catalog)
+    return response({ ddl: 'definition ' + reads.length })
+  })
+  ws.session.profile.engine = 'sqlserver'
+  Object.assign(ws.session.connection, { schema: 'dbo',
+    metadata: { kinds: ['DATABASE TRIGGER'], globals: { 'DATABASE TRIGGER': 'database' } } })
+  const trigger = { ...table, type: 'DATABASE TRIGGER', name: 'audit' }
+  await ws.openObject({ ...trigger, catalog: 'archive' }, 'ddl')
+  const other = ws.tab.value
+  await ws.openObject(trigger, 'ddl')
+  await ws.invalidateFolder(trigger.type, { catalog: trigger.catalog, schema: 'reports' })
+  assert.deepEqual(reads, ['archive', 'shop', 'shop'])
+  assert.equal(ws.tab.value.ddl.ddl, 'definition 3')
+  assert.equal(other.ddl.ddl, 'definition 1')
+})
+
 test('failed and partial descriptions are retried and bounded entries never survive a reconnect', async t => {
   let calls = 0
   const ws = open(t, async id => {
@@ -2630,6 +2649,179 @@ test('DDL tabs select their exact owner or overload and editing never auto-drops
   assert.match(draft, /-- DROP FUNCTION/)
   assert.equal(splitSQL(draft, 'mysql').length, 1)
   assert.equal(splitSQL(draft, 'mysql')[0].verb, 'CREATE')
+})
+
+test('routine tabs show legacy metadata and message-only responses without opening a SQL editor', async t => {
+  const { default: Detail } = await server.ssrLoadModule('/src/database/ObjectDetails.vue')
+  const sent = []
+  const ws = open(t, async (_, req) => {
+    sent.push(req)
+    return response({ message: '参数 x INT\n返回类型 INT', ddl: '' })
+  })
+  const script = ws.tab.value
+  script.sql = 'SELECT 1'
+  const show = () => renderWorkspace(h(Detail, { engine: 'doris', tab: ws.tab.value, busy: false, readOnly: false }))
+  const trigger = { ...table, type: 'TRIGGER', name: 'after_write', ownerTable: 'books', comment: 'write audit' }
+  await ws.openObject(trigger, 'metadata')
+  const first = ws.tab.value
+  let html = await show()
+  assert.match(html, /所属表<\/dt><dd[^>]*>books/)
+  assert.match(html, /write audit/)
+  assert.match(html, /仅显示对象列表中的信息/)
+  assert.doesNotMatch(html, /复制 DDL|修改定义|在编辑器打开/)
+  await ws.openObject({ ...trigger, ownerTable: 'authors' }, 'metadata')
+  assert.notEqual(first.title, ws.tab.value.title)
+  await ws.openObject({ ...trigger, comment: 'new comment' }, 'metadata')
+  assert.equal(first, ws.tab.value)
+  assert.match(await show(), /new comment/)
+  assert.equal(sent.length, 0)
+  const fn = { ...table, type: 'GLOBAL FUNCTION', name: 'twice', specificName: 'twice(INT)' }
+  await ws.openObject(fn, 'ddl')
+  html = await show()
+  assert.match(html, /服务器/)
+  assert.match(html, /twice\(INT\)/)
+  assert.match(html, /参数 x INT\n返回类型 INT/)
+  assert.doesNotMatch(html, /shop\.twice|复制 DDL|修改定义|在编辑器打开|依据元数据生成/)
+  await ws.openObject({ ...fn, specificName: 'twice(BIGINT)' }, 'ddl')
+  assert.deepEqual(sent.map(req => [req.action, req.objectType, req.specificName]),
+    [['ddl', 'GLOBAL FUNCTION', 'twice(INT)'], ['ddl', 'GLOBAL FUNCTION', 'twice(BIGINT)']])
+  await ws.openObject(fn, 'ddl')
+  assert.equal(sent.length, 2)
+  assert.equal(ws.backTarget.value.tab, script)
+  assert.equal(script.sql, 'SELECT 1')
+})
+
+test('successful CREATE GLOBAL ALIAS FUNCTION refreshes object folders and invalidates cached definitions', async t => {
+  const sent = []
+  const ws = open(t, async (_, req) => {
+    sent.push(req)
+    return response({ ddl: 'definition ' + sent.length })
+  })
+  ws.session.profile.engine = 'doris'
+  const script = ws.tab.value
+  const fn = { ...table, catalog: '', type: 'GLOBAL FUNCTION', name: 'plus_one', specificName: 'plus_one(INT)' }
+  await ws.openObject(fn, 'ddl')
+  await ws.activateTab(script)
+  const revision = ws.objectsRevision.value
+  const sql = 'CREATE GLOBAL ALIAS FUNCTION plus_one(BIGINT) WITH PARAMETER(x) AS x + 1'
+  await ws.execute(script, splitSQL(sql, 'doris'), 'statement')
+  assert.equal(ws.objectsRevision.value, revision + 1)
+  await ws.openObject(fn, 'ddl')
+  assert.deepEqual(sent.map(req => req.action), ['ddl', 'query', 'ddl'])
+  assert.equal(sent[1].sql, sql)
+  assert.equal(sent[2].specificName, fn.specificName)
+  assert.equal(ws.tab.value.ddl.ddl, 'definition 3')
+})
+
+test('database event triggers and server loadable functions display their correct read-only scope', async t => {
+  const { default: Detail } = await server.ssrLoadModule('/src/database/ObjectDetails.vue')
+  const ws = open(t, async (_, req) => response({ message: req.objectType === 'EVENT TRIGGER' ? 'ddl_command_start' : '可加载函数' }))
+  const show = engine => renderWorkspace(h(Detail, { engine, tab: ws.tab.value, busy: false, readOnly: false }))
+  await ws.openObject({ ...table, name: 'watch_ddl', type: 'EVENT TRIGGER' }, 'ddl')
+  const html = await show('postgresql')
+  assert.match(html, /数据库 · shop/)
+  assert.match(html, /ddl_command_start/)
+  assert.doesNotMatch(html, /shop\.watch_ddl|修改定义|在编辑器打开/)
+  await ws.openObject({ ...table, name: 'my_udf', type: 'GLOBAL FUNCTION' }, 'ddl')
+  for (const engine of ['mysql', 'mariadb']) {
+    const udf = await show(engine)
+    assert.match(udf, /服务器/)
+    assert.match(udf, /可加载函数/)
+    assert.doesNotMatch(udf, /shop\.my_udf|复制 DDL|修改定义|在编辑器打开/)
+  }
+})
+
+test('retained routine tabs renegotiate definition reads before restoring a reconnected session', async t => {
+  const sent = []
+  const ws = open(t, async (_, req) => {
+    const { sessionId } = ws.session.connection
+    sent.push([sessionId, req.action, req.objectType])
+    return response({ sessionId, ddl: sessionId + ' definition' })
+  })
+  const kinds = ['FUNCTION', 'PROCEDURE']
+  ws.session.connection.metadata = { kinds, definitions: kinds }
+  await ws.openObject({ ...table, type: 'FUNCTION' }, 'ddl')
+  const fn = ws.tab.value
+  await ws.openObject({ ...table, type: 'PROCEDURE' }, 'ddl')
+  const proc = ws.tab.value
+  ws.session.connection = response({ sessionId: 'old', metadata: { kinds } })
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(proc.detail, 'metadata')
+  assert.equal(proc.ddl, undefined)
+  await ws.activateTab(fn)
+  assert.equal(fn.detail, 'metadata')
+  assert.equal(fn.ddl, undefined)
+  ws.session.connection = response({ sessionId: 'new', metadata: { kinds, definitions: ['FUNCTION'] } })
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(fn.detail, 'ddl')
+  assert.equal(fn.ddl.ddl, 'new definition')
+  assert.equal(proc.detail, 'metadata')
+  assert.deepEqual(sent, [['a', 'ddl', 'FUNCTION'], ['a', 'ddl', 'PROCEDURE'], ['new', 'ddl', 'FUNCTION']])
+})
+
+test('routine list refresh updates only matching tabs while a definition is in flight', async t => {
+  const pending = Promise.withResolvers()
+  let reads = 0
+  const ws = pooled(t, async () => { reads++; return pending.promise })
+  const fn = { ...table, name: 'f', type: 'FUNCTION', specificName: 'f_1', comment: 'initial' }
+  await ws.openObject(fn, 'metadata')
+  const first = ws.tab.value
+  const other = { ...fn, specificName: 'f_2' }
+  const read = ws.openObject(other, 'ddl')
+  ws.updateRoutinePage([{ ...fn, comment: 'updated' }, { ...fn, schema: 'archive', comment: 'other schema' }])
+  assert.equal(first.table.comment, 'updated')
+  assert.equal(ws.tab.value.table.comment, 'initial')
+  ws.updateRoutinePage([{ ...other, comment: 'new return type' }])
+  pending.resolve(response({ ddl: 'CREATE FUNCTION f(text)' }))
+  await read
+  assert.equal(ws.tab.value.table.comment, 'new return type')
+  assert.equal(ws.tab.value.ddl.ddl, 'CREATE FUNCTION f(text)')
+  assert.equal(reads, 1)
+})
+
+test('pending overload details stay on their own tabs and repeated clicks reuse reads', async t => {
+  const first = Promise.withResolvers(), second = Promise.withResolvers(), calls = []
+  const ws = pooled(t, async (_, req) => {
+    calls.push(req.specificName)
+    return req.specificName === 'f_1' ? first.promise : second.promise
+  })
+  const one = { ...table, name: 'f', type: 'FUNCTION', specificName: 'f_1' }
+  const two = { ...one, specificName: 'f_2' }
+  const slow = ws.openObject(one, 'ddl'), a = ws.tab.value
+  const fast = ws.openObject(two, 'ddl'), b = ws.tab.value
+  await ws.openObject({ ...two }, 'ddl')
+  second.resolve(response({ ddl: 'CREATE FUNCTION f(text)' }))
+  await fast
+  first.resolve(response({ ddl: 'CREATE FUNCTION f(integer)' }))
+  await slow
+  assert.equal(ws.tab.value, b)
+  assert.equal(a.ddl.ddl, 'CREATE FUNCTION f(integer)')
+  assert.equal(b.ddl.ddl, 'CREATE FUNCTION f(text)')
+  await ws.activateTab(a)
+  await ws.openObject({ ...two, comment: 'refreshed' }, 'ddl')
+  assert.equal(ws.tab.value, b)
+  assert.equal(ws.tab.value.table.comment, 'refreshed')
+  assert.deepEqual(calls, ['f_1', 'f_2'])
+})
+
+test('routine detail preserves identity on permission errors and prevents editing truncated definitions', async t => {
+  const { default: Detail } = await server.ssrLoadModule('/src/database/ObjectDetails.vue')
+  const ws = open(t, async () => { throw new Error('无权限查看过程正文') })
+  const procedure = { ...table, name: 'add_book', type: 'PROCEDURE', specificName: 'add_book_1' }
+  await ws.openObject(procedure, 'ddl')
+  const show = () => renderWorkspace(h(Detail, { engine: 'mysql', tab: ws.tab.value, busy: false, readOnly: false }))
+  const error = await show()
+  assert.match(error, /无权限查看过程正文/)
+  assert.match(error, /add_book_1/)
+  assert.doesNotMatch(error, /复制 DDL|修改定义|在编辑器打开/)
+  db.run = async () => response({ ddl: 'CREATE PROCEDURE add_book()', nativeDdl: true, truncated: true })
+  await ws.inspect(ws.tab.value, 'ddl', true)
+  const limited = await show()
+  assert.match(limited, /定义已截断/)
+  assert.doesNotMatch(limited, /修改定义|在编辑器打开/)
+  db.run = async () => response({ ddl: 'CREATE PROCEDURE add_book() SELECT 1', nativeDdl: true })
+  await ws.inspect(ws.tab.value, 'ddl', true)
+  assert.match(await show(), /修改定义/)
 })
 
 test('native keyword sources and real CodeMirror snippets across JDBC engines survive formatting and reach the Agent unchanged', async t => {

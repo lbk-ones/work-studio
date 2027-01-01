@@ -1,13 +1,13 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue'
-import { ArrowLeft, ArrowUpRight, ChevronLeft, ChevronRight, Copy, FileCode2, GitFork, KeyRound, ListTree, Network, PencilLine, RefreshCw, Search, Table2, TableProperties } from 'lucide-vue-next'
+import { ArrowLeft, ArrowUpRight, ChevronLeft, ChevronRight, Code2, Copy, FileCode2, GitFork, KeyRound, ListTree, Network, PencilLine, RefreshCw, Search, Table2, TableProperties } from 'lucide-vue-next'
 import { copyText, errorText, useStudio } from '../studio'
 import type { Column, DBObject } from './api'
 import { definitionDraft, displayDefinition } from './objectDefinition'
-import { relationKind } from './metadata'
+import { isRoutine, relationKind, routineComment } from './metadata'
 import { lineageType } from './lineageRequest'
 import { nativeEngine } from './engineTemplate'
-import { objectKey, qualified, referencedTable, scopeNames, tableSQL } from './dialect'
+import { objectKey, qualified, referencedTable, routineScope, scopeNames, tableSQL } from './dialect'
 import type { Tab, Detail } from './workspace'
 import { alt } from './sqlShortcuts'
 import SqlEditor from './SqlEditor.vue'
@@ -31,10 +31,25 @@ const search = ref('')
 const showOriginal = ref(false)
 watch(() => props.tab.id, () => { showOriginal.value = false })
 const original = computed(() => props.tab.ddl?.ddl ?? '')
+const hasSQL = computed(() => !!original.value.trim())
 const simplified = computed(() => displayDefinition(props.engine, original.value))
 const ddl = computed(() => ({ sql: showOriginal.value ? original.value : simplified.value }))
 const table = computed(() => props.tab.table!)
 const relation = computed(() => !!relationKind(table.value))
+const routine = computed(() => isRoutine(table.value))
+const routineInfo = computed(() => {
+  const item = table.value
+  const scope = routineScope(props.engine, item.type)
+  const location = scope === 'server' ? '服务器' :
+    scope === 'database' ? ['数据库', item.catalog].filter(Boolean).join(' · ') : scopeNames(props.engine, item).join(' / ')
+  const fields: [string, string | undefined][] = [
+    ['范围', location],
+    ['所属表', item.ownerTable],
+    ['签名或标识', item.specificName !== item.name ? item.specificName : undefined],
+    ['说明', routineComment(item)],
+  ]
+  return fields.filter(([, value]) => value)
+})
 const lineage = computed(() => !nativeEngine(props.engine) && !!lineageType(table.value.type))
 function editDefinition() {
   const item = table.value
@@ -109,18 +124,23 @@ watch([() => props.tab.id, () => props.engine, () => objectKey(table.value)], ()
         :aria-label="backLabel + ' ' + sourceTitle" @click="$emit('back')">
         <ArrowLeft :size="14" />{{ backLabel }}<span class="truncate">{{ sourceTitle }}</span>
       </el-button>
-      <Table2 :size="17" />
-      <b class="truncate" :title="table.comment">{{ qualified(engine, table) }}</b>
+      <Code2 v-if="routine" :size="17" /><Table2 v-else :size="17" />
+      <b class="truncate" :title="routine ? qualified(engine, table) : table.comment">{{ qualified(engine, table) }}</b>
       <span>{{ table.type }}</span>
-      <small class="truncate">{{ table.comment }}</small>
+      <small class="truncate">{{ routine ? '' : table.comment }}</small>
       <el-button v-if="relation" class="db-btn" :disabled="!!blocked" :title="blocked || '修改表属性、字段或索引，预览变更 SQL'" @click="emit('alter', [...selected])">
         <TableProperties :size="14" />结构变更
       </el-button>
       <el-button v-if="relation" class="db-btn" :disabled="busy" @click="emit('browse')"><Table2 :size="14" />浏览数据</el-button>
-      <el-button class="db-btn" :disabled="busy" @click="emit('inspect', tab.detail, true)"><RefreshCw :size="14" />刷新</el-button>
+      <el-button v-if="tab.detail !== 'metadata'" class="db-btn" :disabled="busy" @click="emit('inspect', tab.detail, true)"><RefreshCw :size="14" />刷新</el-button>
     </div>
-    <div class="detail-tools">
-      <el-button v-for="(label, detail) in (relation ? groups : { ddl: '创建语句' })" :key="detail" class="db-btn" :class="{ picked: tab.detail === detail }"
+    <dl v-if="routine && routineInfo.length" class="routine-info" aria-label="对象信息">
+      <div v-for="[label, value] in routineInfo" :key="label">
+        <dt>{{ label }}</dt><dd>{{ value }}</dd>
+      </div>
+    </dl>
+    <div v-if="tab.detail !== 'metadata'" class="detail-tools">
+      <el-button v-for="(label, detail) in (relation ? groups : { ddl: routine ? '对象详情' : '创建语句' })" :key="detail" class="db-btn" :class="{ picked: tab.detail === detail }"
         :disabled="busy" @click="emit('inspect', detail)">{{ label }}</el-button>
       <el-button v-if="relationKind(table) === 'TABLE'" class="db-btn" :disabled="busy" title="查看外键和反向引用" @click="emit('relations', table)">
         <Network :size="14" />关系图
@@ -135,21 +155,26 @@ watch([() => props.tab.id, () => props.engine, () => objectKey(table.value)], ()
           @click="copy(listed.join(', '))"><Copy :size="13" />复制列名{{ selected.size ? ' · ' + selected.size : '' }}</el-button>
         <el-button class="db-btn" title="使用勾选的列生成查询" @click="emit('query', tableSQL(engine, table, listed))"><FileCode2 :size="13" />生成查询</el-button>
       </template>
-      <template v-if="tab.detail === 'ddl' && tab.ddl && !tab.error">
+      <template v-if="tab.detail === 'ddl' && tab.ddl && hasSQL && !tab.error">
         <span class="ddl-source" :class="{ native: tab.ddl.nativeDdl }">{{ tab.ddl.nativeDdl ? '原生 DDL' : '依据元数据生成' }}</span>
         <el-button v-if="original !== simplified" class="db-btn" :aria-pressed="showOriginal"
           @click="showOriginal = !showOriginal">{{ showOriginal ? '精简引号' : '查看原文' }}</el-button>
         <el-button class="db-btn" @click="copy(ddl.sql)"><Copy :size="13" />复制 DDL</el-button>
-        <el-button v-if="!relation && !readOnly && tab.ddl.nativeDdl" class="db-btn"
+        <el-button v-if="!tab.ddl.truncated && !relation && !readOnly && tab.ddl.nativeDdl" class="db-btn"
           :disabled="busy" title="在新脚本中修改，核对后运行" @click="editDefinition"><PencilLine :size="14" />修改定义</el-button>
-        <el-button v-else class="db-btn" @click="emit('query', ddl.sql)"><ArrowUpRight :size="14" />在编辑器打开</el-button>
+        <el-button v-else-if="!tab.ddl.truncated" class="db-btn" @click="emit('query', ddl.sql)"><ArrowUpRight :size="14" />在编辑器打开</el-button>
       </template>
     </div>
     <p v-if="tab.detail !== 'ddl' && tab.description?.message" class="ddl-note">{{ tab.description.message }}</p>
     <p v-if="tab.error" class="detail-error">{{ tab.error }}</p>
+    <p v-else-if="tab.detail === 'metadata'" class="ddl-note">当前连接未提供此类对象的定义读取能力，仅显示对象列表中的信息。</p>
     <template v-else-if="tab.detail === 'ddl' && tab.ddl">
-      <p v-if="!tab.ddl.nativeDdl || tab.ddl.message" class="ddl-note">{{ tab.ddl.message || '元数据可能不含分区、约束或引擎选项，请在使用前核对。' }}</p>
-      <SqlEditor :engine="engine" :doc="ddl" readonly />
+      <p v-if="tab.ddl.truncated" class="ddl-note">服务器返回的定义已截断，不能直接用于修改。</p>
+      <p v-if="!hasSQL" class="detail-message">{{ tab.ddl.message || '未取得创建语句，请检查当前账号的查看权限和驱动支持情况。' }}</p>
+      <template v-else>
+        <p v-if="!tab.ddl.nativeDdl || tab.ddl.message" class="ddl-note">{{ tab.ddl.message || '元数据可能不含分区、约束或引擎选项，请在使用前核对。' }}</p>
+        <SqlEditor :engine="engine" :doc="ddl" readonly />
+      </template>
     </template>
     <div v-else-if="tab.detail === 'columns' && tab.description" ref="columnList" :key="offset + ':' + search" class="detail-scroll">
       <table>
@@ -232,6 +257,11 @@ watch([() => props.tab.id, () => props.engine, () => objectKey(table.value)], ()
 .detail-title b { font-family: "Cascadia Mono", Consolas, monospace; font-size: 14px; }
 .detail-title small, .detail-title span { color: var(--muted); }
 .detail-title small { flex: 1; }
+.routine-info { display: flex; gap: 6px 22px; flex-wrap: wrap; margin: 0; padding: 8px 12px; border-bottom: 1px solid var(--line); overflow: auto; max-height: 30%; }
+.routine-info div { display: flex; gap: 8px; min-width: 0; }
+.routine-info dt { color: var(--muted); flex: none; }
+.routine-info dd { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.detail-message { padding: 12px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.6; }
 .detail-tools { flex-wrap: wrap; }
 .detail-tools .ep-input { max-width: 250px; min-width: 120px; flex: 1; margin-left: auto; }
 .detail-scroll { flex: 1; overflow: auto; }

@@ -24,7 +24,7 @@ final class ObjectCatalog {
             m.select(td ? "SHOW DNODES" : "SHOW DATANODES",
                 row -> m.add("","",row.getString(1),kind,row.getString(td ? 2 : 3) + " · " + row.getString(td ? 5 : 2)));
         } else if (kind.equals("FUNCTION")) {
-            m.select("SHOW FUNCTIONS", row -> m.add(m.catalog,"",row.getString(1),kind,""));
+            m.select("SHOW FUNCTIONS", row -> m.add("","",row.getString(1),kind,""));
         } else throw unsupported();
     }
 
@@ -79,6 +79,15 @@ final class ObjectCatalog {
 
     void postgres() throws SQLException {
         switch (kind) {
+            case "EVENT TRIGGER" -> m.select(
+                "SELECT evtname,evtevent FROM pg_catalog.pg_event_trigger "+
+                "WHERE pg_catalog.strpos(pg_catalog.lower(evtname),?)>0 ORDER BY evtname LIMIT ?::int OFFSET ?::int",
+                row -> m.addPageItem(new DbObject(m.catalog,"",row.getString(1),kind,row.getString(2))),
+                m.req.search,Integer.toString(m.req.limit+1),Integer.toString(m.req.offset));
+            case "FUNCTION","PROCEDURE" -> {
+                if (VendorRoutines.pgCatalog(m)) VendorRoutines.pgList(m);
+                else standard();
+            }
             case "ROLE","TABLESPACE" -> {
                 String source = kind.equals("ROLE") ? "rolname FROM pg_catalog.pg_roles" :
                     "spcname FROM pg_catalog.pg_tablespace";
@@ -120,9 +129,7 @@ final class ObjectCatalog {
                 "WHERE database_name=? AND schema_name=? ORDER BY index_name", this::owned,m.catalog,schema);
             case "SEQUENCE" -> m.select("SELECT sequence_name,comment FROM duckdb_sequences() "+
                 "WHERE database_name=? AND schema_name=? ORDER BY sequence_name", this::add,m.catalog,schema);
-            case "FUNCTION" -> m.select("SELECT function_name,parameters::VARCHAR FROM duckdb_functions() "+
-                "WHERE database_name=? AND schema_name=? AND NOT internal AND macro_definition IS NOT NULL "+
-                "ORDER BY function_name,2", row -> routine(row,null),m.catalog,schema);
+            case "FUNCTION" -> DuckDB.functions(m);
             default -> throw unsupported();
         }
     }
@@ -173,21 +180,23 @@ final class ObjectCatalog {
     }
 
     void showFunctions() throws SQLException {
+        if (m.db.hasCatalogParent()) {
+            AnalyticFunctions.list(m);
+            return;
+        }
         if (kind.equals("ROLE") && m.db.engine.equals("hive")) {
             // SHOW ROLES needs administrator access. Current roles are visible to the session.
             m.select("SHOW CURRENT ROLES",row -> m.add("","",row.getString(1),kind,""));
             return;
         }
         if (!kind.equals("FUNCTION") || !m.localMetadata()) throw unsupported();
-        boolean hive = m.db.engine.equals("hive");
-        String sql = hive ? "SHOW FUNCTIONS" : "SHOW FUNCTIONS FROM "+m.db.quote(owner);
-        m.select(sql, row -> {
+        m.select("SHOW FUNCTIONS", row -> {
             String name = row.getString(1);
-            if (hive && name.contains(".")) {
+            if (name.indexOf('.') > 0) {
                 if (!name.regionMatches(true,0,owner+".",0,owner.length()+1)) return true;
-                name = name.substring(owner.length()+1);
+                return m.add(new DbObject(m.catalog,"",name.substring(owner.length()+1),kind,"","",name));
             }
-            return m.add(m.catalog,hive ? "" : m.schema,name,kind,"");
+            return m.add(m.catalog,"",name,kind,"");
         });
     }
 
@@ -233,6 +242,14 @@ final class ObjectCatalog {
 
     void sqlServer() throws SQLException {
         String sys = m.catalog.isEmpty() ? "sys." : m.db.quote(m.catalog)+".sys.";
+        if (kind.equals("SERVER TRIGGER") || kind.equals("DATABASE TRIGGER")) {
+            boolean server = kind.equals("SERVER TRIGGER");
+            String sql = server ? "SELECT name,is_disabled FROM sys.server_triggers" :
+                "SELECT name,is_disabled FROM "+sys+"triggers WHERE parent_class=0";
+            m.select(sql+" ORDER BY name",row -> m.add(server ? "" : m.catalog,"",row.getString(1),kind,
+                row.getBoolean(2) ? "已禁用" : "已启用"));
+            return;
+        }
         if (kind.equals("DATABASE ROLE")) {
             m.select("SELECT name FROM "+sys+"database_principals WHERE type='R' ORDER BY name",
                 row -> m.add(m.catalog,"",row.getString(1),kind,""));
@@ -245,9 +262,7 @@ final class ObjectCatalog {
             return;
         }
         String types = switch (kind) {
-            case "FUNCTION" -> "'FN','IF','TF','FS','FT'";
-            case "PROCEDURE" -> "'P','PC'";
-            case "TRIGGER" -> "'TR','TA'";
+            case "FUNCTION","PROCEDURE","TRIGGER" -> VendorRoutines.sqlServerTypes(kind);
             case "SEQUENCE" -> "'SO'";
             case "SYNONYM" -> "'SN'";
             default -> throw unsupported();
@@ -284,6 +299,7 @@ final class ObjectCatalog {
 
     void standard() throws SQLException {
         switch (kind) {
+            case "GLOBAL FUNCTION" -> MySqlRoutines.globals(m);
             case "INDEX" -> m.select("SELECT DISTINCT index_name,table_name FROM information_schema.statistics "+
                 "WHERE table_schema=? ORDER BY index_name,table_name",this::owned,owner);
             case "FUNCTION","PROCEDURE" -> {
@@ -310,7 +326,7 @@ final class ObjectCatalog {
         }
     }
 
-    private static ResultSet routines(DatabaseMetaData md, String kind, String catalog, String owner, String name) throws SQLException {
+    static ResultSet routines(DatabaseMetaData md, String kind, String catalog, String owner, String name) throws SQLException {
         return switch (kind) {
             case "FUNCTION" -> md.getFunctions(catalog,owner,name);
             case "PROCEDURE" -> md.getProcedures(catalog,owner,name);
@@ -318,13 +334,22 @@ final class ObjectCatalog {
         };
     }
 
+    // JDBC uses the same catalog, schema and name columns for routine rows
+    // and their parameters. Some drivers ignore the requested catalog.
+    static boolean matchesRoutineScope(ResultSet row, String catalog, String schema) throws SQLException {
+        String actual = row.getString(1), owner = row.getString(2);
+        return (catalog == null || actual == null || actual.isEmpty() || catalog.equals(actual))
+            && (schema.isEmpty() || owner == null || schema.equals(owner));
+    }
+
     void jdbcRoutines() throws SQLException {
         DatabaseMetaData md = m.db.conn.getMetaData();
-        try (ResultSet rows = routines(md,kind,m.jdbcCatalog(),m.pattern(m.schema),"%")) {
+        String catalog = m.jdbcCatalog();
+        try (ResultSet rows = routines(md,kind,catalog,m.pattern(m.schema),"%")) {
             if (rows == null) throw unsupported();
             m.eachRow(rows,row -> {
+                if (!matchesRoutineScope(row,catalog,m.schema)) return true;
                 String schema = row.getString(2);
-                if (m.db.engine.equals("generic") && !m.schema.isEmpty() && schema != null && !m.schema.equals(schema)) return true;
                 String id = DbSession.optional(() -> row.getString("SPECIFIC_NAME"),"");
                 return m.add(new DbObject(m.catalog,schema,row.getString(3),kind,row.getString("REMARKS"),"",id));
             });

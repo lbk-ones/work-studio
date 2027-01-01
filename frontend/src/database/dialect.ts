@@ -58,9 +58,18 @@ export function scopeNames(engine: string, { catalog, schema }: Pick<DBObject, '
   return (hasCatalogParent(engine) ? [schema, catalog] : [catalog, schema]).filter(Boolean)
 }
 
-export function qualified(engine: string, table: Pick<DBObject, 'catalog' | 'schema' | 'name'>, force = false) {
+// Server and database routines have no schema-qualified SQL name. JDBC
+// may still return a catalog or schema for the current connection.
+export function routineScope(engine: string, type: string) {
+  if (type === 'GLOBAL FUNCTION' || type === 'SERVER TRIGGER') return 'server'
+  if (type === 'DATABASE TRIGGER' || type === 'EVENT TRIGGER') return 'database'
+  if (type === 'FUNCTION') return engineTemplate(engine).globals?.[type]
+}
+
+export function qualified(engine: string, table: Pick<DBObject, 'catalog' | 'schema' | 'name'> & { type?: string }, force = false) {
   const { catalog, schema, name } = table
   const part = (s: string) => quote(engine, s, force)
+  if (table.type && routineScope(engine, table.type)) return part(name)
   if (hasCatalogParent(engine) && catalog && schema)
     return [schema, catalog, name].map(part).join('.')
   switch (dialect(engine).namespace) {

@@ -68,7 +68,38 @@ public final class AnalyticDriver implements Driver {
                 ? rows("CatalogId,CatalogName",new String[]{"0",parent},new String[]{"1","lake`x"})
                 : rows("Catalog,Type",new String[]{parent,"internal"},new String[]{"lake`x","Hive"});
             case "SHOW ROLES" -> rows("Name,Users,GlobalPrivs",new String[]{"reader","user","grant"});
-            case "SHOW FUNCTIONS FROM `sales`" -> rows("Name",new String[]{"local_fn"});
+            case "SHOW FULL FUNCTIONS FROM `sales`", "SHOW FULL FUNCTIONS FROM `sales` LIKE 'local_fn'",
+                    "SHOW FULL FUNCTIONS FROM `archive` LIKE 'local_fn'" ->
+                rows("Signature,Return Type,Function Type,Intermediate Type,Properties",
+                    new String[]{"local_fn(int)","INT","Alias",null,"private properties"});
+            case "SHOW GLOBAL FULL FUNCTIONS", "SHOW GLOBAL FULL FUNCTIONS LIKE 'local_fn'",
+                    "SHOW FULL GLOBAL FUNCTIONS", "SHOW FULL GLOBAL FUNCTIONS LIKE 'local_fn'" -> {
+                if (doris != sql.startsWith("SHOW GLOBAL FULL")) throw new SQLException("Wrong global syntax");
+                yield rows("Signature,Return Type,Function Type,Intermediate Type,Properties",
+                    new String[]{"local_fn(bigint)","BIGINT","Alias",null,"private properties"},
+                    new String[]{"local_fn(decimalv3(18,3), bigint)","DECIMAL","Alias",null,"private properties"});
+            }
+            case "SHOW CREATE GLOBAL FUNCTION `local_fn`(decimalv3(18,3), bigint)" -> {
+                String ddl = "CREATE GLOBAL ALIAS FUNCTION local_fn(decimalv3(18,3), bigint) WITH PARAMETER(a,b) AS coalesce(a,b);";
+                yield doris ? rows("Function Signature,Create Function",new String[]{"local_fn(decimalv3(18,3), bigint)",ddl})
+                    : rows("Create Function",new String[]{ddl});
+            }
+            case "SHOW CREATE GLOBAL FUNCTION `local_fn`(bigint)" -> throw new SQLException("unsupported","0A000");
+            case "SHOW CREATE FUNCTION `sales`.`local_fn`(int)" ->
+                rows("Function Signature,Create Function",new String[]{"local_fn(int)",
+                    "CREATE ALIAS FUNCTION local_fn(int) WITH PARAMETER(a) AS abs(a);"});
+            case "SHOW FULL FUNCTIONS FROM `sales` LIKE 'changed'" ->
+                rows("Signature,Return Type,Function Type",new String[]{"changed(int)","INT","Alias"});
+            case "SHOW CREATE FUNCTION `sales`.`changed`(int)" ->
+                rows("Function Signature,Create Function",new String[]{"changed(bigint)","CREATE FUNCTION changed(bigint)"});
+            case "SHOW PROCEDURE STATUS WHERE Db = 'sales'" -> rows("ProcedureName,CatalogId,DbId,PackageName",
+                new String[]{"wrong_db","0","117",""},new String[]{"wrong_catalog","3","42",""},
+                new String[]{"sales_p","0","42",""});
+            case "SHOW PROCEDURE STATUS WHERE Db = 'archive'" -> rows("ProcedureName,CatalogId,DbId,DbName,PackageName",
+                new String[]{"external_p","3","119","archive",""},new String[]{"archive_p","0","117","archive",""});
+            case "SHOW PROC '/dbs'" -> rows("DbId,DbName",new String[]{"117","archive"},new String[]{"42","sales"});
+            case "SHOW CREATE PROCEDURE `sales`.`sales_p`" ->
+                rows("Procedure,Create Procedure",new String[]{"sales_p","CREATE PROCEDURE sales_p() SELECT 1"});
             case "SHOW DATABASES FROM `lake``x`" -> rows("Database",new String[]{"sales"});
             case "SHOW FULL TABLES FROM `lake``x`.`sales`" -> rows("name,kind",new String[]{"orders","BASE TABLE"});
             case "SHOW CREATE TABLE `lake``x`.`sales`.`orders`" ->

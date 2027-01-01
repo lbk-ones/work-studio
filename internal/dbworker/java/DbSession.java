@@ -12,6 +12,8 @@ final class DbSession {
     String engine, password, catalog, schema;
     String compatibility = "";
     MetadataAdapter metadata;
+    MySqlRoutines.Source mysqlFunctions;
+    VendorRoutines.PgSource pgRoutineSource = VendorRoutines.PgSource.LEGACY;
     private String currentNamespace = "";
     Set<String> objectKinds;
     boolean canReadViewDependencies;

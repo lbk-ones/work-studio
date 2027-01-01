@@ -150,6 +150,8 @@ func checkGenericJDBC(t *testing.T, s *Studio, id string) {
 	d.exec(`COMMENT ON COLUMN "Demo_Set"."Demo_Books"."title" IS '书名'`)
 	d.exec(`INSERT INTO "Demo_Set"."Demo_Books" VALUES (1,'one'),(2,'two'),(3,'three')`)
 	d.exec(`CREATE VIEW "Demo_Set"."Demo_View" AS SELECT * FROM "Demo_Set"."Demo_Books"`)
+	d.exec(`CREATE ALIAS "Demo_Set"."Demo_Format" FOR 'java.lang.Integer.toString'`)
+	d.exec(`CREATE ALIAS "Demo_Set"."Demo_NoArgs" FOR 'java.lang.Thread.yield'`)
 	d.call(sid, p.DBRequest{Action: "begin"})
 	d.exec(`DELETE FROM "Demo_Set"."Demo_Books"`)
 	d.call(sid, p.DBRequest{Action: "rollback"})
@@ -159,6 +161,33 @@ func checkGenericJDBC(t *testing.T, s *Studio, id string) {
 	}
 	for _, kind := range []string{"FUNCTION", "PROCEDURE"} {
 		d.call(sid, p.DBRequest{Action: "objects", Schema: schema, ObjectType: kind})
+	}
+	// H2's JDBC metadata exposes Java aliases via getProcedures. A generic
+	// driver can describe their parameters, but cannot provide native DDL.
+	routines := d.call(sid, p.DBRequest{Action: "objects", Schema: schema, ObjectType: "PROCEDURE", Search: "Demo_Format"})
+	if len(routines.Objects) != 2 {
+		t.Fatalf("generic JDBC overloads: %+v", routines.Objects)
+	}
+	var last string
+	for _, obj := range routines.Objects {
+		details := d.call(sid, p.DBRequest{Action: "ddl", ObjectType: obj.Type, Schema: schema,
+			Table: obj.Name, SpecificName: obj.SpecificName})
+		if details.NativeDDL || details.DDL != "" || !strings.Contains(details.Message, "INTEGER") || last == details.Message {
+			t.Fatalf("generic JDBC details for %s: %q", obj.SpecificName, details.Message)
+		}
+		last = details.Message
+	}
+	// JDBC legitimately returns no column rows for a parameterless void
+	// procedure. It still has a catalog entry that can be displayed.
+	noArgs := d.call(sid, p.DBRequest{Action: "objects", Schema: schema, ObjectType: "PROCEDURE", Search: "Demo_NoArgs"})
+	if len(noArgs.Objects) != 1 {
+		t.Fatalf("expected one no-argument procedure: %+v", noArgs.Objects)
+	}
+	obj := noArgs.Objects[0]
+	noArgsInfo := d.call(sid, p.DBRequest{Action: "ddl", ObjectType: obj.Type, Schema: schema,
+		Table: obj.Name, SpecificName: obj.SpecificName})
+	if noArgsInfo.NativeDDL || noArgsInfo.DDL != "" || !strings.Contains(noArgsInfo.Message, obj.Name) {
+		t.Fatalf("missing no-argument procedure details: %q", noArgsInfo.Message)
 	}
 	for kind, name := range map[string]string{"TABLE": "Demo_Books", "VIEW": "Demo_View"} {
 		req := p.DBRequest{Action: "tables", ObjectType: kind, Schema: schema, Catalog: d.reader.Catalog, Search: "Demo_"}

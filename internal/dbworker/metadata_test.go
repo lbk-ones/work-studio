@@ -2,6 +2,7 @@ package dbworker
 
 import (
 	"slices"
+	"strings"
 	"testing"
 
 	p "work-studio/pkg/agentprotocol"
@@ -119,6 +120,52 @@ func testObjectMetadata(t *testing.T, s *Session, info p.DBResponse, engine stri
 	if len(fns) != 2 || fns[0].Name != fns[1].Name || fns[0].SpecificName == "" || fns[1].SpecificName == "" ||
 		fns[0].SpecificName == fns[1].SpecificName {
 		t.Fatalf("ambiguous overloaded functions: %+v", fns)
+	}
+	req = p.DBRequest{Action: "ddl", ObjectType: "FUNCTION", Table: fns[0].Name, Catalog: info.Catalog, Schema: info.Schema}
+	if _, err := s.Call(t.Context(), req); err == nil {
+		t.Fatal("selected a random overloaded alias")
+	}
+	count := 0
+	for _, fn := range fns {
+		req.SpecificName = fn.SpecificName
+		got := run(t, s, req)
+		if got.NativeDDL || got.DDL != "" || !strings.Contains(got.Message, "java.lang.Integer.toString") ||
+			!strings.Contains(got.Message, fn.SpecificName) || !strings.Contains(got.Message, "P1") {
+			t.Fatalf("incorrect alias details: %q", got.Message)
+		}
+		if strings.Contains(got.Message, "P2") {
+			count++
+		}
+	}
+	if count != 1 {
+		t.Fatal("overload parameter lists were merged")
+	}
+	query(`CREATE ALIAS NAV_PROC FOR 'java.lang.Thread.yield'`)
+	procs := run(t, s, p.DBRequest{Action: "objects", ObjectType: "PROCEDURE", Search: "NAV_PROC"}).Objects
+	if len(procs) != 1 {
+		t.Fatalf("missing procedure: %+v", procs)
+	}
+	got := run(t, s, p.DBRequest{Action: "ddl", ObjectType: "PROCEDURE", Table: procs[0].Name, SpecificName: procs[0].SpecificName})
+	if !strings.Contains(got.Message, "java.lang.Thread.yield") || got.DDL != "" {
+		t.Fatalf("incorrect procedure details: %q", got.Message)
+	}
+	query("CREATE TABLE NAV_EVENTS (v INTEGER)")
+	query(`CREATE TRIGGER NAV_AUDIT BEFORE INSERT, UPDATE ON NAV_EVENTS FOR EACH ROW AS
+		'org.h2.api.Trigger create() { return new org.h2.api.Trigger() {
+			public void fire(java.sql.Connection c, Object[] a, Object[] b) {}
+		}; }'`)
+	triggers := run(t, s, p.DBRequest{Action: "objects", ObjectType: "TRIGGER", Search: "nav_audit"}).Objects
+	if len(triggers) != 1 || triggers[0].OwnerTable != "NAV_EVENTS" {
+		t.Fatalf("multi-event trigger listed incorrectly: %+v", triggers)
+	}
+	req = p.DBRequest{Action: "ddl", ObjectType: "TRIGGER", Table: triggers[0].Name, OwnerTable: triggers[0].OwnerTable}
+	got = run(t, s, req)
+	if got.DDL != "" || !strings.Contains(got.Message, "BEFORE INSERT ON NAV_EVENTS") || !strings.Contains(got.Message, "BEFORE UPDATE ON NAV_EVENTS") {
+		t.Fatalf("incomplete trigger details: %q", got.Message)
+	}
+	req.OwnerTable = "OTHER"
+	if _, err := s.Call(t.Context(), req); err == nil {
+		t.Fatal("accepted unrelated trigger owner")
 	}
 }
 

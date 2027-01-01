@@ -36,8 +36,12 @@ export function capabilities(engine: string, metadata?: DBMetadata | null, datab
   const namespaces: Namespace[] = levels.map(({ field, name, kind, selectable }) =>
     field === 'catalog' || field === 'schema' ? { kind, field, selectable, ...(name && { name }) }
       : { kind, name: name || (field === 'database' ? database : '') })
-  const kinds = metadata ? metadata.kinds ?? [] :
-    template.kinds.filter(kind => !template.globals?.[kind] || kind === 'FUNCTION')
+  const kinds = metadata ? metadata.kinds ?? [] : template.kinds.filter(kind => {
+    // Older workers for these engines could only enumerate functions.
+    if (kind === 'PROCEDURE' && ['doris', 'selectdb', 'cockroachdb'].includes(engine)) return false
+    if (kind === 'TRIGGER' && engine === 'cockroachdb') return false
+    return !template.globals?.[kind] || kind === 'FUNCTION'
+  })
   const globals = metadata?.globals ?? template.globals
   const globalCategory = (kind: string): 'server' | 'storage' | undefined => {
     const value = globals?.[kind]
@@ -57,6 +61,30 @@ export function relationKind(table: Pick<DBObject, 'type'>, kinds?: readonly str
   if (kind === 'VIEW' || kind.endsWith(' VIEW')) return 'VIEW'
   if (kind === 'TABLE' || kind.endsWith(' TABLE') ||
       ['GLOBAL TEMPORARY', 'LOCAL TEMPORARY', 'SYSTEM VERSIONED'].includes(kind)) return 'TABLE'
+}
+
+const routineLabels = new Map([
+  ['FUNCTION', ''], ['PROCEDURE', ''], ['TRIGGER', ''], ['GLOBAL FUNCTION', '全局'],
+  ['DATABASE TRIGGER', '数据库'], ['SERVER TRIGGER', '服务器'], ['EVENT TRIGGER', '事件触发器'],
+])
+export function isRoutine(item: Pick<DBObject, 'type'>) {
+  return routineLabels.has(item.type)
+}
+
+// The title disambiguates overloads and same-named triggers. Never use
+// this display text as the identifier sent to the driver or the SQL editor.
+export function objectTitle(item: DBObject, name = item.name) {
+  if (!isRoutine(item)) return name
+  const signature = item.specificName !== item.name ? item.specificName : ''
+  const label = signature?.startsWith(item.name + '(')
+    ? name + signature.slice(item.name.length) : [name, signature].filter(Boolean).join(' · ')
+  return [label, item.ownerTable, routineLabels.get(item.type)].filter(Boolean).join(' · ')
+}
+
+// Some drivers prepend the signature to the return type and function kind.
+export function routineComment({ comment, ownerTable, specificName }: DBObject) {
+  if (!comment || comment === ownerTable || comment === specificName) return ''
+  return specificName && comment.startsWith(specificName + ' ') ? comment.slice(specificName.length).trim() : comment
 }
 
 export function contextFor(engine: string, connection: Scope): Scope {

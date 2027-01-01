@@ -73,6 +73,26 @@ func TestDatabaseCatalogJDBC(t *testing.T) {
 				checkObject("objects", "INDEX", "_ix")
 				checkObject("objects", "SEQUENCE", "_seq")
 				checkObject("objects", "FUNCTION", "_fn")
+				// A macro's overloads may have identical argument names. A
+				// replacement script for only one would erase the other.
+				if strings.HasPrefix(strings.TrimPrefix(conn.Version, "v"), "1.5.") {
+					macro := name + "_typed"
+					db.create("CREATE MACRO "+macro+"(x INTEGER) AS x+1, (x VARCHAR) AS length(x)", "DROP MACRO "+macro)
+					req := p.DBRequest{Action: "objects", ObjectType: "FUNCTION", Search: strings.ToUpper(macro), Limit: 1}
+					for i, marker := range []string{"INTEGER", "VARCHAR"} {
+						req.Offset = i
+						page := call(req)
+						if len(page.Objects) != 1 || page.More != (i == 0) || !strings.Contains(page.Objects[0].SpecificName, marker) {
+							t.Fatalf("typed macro page %d: %+v", i, page.Objects)
+						}
+						obj := page.Objects[0]
+						detail := call(p.DBRequest{Action: "ddl", Table: obj.Name, ObjectType: obj.Type, SpecificName: obj.SpecificName})
+						if detail.NativeDDL || detail.DDL != "" || !strings.Contains(detail.Message, marker) ||
+							strings.Contains(detail.Message, "length(x)") != (i == 1) {
+							t.Fatalf("wrong macro %s: %q", marker, detail.Message)
+						}
+					}
+				}
 				otherCatalog, otherSchema, otherTable = "attached", "main", name
 				db.exec("ATTACH ':memory:' AS attached")
 				db.exec("CREATE TABLE attached.main." + name + " (other_column INTEGER)")

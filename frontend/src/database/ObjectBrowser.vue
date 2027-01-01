@@ -13,7 +13,7 @@ import { nativeEngine } from './engineTemplate'
 import { baseTable, objectKey, qualified, quote, scopeNames, sqlEngine, tableSQL, viewKind } from './dialect'
 import type { Detail, Session } from './workspace'
 import { browserScope, lookupScope, relationFolder } from './objectFolders'
-import { capabilities, catalogObject, changeLevel, contextFor, scopedObject, scopeKey, type Scope } from './metadata'
+import { capabilities, catalogObject, changeLevel, contextFor, isRoutine, objectTitle, routineComment, scopedObject, scopeKey, type Scope } from './metadata'
 import ObjectMembers from './ObjectMembers.vue'
 import NamespaceBranch from './NamespaceBranch.vue'
 import ScopePicker from './ScopePicker.vue'
@@ -41,6 +41,7 @@ const props = withDefaults(defineProps<{
 }>(), { visible: true })
 const emit = defineEmits<{
   update: [tables: DBObject[]]
+  routinePage: [objects: DBObject[]]
   locate: []
   preview: [table: DBObject]
   open: [table: DBObject, detail: Detail | 'data']
@@ -61,6 +62,13 @@ const emit = defineEmits<{
 const engine = sqlEngine(props.session.profile, props.session.connection.compatibility)
 const native = nativeEngine(engine)
 const hasDefinition = (item: DBObject) => props.session.connection.metadata?.definitions?.includes(item.type)
+const routine = (item: DBObject) => !native && isRoutine(item)
+const detailLabel = (item: DBObject) => routine(item) ? '查看详情' : '查看创建语句'
+function rowLabel(item: DBObject) {
+  if (!routine(item)) return [item.name, item.comment].filter(Boolean).join(' · ')
+  const comment = routineComment(item)
+  return [objectTitle(item), comment].filter(Boolean).join(comment.startsWith('→') ? ' ' : ' · ')
+}
 const commandFor = (item: DBObject) => previewCommand(item, props.session.connection.version || '')
 const catalog = computed(() => capabilities(engine, props.session.connection.metadata, props.session.profile.database))
 const levels = computed(() => catalog.value.namespaces)
@@ -146,6 +154,8 @@ function preview(event: Event, item: DBObject) {
 }
 const isRelation = computed(() => selected.value && !!directory(selected.value))
 const search = ref('')
+const showGlobalFunctionHint = computed(() => !search.value.trim() &&
+  folders.some(folder => folder.kind === 'GLOBAL FUNCTION' && folder.global === 'server'))
 const isKeyFolder = (folder: FolderState) => engine === 'redis' && folder.kind === 'KEY'
 const keyRows = computed(() => new Map(folders.filter(folder => isKeyFolder(folder) && folder.open)
   .map(folder => [folder, redisKeyRows(folder.entries, expanded, !!search.value.trim())])))
@@ -355,6 +365,7 @@ async function load(folder: FolderState, start = 0, mode: 'page' | 'folder' | 'r
     }
     folder.loaded = true
     folder.refreshPending = false
+    if (objects.length && routine(objects[0])) emit('routinePage', objects)
     if (folder.owner && (folder.relation || native)) {
       // A filtered or paged response says nothing about other cached pages.
       const complete = !start && !response.more && !request.search && !request.table
@@ -580,7 +591,7 @@ async function locate(table: DBObject) {
   list.value?.querySelector('.object-row[aria-selected="true"]')?.scrollIntoView({ block: 'center', inline: 'nearest' })
   return true
 }
-function activate(table: DBObject, target: keyof typeof titles) {
+function activate(table: DBObject, target: Detail | 'data') {
   if (props.disabled) return
   select(table)
   emit('open', table, target)
@@ -593,11 +604,13 @@ function openEntry(item: DBObject, relation: boolean) {
   }
   if (relation) return activate(item, 'data')
   if (hasDefinition(item)) return activate(item, 'ddl')
+  // Older Agents can list routines without providing a definition reader.
+  if (routine(item)) return activate(item, 'metadata')
   if (native && commandFor(item)) return emit('command', commandFor(item), item.name)
   emit('insert', item.name)
 }
 function selectItem(event: MouseEvent, folder: FolderState, table: DBObject) {
-  if (isKeyFolder(folder) && !props.disabled && event.detail <= 1) return openEntry(table, false)
+  if ((isKeyFolder(folder) || routine(table)) && !props.disabled && (event.detail ?? 1) <= 1) return openEntry(table, false)
   select(table)
   if (event.altKey && event.detail <= 1 && folder.relation && !props.disabled && !props.busy)
     emit('preview', table)
@@ -806,14 +819,14 @@ onBeforeUnmount(() => {
                     </div>
                     <div v-else class="object-row" role="treeitem" :aria-expanded="folder.relation ? expanded.has(id) : undefined"
                       :aria-level="depth !== undefined ? depth + 1 : undefined" :style="depth !== undefined ? { '--key-depth': depth } : undefined"
-                      :aria-label="[item.name, item.comment].filter(Boolean).join(' · ')"
+                      :aria-label="rowLabel(item)"
                       @mouseenter="preview($event, item)" @mouseleave="hover = undefined"
                       @focus.self="preview($event, item)" @blur.capture="hover = undefined" @pointerdown="hover = undefined"
                       :tabindex="rowTabIndex(folder, i, item)"
                       :aria-selected="selected === item" @click="selectItem($event, folder, item)"
                       aria-haspopup="menu"
                       @contextmenu="tableMenu($event, folder, item)" @keydown.shift.f10="tableMenu($event, folder, item)"
-                      @dblclick="!$event.altKey && openEntry(item, folder.relation)"
+                      @dblclick="!$event.altKey && !routine(item) && openEntry(item, folder.relation)"
                       @keydown.enter.self="openEntry(item, folder.relation)"
                       @keydown.right.self.prevent="folder.relation && expanded.add(id)"
                       @keydown.left.self.prevent="isKeyFolder(folder) ? selectRelative($event, folder, i) : expanded.delete(id)"
@@ -825,7 +838,8 @@ onBeforeUnmount(() => {
                       <Code2 v-else-if="!folder.relation" :size="14" class="code-icon" />
                       <View v-else-if="viewKind(item)" :size="14" class="view-icon" />
                       <Table2 v-else :size="14" class="table-icon" />
-                      <span class="truncate">{{ label ?? item.name }}<small v-if="!folder.owner?.schema && item.schema"> · {{ item.schema }}</small>
+                      <span v-if="routine(item)" class="truncate">{{ rowLabel(item) }}<small v-if="!folder.owner?.schema && item.schema"> · {{ item.schema }}</small></span>
+                      <span v-else class="truncate">{{ label ?? item.name }}<small v-if="!folder.owner?.schema && item.schema"> · {{ item.schema }}</small>
                         <small v-if="item.ownerTable && item.ownerTable !== item.comment"> · {{ item.ownerTable }}</small>
                         <small v-if="item.specificName && item.specificName !== item.name && item.specificName !== item.comment"> · {{ item.specificName }}</small>
                         <small v-if="!folder.relation && !isKeyFolder(folder) && item.comment && item.comment !== item.name"> · {{ item.comment }}</small>
@@ -834,8 +848,8 @@ onBeforeUnmount(() => {
                         <button class="db-btn quick" :disabled="disabled" title="查看结构" :aria-label="item.name + ' 表结构'" @dblclick.stop @click.stop="activate(item, 'columns')"><ListTree :size="13" /></button>
                         <button class="db-btn quick" :disabled="disabled" title="浏览数据" :aria-label="item.name + ' 数据'" @dblclick.stop @click.stop="activate(item, 'data')"><ChevronRight :size="14" /></button>
                       </template>
-                      <button v-else-if="hasDefinition(item)" class="db-btn quick" :disabled="disabled" title="查看创建语句"
-                        :aria-label="item.name + ' 创建语句'" @dblclick.stop @click.stop="activate(item, 'ddl')"><FileCode2 :size="14" /></button>
+                      <button v-else-if="routine(item) || hasDefinition(item)" class="db-btn quick" :disabled="disabled" :title="detailLabel(item)"
+                        :aria-label="item.name + (routine(item) ? ' 详情' : ' 创建语句')" @dblclick.stop @click.stop="openEntry(item, false)"><FileCode2 :size="14" /></button>
                       <button v-else-if="native" class="db-btn quick" :disabled="disabled" title="生成查询命令"
                         :aria-label="item.name + ' 生成查询'" @dblclick.stop @click.stop="emit('generate', commandFor(item))"><FileCode2 :size="14" /></button>
                     </div>
@@ -844,7 +858,11 @@ onBeforeUnmount(() => {
                       @insert="emit('insert', $event)" @locate="locate" @menu="(event, reference) => emit('connectionMenu', event, reference)" />
                   </template>
                 </div>
-                <p v-if="!folder.entries.length && !folder.problem" class="browser-empty">{{ !folder.loaded ? (folder.loading ? '正在加载…' : '等待读取…') : '暂无匹配对象' }}</p>
+                <p v-if="!folder.entries.length && !folder.problem" class="browser-empty">
+                  <template v-if="!folder.loaded">{{ folder.loading ? '正在加载…' : '等待读取…' }}</template>
+                  <template v-else-if="folder.kind === 'FUNCTION' && !folder.exact && showGlobalFunctionHint">本库暂无函数，全局函数请在 Server Objects 中查看</template>
+                  <template v-else>暂无匹配对象</template>
+                </p>
                 <div v-if="isKeyFolder(folder) && folder.more" class="objects-count">
                   <span>已加载 {{ folder.entries.length }} 个键</span>
                   <el-button class="db-btn" :disabled="folder.loading || busy" @click="load(folder, folder.end)">
@@ -865,7 +883,7 @@ onBeforeUnmount(() => {
       </div>
     </div>
     <div v-if="hover" role="tooltip" class="object-preview" :style="{ left: hover.left + 'px', top: hover.top + 'px' }">
-      <strong>{{ hover.item.comment?.trim() || hover.item.name }}</strong>
+      <strong>{{ routine(hover.item) ? rowLabel(hover.item) : hover.item.comment?.trim() || hover.item.name }}</strong>
       <small>{{ hover.item.type }} · {{ native ? hover.item.name : qualified(engine, hover.item) }}</small>
     </div>
     <div v-if="selected" class="selected-object">
@@ -879,14 +897,14 @@ onBeforeUnmount(() => {
         <el-button v-if="isRelation" text title="生成 COUNT" aria-label="统计行数" @click="emit('generate', 'SELECT COUNT(*) FROM ' + sqlName)"><SquareSigma :size="13" /></el-button>
       </div>
       <small class="truncate" :title="selected.comment">{{ [viewKind(selected) || selected.type, selected.comment].filter(Boolean).join(' · ') }}</small>
-      <div v-if="!isRelation && hasDefinition(selected)" class="object-actions">
-        <el-button :disabled="disabled" @click="activate(selected, 'ddl')"><FileCode2 :size="14" />查看创建语句</el-button>
+      <div v-if="!isRelation && (routine(selected) || hasDefinition(selected))" class="object-actions">
+        <el-button :disabled="disabled" @click="openEntry(selected, false)"><FileCode2 :size="14" />{{ detailLabel(selected) }}</el-button>
       </div>
       <div v-if="isRelation" class="object-actions">
         <el-button v-for="(label, key) in titles" :key="key" :disabled="disabled" @click="activate(selected, key)">{{ label }}</el-button>
       </div>
     </div>
-    <small v-else class="object-tip">{{ engine === 'redis' ? '单击键查看详情，点击代码图标生成命令' : native ? '双击查询对象，点击代码图标生成命令' : '双击浏览数据或查看创建语句' }}</small>
+    <small v-else class="object-tip">{{ engine === 'redis' ? '单击键查看详情，点击代码图标生成命令' : native ? '双击查询对象，点击代码图标生成命令' : '单击函数、存储过程或触发器查看详情，双击表浏览数据' }}</small>
     <TableDesigner v-if="designing" :engine="engine" :catalog="scope.catalog" :schema="scope.schema" @close="designing = false"
       @sql="text => { designing = false; emit('query', text) }" />
     <NativeCreateDialog v-if="creating && createNative && visible" :target="creating.target" :connection="connectionName"

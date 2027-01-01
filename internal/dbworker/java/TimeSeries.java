@@ -14,6 +14,14 @@ final class TimeSeries {
         return "'" + s + "'";
     }
 
+    static String functionDetailsSQL(Metadata m) throws SQLException {
+        // TDengine SHOW FUNCTIONS only returns names. Avoid fetching the
+        // potentially large binary func_body from the information schema.
+        return td(m) ? "SELECT name,output_type,`aggregate`,func_language,create_time,`comment` " +
+                "FROM information_schema.ins_functions WHERE name="+value(m.req.table)+" LIMIT 1"
+                : "SHOW FUNCTIONS";
+    }
+
     static void tables(Metadata m) throws SQLException {
         if (m.catalog.isEmpty()) throw new SQLException("请先选择数据库");
         boolean td = td(m);

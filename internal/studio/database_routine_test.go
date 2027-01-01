@@ -15,6 +15,29 @@ func TestDatabaseRoutineDefinitions(t *testing.T) {
 		t.Skip("requires writable MySQL, MariaDB, PostgreSQL or HighGo")
 	}
 	d, _ := openNativeDatabase(t, cfg.Engine)
+	if cfg.Engine == "postgresql" {
+		t.Run("database event trigger", func(t *testing.T) {
+			// Drop the event trigger before exercising other DDL in the parent.
+			d := &nativeDatabase{t, d.s, d.writable, d.reader}
+			if cellAt(d.read("SELECT current_setting('is_superuser')"), 0, 0) != "on" {
+				t.Skip("creating a PostgreSQL event trigger requires superuser")
+			}
+			name := "ws_event_" + p.ID()[:8]
+			d.create("CREATE FUNCTION "+name+"_fn() RETURNS event_trigger LANGUAGE plpgsql AS $$ BEGIN RETURN; END; $$", "DROP FUNCTION "+name+"_fn()")
+			d.create("CREATE EVENT TRIGGER "+name+" ON ddl_command_start WHEN TAG IN ('CREATE TABLE') EXECUTE FUNCTION "+name+"_fn()", "DROP EVENT TRIGGER "+name)
+			req := p.DBRequest{Action: "objects", Catalog: d.reader.Catalog, Search: name, ObjectType: "EVENT TRIGGER"}
+			items := d.call(d.reader.SessionID, req).Objects
+			if len(items) != 1 || items[0].Name != name || items[0].Schema != "" || items[0].OwnerTable != "" || items[0].Catalog != d.reader.Catalog {
+				t.Fatalf("wrong database event trigger scope: %+v", items)
+			}
+			req.Action, req.Table, req.Search = "ddl", name, ""
+			info := d.call(d.reader.SessionID, req)
+			if info.NativeDDL || info.DDL != "" || !strings.Contains(info.Message, "CREATE TABLE") ||
+				!strings.Contains(info.Message, name+"_fn") || !strings.Contains(info.Message, "ddl_command_start") {
+				t.Fatalf("expected read-only event trigger details: %q", info.Message)
+			}
+		})
+	}
 	table := "ws_ddl_" + p.ID()[:8]
 	d.create("CREATE TABLE "+table+" (v INTEGER)", "DROP TABLE "+table)
 	fn, proc, trg := table+"_f", table+"_p", table+"_tr"

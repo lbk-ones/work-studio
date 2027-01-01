@@ -8,7 +8,7 @@ import { dialect, objectKey, quote, scopeNames, sqlEngine, tableSQL } from './di
 import { nativeEngine } from './engineTemplate'
 import { keyRequest, type RedisWrite } from './redisKey'
 import { nativeCreateCommand, type NativeCreate } from './nativeCreate'
-import { capabilities, relationKind, type Scope } from './metadata'
+import { capabilities, isRoutine, objectTitle, relationKind, type Scope } from './metadata'
 import { defaultEditorScope, editorScope, scopeRequest } from './editorScope'
 import { scopeSelection } from './scopeSelection'
 import { appendMessage, appendPage, defaultPageSize, dropCursor, makeResult, resizeCachedPages, touch, trimResults, type Result } from './paging'
@@ -52,7 +52,7 @@ export interface QueryLog {
   error: string
   mode: string
 }
-export type Detail = 'columns' | 'indexes' | 'foreignKeys' | 'ddl'
+export type Detail = 'columns' | 'indexes' | 'foreignKeys' | 'ddl' | 'metadata'
 export type ConnectionMode = 'auto' | 'shared' | 'independent'
 export type RefreshResult = (entry: Result, signal: AbortSignal, editing: () => boolean, mode?: 'timer' | 'manual') => Promise<boolean>
 type ResultOrigin = { tabId: number; resultId?: number; page?: number; fullscreen: boolean }
@@ -199,7 +199,7 @@ export function useWorkspace(session: Session, visible = () => true) {
   function newTab(kind: Tab['kind'], sql = '', table?: DBObject, title = '', origin = '') {
     const id = ++nextID
     tabs.value.push({
-      id, kind, table, title: title || table?.name || '查询 ' + ++nextQuery, sql, results: [], selected: 0,
+      id, kind, table, title: title || (table && objectTitle(table)) || '查询 ' + ++nextQuery, sql, results: [], selected: 0,
       resultsCollapsed: kind === 'query',
       filter: '', order: '', detail: 'columns', error: '', origin: origin || (sql ? sessionScope(session) : ''),
     })
@@ -525,11 +525,23 @@ export function useWorkspace(session: Session, visible = () => true) {
     const key = objectKey(table)
     invalidateDescriptions(other => objectKey(other) === key)
   }
+  function updateRoutinePage(rows: DBObject[]) {
+    // A filtered page only updates the objects it contains. Keep the tab's
+    // identity stable while the definition request is in flight.
+    let byKey: Map<string, DBObject> | undefined
+    for (const { kind, table } of tabs.value) {
+      if (kind !== 'object' || !table || table.type !== rows[0]?.type) continue
+      byKey ??= new Map(rows.map(row => [objectKey(row), row]))
+      const row = byKey.get(objectKey(table))
+      if (row) table.comment = row.comment
+    }
+  }
   function invalidateFolder(kind: string, scope?: Scope) {
     const defaults = session.connection
+    const { kinds, databaseScoped } = capabilities(engine.value, defaults.metadata)
     const catalog = scope?.catalog || defaults.catalog
-    const schema = scope?.schema || defaults.schema
-    const { kinds } = capabilities(engine.value, defaults.metadata)
+    // Database-level folders are shared by all selected schemas.
+    const schema = databaseScoped(kind) ? '' : scope?.schema || defaults.schema
     const matches = (table: DBObject) => {
       // An index may also be present in a relation's describe response. A
       // paged directory cannot identify the owner of a deleted index.
@@ -663,7 +675,7 @@ export function useWorkspace(session: Session, visible = () => true) {
   }
   function restoreVisibleMetadata() {
     const item = tab.value
-    if (item?.kind === 'object' && !item.error && !(item.detail === 'ddl' ? item.ddl : item.description))
+    if (item?.kind === 'object' && item.detail !== 'metadata' && !item.error && !(item.detail === 'ddl' ? item.ddl : item.description))
       return inspect(item)
     if (!item || item.kind !== 'table' || !page.value || item.columnsError || completeColumns(item.description)) return
     return reloadColumns(item)
@@ -672,6 +684,9 @@ export function useWorkspace(session: Session, visible = () => true) {
   async function inspect(item: Tab, detail: Detail = item.detail, force = false) {
     if (!item.table || busy.value) return
     item.detail = detail
+    // A metadata-only tab has everything it needs in the selected row.
+    // In particular, don't call a legacy Agent's table describe action.
+    if (detail === 'metadata') { item.error = ''; return }
     const ddl = detail === 'ddl'
     if (!force && (ddl ? item.ddl : item.description)) { item.error = ''; return }
     const table = item.table
@@ -1095,7 +1110,9 @@ export function useWorkspace(session: Session, visible = () => true) {
       ? { tabId: previous.id, resultId: result.value?.id, page: page.value?.number, fullscreen: !!fromResult?.fullscreen }
       : previous?.sourceResult
     const existing = tabs.value.find(t => t.kind === kind && t.table && objectKey(t.table) === objectKey(table))
-    const item = existing ?? newTab(kind, '', table)
+    const routine = isRoutine(table)
+    const item = existing ?? newTab(kind, '', routine ? { ...table } : table)
+    if (existing?.table && routine) existing.table.comment = table.comment
     item.sourceScriptId = source
     item.sourceResult = kind === 'object' ? sourceResult : undefined
     item.focusColumn = target === 'columns' ? column : undefined
@@ -1251,6 +1268,10 @@ export function useWorkspace(session: Session, visible = () => true) {
       item.timings = undefined
       item.successOffsets = undefined
       item.failureOffset = undefined
+      // Retained object tabs must use the new Agent's capabilities before
+      // resetMetadata reloads the visible tab.
+      if (item.kind === 'object' && item.table && isRoutine(item.table))
+        item.detail = session.connection.metadata?.definitions?.includes(item.table.type) ? 'ddl' : 'metadata'
     }
     pendingTableChanges.clear()
     initializedScopes.clear()
@@ -1276,5 +1297,5 @@ export function useWorkspace(session: Session, visible = () => true) {
     savedScripts, hiddenScripts, availableScripts, recentScripts, scriptTab,
     activateTab, backTarget, goBack, navigationBlocked, waiting, refreshing, runTableOperation, createNative, writeRedisKey, previewWrite,
     issue, objectsRevision, cancelled, newTab, closeTab, closeResult, execute, inspect, openObject, browse, reloadColumns,
-    metadata, describe, loadDescription, descriptionFor, loadRelations, loadLineage, flip, transaction, transactionChanged, setGridBusy, stop, resetMetadata, refreshResult, resizeResult, invalidateFolder }
+    metadata, describe, loadDescription, descriptionFor, loadRelations, loadLineage, flip, transaction, transactionChanged, setGridBusy, stop, resetMetadata, refreshResult, resizeResult, invalidateFolder, updateRoutinePage }
 }

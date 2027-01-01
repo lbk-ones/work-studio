@@ -52,7 +52,24 @@ func TestJDBC(t *testing.T) {
 		}
 		checkJava(t, "SqlTextChecks", engines...)
 	})
-	t.Run("metadata-capabilities", func(t *testing.T) { checkJava(t, "MetadataChecks") })
+	t.Run("metadata-capabilities", func(t *testing.T) {
+		// Check each product's folders against its worker, including products
+		// that share another engine's JDBC driver and the custom JDBC profile.
+		engines := map[string]bool{"generic": true}
+		for _, d := range dbdrivers.Builtins() {
+			engines[d.Engine] = true
+		}
+		var routines []string
+		for engine := range engines {
+			for _, kind := range dbdrivers.MetadataTemplate(engine).Kinds {
+				if strings.HasSuffix(kind, "FUNCTION") || kind == "PROCEDURE" || strings.HasSuffix(kind, "TRIGGER") {
+					routines = append(routines, dbdrivers.WorkerEngine(engine)+":"+kind)
+				}
+			}
+		}
+		checkJava(t, "MetadataChecks", routines...)
+	})
+	t.Run("vendor-routines", func(t *testing.T) { checkJava(t, "VendorRoutineChecks") })
 	t.Run("instance-monitor", func(t *testing.T) { checkJava(t, "InstanceMonitorChecks") })
 	t.Run("doris-streaming", func(t *testing.T) { checkJava(t, "DorisStreamChecks") })
 	t.Run("catalog-database", func(t *testing.T) { testCatalogDatabase(t, cache) })

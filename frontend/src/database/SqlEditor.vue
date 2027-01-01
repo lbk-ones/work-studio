@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { inject, onActivated, onBeforeUnmount, onMounted, ref, watch, nextTick } from 'vue'
-import { assistantSelection } from './assistantSelection'
+import { assistantSelection, assistantStatement } from './assistantSelection'
 import { acceptCompletion, autocompletion, closeBrackets, closeBracketsKeymap, completionKeymap, snippetCompletion, startCompletion, type CompletionContext } from '@codemirror/autocomplete'
 import { defaultKeymap, historyKeymap, indentWithTab } from '@codemirror/commands'
 import { bracketMatching, foldGutter, foldKeymap, indentOnInput } from '@codemirror/language'
@@ -210,6 +210,7 @@ function selected() {
 }
 
 function selectionOnly() { return assistantSelection(view?.state) }
+function currentStatement() { return native ? '' : assistantStatement(view?.state, language) }
 
 async function format() {
   if (native) return
@@ -408,7 +409,7 @@ function syncFont() {
 watch([sqlFontSize, databaseVisible, () => props.doc], syncFont, { flush: 'post' })
 onActivated(syncFont)
 onBeforeUnmount(() => { secondary?.destroy(); primary?.destroy(); view = undefined })
-defineExpose({ run, insert, insertQuery, selected, selectionOnly, format, cleanup, clear, find, focus })
+defineExpose({ run, insert, insertQuery, selected, selectionOnly, currentStatement, format, cleanup, clear, find, focus })
 </script>
 
 <template>

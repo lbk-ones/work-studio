@@ -186,12 +186,28 @@ export function DatabaseAssistantCancel(ticket: string): $CancellablePromise<voi
     return $Call.ByID(321014102, ticket);
 }
 
+export function DatabaseAssistantChat(req: studio$0.DatabaseAssistantChatRequest): $CancellablePromise<studio$0.DatabaseAssistantChatResult> {
+    return $Call.ByID(1151799410, req);
+}
+
 export function DatabaseAssistantClear(revision: string): $CancellablePromise<void> {
     return $Call.ByID(2376958825, revision);
 }
 
 export function DatabaseAssistantConfig(): $CancellablePromise<studio$0.DatabaseAssistantConfig> {
     return $Call.ByID(1674997618);
+}
+
+export function DatabaseAssistantDelete(revision: string): $CancellablePromise<studio$0.DatabaseAssistantConfig> {
+    return $Call.ByID(1002573375, revision);
+}
+
+export function DatabaseAssistantDeleteThread(scope: studio$0.DatabaseAssistantScope, threadID: string, version: string): $CancellablePromise<void> {
+    return $Call.ByID(613745071, scope, threadID, version);
+}
+
+export function DatabaseAssistantOpenThread(scope: studio$0.DatabaseAssistantScope, threadID: string): $CancellablePromise<studio$0.DatabaseAssistantThread> {
+    return $Call.ByID(2190243788, scope, threadID);
 }
 
 export function DatabaseAssistantPreview($in: studio$0.DatabaseAssistantInput): $CancellablePromise<studio$0.DatabaseAssistantPreview> {
@@ -204,6 +220,14 @@ export function DatabaseAssistantSave($in: studio$0.DatabaseAssistantSettings): 
 
 export function DatabaseAssistantSend($in: studio$0.DatabaseAssistantInput, ticket: string, approved: boolean): $CancellablePromise<string> {
     return $Call.ByID(1429976554, $in, ticket, approved);
+}
+
+export function DatabaseAssistantSwitch(revision: string, id: string): $CancellablePromise<studio$0.DatabaseAssistantConfig> {
+    return $Call.ByID(2152164256, revision, id);
+}
+
+export function DatabaseAssistantThreads(scope: studio$0.DatabaseAssistantScope): $CancellablePromise<studio$0.DatabaseAssistantThreadInfo[] | null> {
+    return $Call.ByID(1666847725, scope);
 }
 
 export function DatabaseBackupCancel(id: string): $CancellablePromise<void> {

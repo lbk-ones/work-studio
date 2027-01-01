@@ -28,12 +28,25 @@ CREATE TABLE IF NOT EXISTS agent_database_profile (
 	notes TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS database_profiles_by_node ON agent_database_profile(agent_id);
--- Only encrypted, local model configuration. No prompts, replies or history.
+-- Local model configuration and SQL conversations have separate sealed records.
 CREATE TABLE IF NOT EXISTS database_assistant (
 	id INTEGER PRIMARY KEY CHECK(id=1),
 	revision TEXT NOT NULL,
 	secret TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS database_assistant_thread (
+	id TEXT PRIMARY KEY,
+	profile_id TEXT NOT NULL REFERENCES agent_database_profile(id) ON DELETE CASCADE,
+	model_id TEXT NOT NULL,
+	scope TEXT NOT NULL,
+	version TEXT NOT NULL,
+	updated_at INTEGER NOT NULL,
+	turn_count INTEGER NOT NULL,
+	title_secret TEXT NOT NULL,
+	secret TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS assistant_thread_scope ON database_assistant_thread(scope,updated_at DESC);
+CREATE INDEX IF NOT EXISTS assistant_thread_recent ON database_assistant_thread(profile_id,updated_at DESC);
 -- Database environments are project-owned. A removed connection must
 -- invalidate its environment without deleting that project's release log.
 CREATE TABLE IF NOT EXISTS database_environment (

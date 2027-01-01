@@ -149,7 +149,7 @@ func (call assistantCall) complete() (string, error) {
 	case res.StatusCode == http.StatusUnauthorized || res.StatusCode == http.StatusForbidden:
 		return "", errors.New("模型服务拒绝授权，请核对密钥和模型访问权限")
 	case res.StatusCode == http.StatusTooManyRequests:
-		return "", errors.New("模型服务限流，请稍后重新预览并发送")
+		return "", errors.New("模型服务限流，请稍后再发送")
 	case res.StatusCode != http.StatusOK:
 		return "", errors.New("模型服务请求失败，请检查接口路径和模型设置")
 	}

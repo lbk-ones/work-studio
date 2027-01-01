@@ -54,6 +54,19 @@ async function mountSession(t) {
   return { ws, props, session, all }
 }
 
+test('SQL toolbar keeps a highlighted AI label with its icon and full accessible name', async t => {
+  const { all, session } = await mountSession(t)
+  const button = () => all().find(node => node.type === 'button' && node.props['aria-label'] === 'SQLAI助手')
+  const entry = button()
+  assert.ok(entry)
+  assert.match(entry.props.title, /SQLAI助手.*J/)
+  assert.ok(entry.children.some(node => node.type === 'svg'))
+  assert.ok(entry.children.some(node => node.type === 'strong' && node.text === 'AI'))
+  session.profile.engine = 'redis'
+  await nextTick()
+  assert.equal(button(), undefined)
+})
+
 test('production editor routes a side-effecting SELECT to review before dispatch', async t => {
   const { ws, props, session, all } = await mountSession(t)
   Object.assign(session.profile, { production: true, name: 'prod' })

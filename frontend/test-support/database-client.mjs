@@ -38,7 +38,7 @@ export async function databaseComponent(t, name, mocks = {}) {
 function registerControls(app) {
   const controls = {
     ElButton: 'button', ElInput: 'input', ElInputNumber: 'input', ElCheckbox: 'input',
-    ElSelect: 'select', ElSelectV2: 'select', ElForm: 'form', ElOption: 'option', ElProgress: 'progress',
+    ElSelect: 'select', ElSelectV2: 'select', ElForm: 'form', ElOption: 'option', ElProgress: 'progress', ElPagination: 'nav',
   }
   for (const [name, tag] of Object.entries(controls)) {
     const kebab = name.replace(/([a-z])([A-Z])/g, '$1-$2').toLowerCase()
@@ -62,7 +62,7 @@ function registerControls(app) {
 export function mountClient(t, render, configure) {
   let focus
   const node = type => markRaw({
-    type, props: {}, childNodes: [], clientWidth: 800, scrollWidth: 800, scrollLeft: 0, scrolled: false,
+    type, props: {}, style: {}, childNodes: [], clientWidth: 800, scrollWidth: 800, scrollLeft: 0, scrolled: false,
     get children() { return this.childNodes.filter(el => !el.type.startsWith('#')) },
     get options() { return this.children.filter(el => el.type === 'option') },
     getRootNode() { return { activeElement: focus } },

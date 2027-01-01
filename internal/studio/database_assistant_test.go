@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -148,7 +149,7 @@ func TestDatabaseAssistantLocalConfig(t *testing.T) {
 	ctx := t.Context()
 	cfg := assistantTestConfig(t, s, "https://models.example.invalid")
 	loaded, err := s.DatabaseAssistantConfig(ctx)
-	if err != nil || loaded != cfg {
+	if err != nil || !reflect.DeepEqual(loaded, cfg) {
 		t.Fatal("read config", err)
 	}
 	data, _ := json.Marshal(loaded)
@@ -187,6 +188,16 @@ func TestDatabaseAssistantLocalConfig(t *testing.T) {
 	if err = s.DatabaseAssistantClear(ctx, cfg.Revision); err == nil {
 		t.Fatal("stale clear accepted")
 	}
+	target, err := s.assistantTarget(ctx, DatabaseAssistantScope{ProfileID: recoveryProfile(t, s), Engine: "postgresql", Revision: updated.Revision})
+	if err != nil {
+		t.Fatal(err)
+	}
+	thread := DatabaseAssistantThread{ID: id(), Title: input.Question, Turns: []DatabaseAssistantTurn{{
+		At: time.Now().UnixMilli(), Question: input.Question, Answer: "private test reply", Action: "chat",
+	}}}
+	if err := s.saveAssistantThread(ctx, target, &thread); err != nil {
+		t.Fatal(err)
+	}
 	const password = "local-backup-test"
 	path := filepath.Join(t.TempDir(), "environment.zip")
 	if err = s.ExportEnvironment(ctx, path, password); err != nil {
@@ -197,7 +208,8 @@ func TestDatabaseAssistantLocalConfig(t *testing.T) {
 		t.Fatal(err)
 	}
 	raw, _ := json.Marshal(dataSet)
-	for _, secret := range []string{"database_assistant", cfg.Endpoint, dummyAssistantKey, input.Question, updated.Revision} {
+	for _, secret := range []string{"database_assistant", cfg.Endpoint, dummyAssistantKey, input.Question, updated.Revision,
+		thread.ID, thread.Version, thread.Turns[0].Answer, target.scope} {
 		if strings.Contains(string(raw), secret) {
 			t.Fatal("private model setting exported")
 		}
@@ -211,6 +223,9 @@ func TestDatabaseAssistantLocalConfig(t *testing.T) {
 	}
 	if err = s.DatabaseAssistantClear(ctx, updated.Revision); err != nil {
 		t.Fatal(err)
+	}
+	if row, err := s.db.GetOne(ctx, "SELECT id FROM database_assistant_thread"); err != nil || !row.IsEmpty() {
+		t.Fatal("cleared configuration left conversation data", err)
 	}
 	empty, err := s.DatabaseAssistantConfig(ctx)
 	if err != nil || empty.Revision != "" || empty.HasKey {
@@ -242,6 +257,10 @@ func TestDatabaseAssistantURLAndSettings(t *testing.T) {
 		}
 	}
 	for _, mutate := range []func(*DatabaseAssistantSettings){
+		func(x *DatabaseAssistantSettings) { x.Name = strings.Repeat("名", 65) },
+		func(x *DatabaseAssistantSettings) { x.Name = x.APIKey },
+		func(x *DatabaseAssistantSettings) { x.Name = "name\nsecond line" },
+		func(x *DatabaseAssistantSettings) { x.Name = "name\u202e" },
 		func(x *DatabaseAssistantSettings) { x.Model = "model\nsecret" },
 		func(x *DatabaseAssistantSettings) { x.APIKey = "secret\nInjected: value" },
 		func(x *DatabaseAssistantSettings) { x.Model = x.APIKey },
@@ -295,7 +314,9 @@ func TestDatabaseAssistantInputBoundary(t *testing.T) {
 			x.Tables[0].Columns = append(x.Tables[0].Columns, x.Tables[0].Columns[0])
 		},
 		func(x *DatabaseAssistantInput) { x.Tables = make([]DatabaseAssistantTable, 9) },
-		func(x *DatabaseAssistantInput) { x.Tables[0].Columns = make([]DatabaseAssistantColumn, 65) },
+		func(x *DatabaseAssistantInput) {
+			x.Tables[0].Columns = make([]DatabaseAssistantColumn, assistantFieldLimit+1)
+		},
 	} {
 		input := DatabaseAssistantInput{Revision: settings.Revision, Action: "optimize", SQL: "SELECT id FROM invoices",
 			Tables: []DatabaseAssistantTable{{Name: "invoices", Columns: []DatabaseAssistantColumn{{Name: "id", Type: "int"}}}}}
@@ -459,6 +480,14 @@ func TestDatabaseAssistantCancellationAndDeadline(t *testing.T) {
 			t.Fatal("model request not received")
 		}
 		if expected == errAssistantCancelled {
+			if _, err := s.DatabaseAssistantSwitch(t.Context(), settings.Revision, settings.ID); !errors.Is(err, errAssistantBusy) {
+				cancel()
+				t.Fatal("in-flight configuration switched")
+			}
+			if _, err := s.DatabaseAssistantDelete(t.Context(), settings.Revision); !errors.Is(err, errAssistantBusy) {
+				cancel()
+				t.Fatal("in-flight profile deleted")
+			}
 			if err := s.DatabaseAssistantClear(t.Context(), settings.Revision); !errors.Is(err, errAssistantBusy) {
 				cancel()
 				t.Fatal("in-flight configuration erased")

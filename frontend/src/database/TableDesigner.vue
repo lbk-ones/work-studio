@@ -5,29 +5,32 @@ import Modal from '../components/Modal.vue'
 import { copyText, errorText } from '../studio'
 import { qualified, quote, scopeNames } from './dialect'
 import {
-  buildTableDDL, canPartitionByMonth, defaultModes, dimensions, fieldTypes, isDolphin, isOlap, keyAllowed,
-  defaultLabels as labels, newDesign, newField, setFieldType, templateNote, type Field,
+  buildTableDDL, canPartitionByMonth, createCommentNote, defaultModes, dimensions, fieldTypes, isDolphin, isOlap, keyAllowed,
+  defaultLabels as labels, newDesign, newField, setFieldType, tableDesignEngine, templateNote, type Field,
 } from './tableDesigner'
 
 const props = defineProps<{ engine: string; catalog: string; schema: string }>()
 const emit = defineEmits<{ close: []; sql: [text: string] }>()
 const databaseActive = inject('databaseActive', computed(() => true))
-const engine = computed(() => props.engine.toLowerCase())
+const engine = computed(() => tableDesignEngine(props.engine))
 const design = reactive(newDesign(engine.value))
 const grid = ref<HTMLDivElement>()
 const copied = ref(false)
 const copyIssue = ref('')
 let copyTimer: ReturnType<typeof setTimeout>
-let serial = 1
+let copyRequest = 0
+let serial = design.fields.length
 
 const types = computed(() => fieldTypes(engine.value))
 const olap = computed(() => isOlap(engine.value))
 const clickhouse = computed(() => engine.value === 'clickhouse')
 const hive = computed(() => engine.value === 'hive')
+const implicitNullability = computed(() => hive.value || engine.value === 'iotdb' || engine.value === 'tdengine')
 const keyLabel = computed(() => clickhouse.value || (olap.value && design.model === 'duplicate') ? '排序键' :
   engine.value === 'doris' ? '唯一键' : '主键')
 const namespace = computed(() => scopeNames(engine.value, props).join(' / ') || '默认命名空间')
 const note = computed(() => templateNote(engine.value))
+const commentNote = computed(() => design.fields.some(field => field.comment.trim()) ? createCommentNote(engine.value) : '')
 const keys = computed(() => design.fields.filter(field => field.key))
 const months = computed(() => design.fields.filter(canPartitionByMonth))
 const partitions = computed(() => design.fields.filter(field => field.type !== 'BINARY'))
@@ -43,15 +46,18 @@ const result = computed(() => buildTableDDL(props,
   sample.value ? { ...design, name: 'table_name' } : design, { quote, qualified }))
 const ready = computed(() => !sample.value && !!result.value.sql)
 
-watch(engine, value => Object.assign(design, newDesign(value)))
-watch(() => result.value.sql, () => { copied.value = false; copyIssue.value = '' })
+watch(engine, value => {
+  Object.assign(design, newDesign(value))
+  serial = design.fields.length
+})
+watch(() => result.value.sql, () => { copyRequest++; copied.value = false; copyIssue.value = '' })
 watch(keys, list => {
   if (design.bucketKey && !list.some(f => f.id === design.bucketKey)) design.bucketKey = 0
 })
 watch(months, list => {
   if (design.monthKey && !list.some(f => f.id === design.monthKey)) design.monthKey = 0
 })
-onBeforeUnmount(() => clearTimeout(copyTimer))
+onBeforeUnmount(() => { copyRequest++; clearTimeout(copyTimer) })
 
 function setType(field: Field, event: Event) {
   setFieldType(engine.value, field, (event.target as HTMLSelectElement).value)
@@ -92,13 +98,15 @@ function remove(index: number) {
 }
 async function copy() {
   if (!ready.value) return
+  const request = ++copyRequest
   copyIssue.value = ''
   try {
     await copyText(result.value.sql)
+    if (request !== copyRequest) return
     copied.value = true
     clearTimeout(copyTimer)
     copyTimer = setTimeout(() => { copied.value = false }, 1600)
-  } catch (error) { copyIssue.value = errorText(error) }
+  } catch (error) { if (request === copyRequest) copyIssue.value = errorText(error) }
 }
 function openEditor() {
   if (ready.value) emit('sql', result.value.sql)
@@ -106,14 +114,14 @@ function openEditor() {
 </script>
 
 <template>
-  <Modal v-if="databaseActive" title="新建表" width="min(1020px, calc(100vw - 36px))" @close="emit('close')">
+  <Modal v-if="databaseActive" title="新建表" width="min(1160px, calc(100vw - 36px))" @close="emit('close')">
     <section class="designer" @keydown.ctrl.enter.prevent.stop @keydown.meta.enter.prevent.stop>
       <div class="target">
         <label class="table-name">表名
           <el-input v-model="design.name" aria-label="表名" placeholder="输入新表名称" autofocus
             autocomplete="off" spellcheck="false" @keydown.enter.prevent="focusName(design.fields[0].id)" />
         </label>
-        <div class="location" :title="namespace"><Database :size="14" /><strong>{{ isDolphin(engine) ? 'B 兼容模式' : engine }}</strong><span>{{ namespace }}</span></div>
+        <div class="location" :title="namespace"><Database :size="14" /><strong>{{ isDolphin(engine) ? 'B 兼容模式' : props.engine }}</strong><span>{{ namespace }}</span></div>
       </div>
 
       <div class="fields-title">
@@ -125,12 +133,12 @@ function openEditor() {
       <div ref="grid" class="columns">
         <table>
           <colgroup>
-            <col style="width:35px" /><col style="width:19%" /><col style="width:16%" /><col style="width:116px" />
-            <col style="width:50px" /><col style="width:60px" /><col /><col style="width:108px" />
+            <col style="width:35px" /><col style="width:15%" /><col style="width:14%" /><col style="width:110px" />
+            <col style="width:50px" /><col style="width:60px" /><col /><col style="width:17%" /><col style="width:108px" />
           </colgroup>
           <thead><tr>
             <th class="center">#</th><th>字段名</th><th>数据类型</th><th title="定点数填写总精度和小数位数">长度 / 精度</th>
-            <th class="center">可空</th><th class="center">{{ keyLabel }}</th><th>默认值</th><th class="center">操作</th>
+            <th class="center">可空</th><th class="center">{{ keyLabel }}</th><th>默认值</th><th>字段备注</th><th class="center">操作</th>
           </tr></thead>
           <tbody>
             <tr v-for="({ field, dims, modes, supportsKey }, index) in rows" :key="field.id"
@@ -159,7 +167,7 @@ function openEditor() {
                 <span v-else class="empty">—</span>
               </td>
               <td class="center">
-                <input v-model="field.nullable" type="checkbox" :disabled="field.key || hive" :aria-label="`第 ${index+1} 列允许空值`" @change="reconcile(field)" />
+                <input v-model="field.nullable" type="checkbox" :disabled="field.key || implicitNullability" :aria-label="`第 ${index+1} 列允许空值`" @change="reconcile(field)" />
               </td>
               <td class="center">
                 <input v-model="field.key" type="checkbox" :disabled="!supportsKey" :aria-label="`第 ${index+1} 列${keyLabel}`"
@@ -173,6 +181,10 @@ function openEditor() {
                   <input v-if="field.mode === 'literal'" v-model="field.value" :aria-label="`第 ${index+1} 列固定值`"
                     placeholder="无需引号" autocomplete="off" spellcheck="false" />
                 </div>
+              </td>
+              <td>
+                <el-input v-model="field.comment" :aria-label="`第 ${index+1} 列备注`" placeholder="选填"
+                  autocomplete="off" spellcheck="false" :title="field.comment" />
               </td>
               <td>
                 <div class="actions">
@@ -233,6 +245,7 @@ function openEditor() {
       </template>
       <p v-else-if="note" class="help"><Info :size="14" />{{ note }}</p>
 
+      <p v-if="commentNote" class="help"><Info :size="14" />{{ commentNote }}</p>
       <div class="preview-heading">
         <FileCode2 :size="15" /><b>DDL 预览</b>
         <span>{{ sample ? '示例 · 请填写表名' : note ? '模板' : '' }}</span>
@@ -292,7 +305,7 @@ function openEditor() {
 .columns button:hover:not(:disabled) { color: var(--accent-dark); background: #ebe7ff; }
 .columns button.remove:hover:not(:disabled) { color: #b12742; background: #ffebed; }
 .columns { border: 1px solid #dde1ee; border-radius: 7px; max-height: clamp(146px, 30dvh, 365px); overflow: auto; scrollbar-width: thin; }
-table { table-layout: fixed; border-collapse: separate; border-spacing: 0; min-width: 840px; width: 100%; text-align: left; }
+table { table-layout: fixed; border-collapse: separate; border-spacing: 0; min-width: 960px; width: 100%; text-align: left; }
 th { position: sticky; top: 0; z-index: 1; padding: 7px 6px; background: #f5f6fa; color: #58637b; font-weight: 550; white-space: nowrap; }
 td { padding: 5px 4px; border-top: 1px solid var(--line); }
 tr:focus-within td { background: #f8f8ff; }

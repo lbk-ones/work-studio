@@ -343,6 +343,27 @@ export interface CredentialRequest {
     "sessionToken"?: string;
 }
 
+/**
+ * The caller supplies a cancellation handle, not arbitrary system messages
+ * or previous replies. History is loaded against both the scope and version.
+ */
+export interface DatabaseAssistantChatRequest {
+    "requestId": string;
+    "scope": DatabaseAssistantScope;
+    "threadId": string;
+    "version": string;
+    "input": DatabaseAssistantInput;
+}
+
+export interface DatabaseAssistantChatResult {
+    "threadId": string;
+    "version": string;
+    "title": string;
+    "turn": DatabaseAssistantTurn;
+    "retained": number;
+    "saved": boolean;
+}
+
 export interface DatabaseAssistantColumn {
     "name": string;
     "type"?: string;
@@ -350,11 +371,14 @@ export interface DatabaseAssistantColumn {
 
 export interface DatabaseAssistantConfig {
     "revision": string;
+    "id": string;
+    "name": string;
     "endpoint": string;
     "model": string;
     "timeout": number;
     "hasKey": boolean;
     "unavailable": boolean;
+    "profiles": DatabaseAssistantProfile[] | null;
 }
 
 export interface DatabaseAssistantInput {
@@ -376,8 +400,30 @@ export interface DatabaseAssistantPreview {
     "expires": number;
 }
 
+export interface DatabaseAssistantProfile {
+    "id": string;
+    "name": string;
+    "endpoint": string;
+    "model": string;
+    "timeout": number;
+    "hasKey": boolean;
+}
+
+/**
+ * This is local routing information only. None of it goes into assistantContext.
+ */
+export interface DatabaseAssistantScope {
+    "profileId": string;
+    "engine": string;
+    "catalog": string;
+    "schema": string;
+    "revision": string;
+}
+
 export interface DatabaseAssistantSettings {
     "revision": string;
+    "name"?: string;
+    "create"?: boolean;
     "endpoint": string;
     "model": string;
     "timeout": number;
@@ -388,6 +434,34 @@ export interface DatabaseAssistantSettings {
 export interface DatabaseAssistantTable {
     "name": string;
     "columns"?: DatabaseAssistantColumn[] | null;
+}
+
+export interface DatabaseAssistantThread {
+    "id": string;
+    "version": string;
+    "title": string;
+    "turns": DatabaseAssistantTurn[] | null;
+    "tables": DatabaseAssistantTable[] | null;
+}
+
+export interface DatabaseAssistantThreadInfo {
+    "id": string;
+    "version": string;
+    "title": string;
+    "updatedAt": number;
+    "count": number;
+}
+
+export interface DatabaseAssistantTurn {
+    "at": number;
+    "action": string;
+    "question": string;
+    "sql": string;
+    "dialect": string;
+    "tableNames": string[] | null;
+    "fields": number;
+    "answer": string;
+    "contextTurns": number;
 }
 
 export interface DatabaseBackupDefinition {

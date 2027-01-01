@@ -1,109 +1,113 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref } from 'vue'
+import { computed } from 'vue'
 import { baseTable, objectKey } from './dialect'
-import type { DBObject, Response } from './api'
-import { assistantFields, assistantName, type AssistantPick } from './assistant'
+import type { DBObject } from './api'
+import { assistantFieldLimit, assistantName, type AssistantPick } from './assistant'
 
 const props = defineProps<{
-  tables: DBObject[]; blocked: boolean
-  loadDescription: (table: DBObject) => Promise<Response>
+  tables: DBObject[]; blocked: boolean; count: number
+  reading: string; searching: boolean
 }>()
 const picks = defineModel<AssistantPick[]>({ required: true })
-const emit = defineEmits<{ reading: [value: boolean] }>()
-const filter = ref(''), reading = ref(''), open = ref(picks.value.length > 0)
+const emit = defineEmits<{ choose: [table: DBObject]; fields: [item: AssistantPick] }>()
+const filter = defineModel<string>('filter', { required: true })
 const caption = (table: DBObject) => [table.catalog, table.schema, table.name].filter(Boolean).join(' / ')
 const selected = computed(() => new Set(picks.value.map(v => objectKey(v.table))))
 const repeated = (name: string) => picks.value.some(v => v.table.name === name)
-const count = computed(() => picks.value.reduce((n, item) => n + (item.fields || []).filter(c => c.include).length, 0))
 const candidates = computed(() => {
   const query = filter.value.toLowerCase().trim()
-  return props.tables.filter(v => baseTable(v) && assistantName(v.name) &&
-    !selected.value.has(objectKey(v)) && (!query || caption(v).toLowerCase().includes(query))).slice(0, 40)
+  const matches: DBObject[] = []
+  for (const table of props.tables) {
+    if (!baseTable(table) || !assistantName(table.name) || selected.value.has(objectKey(table))) continue
+    if (query && !caption(table).toLowerCase().includes(query)) continue
+    matches.push(table)
+    if (matches.length === 40) break
+  }
+  return matches
 })
-function visible(item: AssistantPick) {
+const pageSize = 48
+const groups = computed(() => picks.value.map(item => {
+  const all = item.fields ?? []
   const term = item.filter.trim().toLowerCase()
-  return (item.fields || []).filter(col => !term || col.name.toLowerCase().includes(term)).slice(0, 48)
+  const matches = term ? all.filter(col => col.name.toLowerCase().includes(term)) : all
+  const start = ((item.page || 1) - 1) * pageSize
+  return { item, visible: matches.slice(start, start + pageSize), total: matches.length }
+}))
+function setAll(item: AssistantPick, include: boolean) {
+  for (const col of item.fields || []) {
+    col.include = include
+    col.includeType = include && !!col.type
+  }
 }
 function choose(table: DBObject) {
-  if (picks.value.length >= 8 || reading.value || repeated(table.name) || !candidates.value.includes(table)) return
-  picks.value = [...picks.value, { table, filter: '' }]
+  if (picks.value.length >= 8 || props.reading || repeated(table.name) || !candidates.value.includes(table)) return
+  emit('choose', table)
 }
 function remove(item: AssistantPick) {
-  if (!reading.value) picks.value = picks.value.filter(t => t !== item)
-}
-let alive = true
-onBeforeUnmount(() => { alive = false })
-async function fields(item: AssistantPick) {
-  if (props.blocked || reading.value || !picks.value.includes(item)) return
-  reading.value = objectKey(item.table)
-  emit('reading', true)
-  item.error = ''
-  try {
-    const reply = await props.loadDescription(item.table)
-    if (!alive || !picks.value.includes(item)) return
-    if (reply.error || reply.lost || reply.resetRequired || reply.truncated || reply.more || reply.cursor)
-      throw new Error()
-    item.fields = assistantFields(reply.columns || [])
-  } catch {
-    if (alive) item.error = '读取字段失败，仍可只发送表名。'
-  } finally {
-    reading.value = ''
-    if (alive) emit('reading', false)
-  }
+  if (!props.reading) picks.value = picks.value.filter(t => t !== item)
 }
 </script>
 
 <template>
   <section class="picker">
-    <el-button class="toggle" :aria-expanded="open" aria-label="选择表和字段" @click="open = !open">
-      {{ open ? '收起' : '选择' }}表和字段
-      <span>已选 {{ picks.length }} / 8 张表 · {{ count }} / 64 个字段</span>
-    </el-button>
-    <template v-if="open">
-      <small>仅列出对象树已加载的基础表。勾选后仅添加表名。要添加字段，请主动读取并逐项勾选名称、类型。库名、模式、注释、默认值和表中数据均不随结构发送。</small>
-      <el-input v-model="filter" aria-label="筛选已加载的表" placeholder="筛选已加载的表，最多显示 40 项" maxlength="128" />
+      <div class="buttons">
+        <small>已选 {{ picks.length }} / 8 张表 · {{ count }} / {{ assistantFieldLimit }} 个字段</small>
+        <el-button v-if="picks.length" link :disabled="!!reading" @click="picks = []">清空所选</el-button>
+      </div>
+      <small v-if="count > assistantFieldLimit" class="danger" role="alert">字段总数超过 {{ assistantFieldLimit }} 个，请取消部分字段后再发送。</small>
+      <small>勾选表后自动读取并选中可用的字段名和类型，可逐项取消。库名、模式、注释、默认值和表中数据均不随结构发送。</small>
+      <el-input v-model="filter" aria-label="搜索表" clearable placeholder="搜索当前库和已加载的表，最多显示 40 项" maxlength="128" />
+      <small v-if="searching">正在搜索表名…</small>
       <div v-if="candidates.length" class="choices">
         <el-checkbox v-for="table in candidates" :key="objectKey(table)" class="wrap-check" :aria-label="'添加表 ' + caption(table)" :model-value="false"
           :disabled="!!reading || picks.length >= 8 || repeated(table.name)" @change="choose(table)">{{ caption(table) }}</el-checkbox>
       </div>
-      <small v-else>没有其他可选的简单表名。可先在对象树中展开所需的表。</small>
+      <small v-else-if="!searching">{{ picks.length ? '没有其他匹配的表。' : '未找到可选的表。请修改搜索词或在对象树中展开所需的表。' }}</small>
       <small v-if="blocked">会话正在使用或处于事务中，暂不读取字段。</small>
-      <article v-for="item in picks" :key="objectKey(item.table)">
+      <article v-for="{ item, visible, total } in groups" :key="objectKey(item.table)">
         <div class="buttons">
           <strong>{{ item.table.name }}</strong>
-          <small>{{ caption(item.table) }}</small>
+          <small v-if="item.restored">上次选择 · 可移除后重新勾选以更新</small>
+          <small v-else>{{ [item.table.catalog, item.table.schema].filter(Boolean).join(' / ') }}</small>
           <span class="space" />
-          <el-button v-if="!item.fields" :disabled="blocked || !!reading" @click="fields(item)">
+          <el-button v-if="!item.fields" :disabled="blocked || !!reading" @click="emit('fields', item)">
             {{ reading === objectKey(item.table) ? '读取中' : '读取可选字段' }}
           </el-button>
           <el-button :disabled="!!reading" @click="remove(item)">移除表</el-button>
         </div>
         <small v-if="item.error" class="danger" role="alert">{{ item.error }}</small>
+        <small v-if="item.skipped">已略过 {{ item.skipped }} 个名称复杂或重复的字段。</small>
         <template v-if="item.fields?.length">
-          <el-input v-if="item.fields.length > 48" v-model="item.filter" aria-label="筛选可选字段" placeholder="按名称筛选，最多显示 48 项" maxlength="128" />
+          <div class="buttons">
+            <el-button text @click="setAll(item, true)">全选字段</el-button>
+            <el-button text @click="setAll(item, false)">清空字段</el-button>
+          </div>
+          <el-input v-if="item.fields.length > pageSize" v-model="item.filter" aria-label="筛选可选字段" placeholder="按字段名筛选" maxlength="128" @input="item.page = 1" />
           <div class="fields">
-            <div v-for="col in visible(item)" :key="col.name" class="field">
+            <small v-if="!total">没有匹配的字段。</small>
+            <div v-for="col in visible" :key="col.name" class="field">
               <el-checkbox class="wrap-check" v-model="col.include" :aria-label="'字段 ' + item.table.name + '.' + col.name"
-                :disabled="!col.include && count >= 64" @change="!col.include && (col.includeType = false)">{{ col.name }}</el-checkbox>
+                @change="col.includeType = col.include && !!col.type">{{ col.name }}</el-checkbox>
               <el-checkbox v-if="col.type" class="wrap-check" v-model="col.includeType" :disabled="!col.include"
                 :aria-label="'类型 ' + item.table.name + '.' + col.name">{{ col.type }}</el-checkbox>
               <small v-else>仅名称</small>
             </div>
           </div>
+          <div v-if="total > pageSize" class="buttons">
+            <small>{{ item.page }} / {{ Math.ceil(total / pageSize) }} 页</small>
+            <el-pagination v-model:current-page="item.page" :page-size="pageSize" :total="total" layout="prev, next"
+              :aria-label="item.table.name + ' 字段分页'" />
+          </div>
         </template>
-        <small v-else-if="item.fields">没有可添加的简单字段名。</small>
+        <small v-else-if="item.fields">{{ item.restored ? '上次只选了表名。' : '没有可添加的简单字段名。' }}</small>
       </article>
-    </template>
   </section>
 </template>
 
 <style scoped>
-.picker { display: grid; gap: 9px; min-width: 0; }
-.toggle { height: auto; white-space: normal; }
-.toggle :deep(> span) { width: 100%; justify-content: space-between; flex-wrap: wrap; }
-.toggle span { font-size: 12px; color: var(--muted); }
+.picker { display: grid; grid-template-columns: minmax(0, 1fr); gap: 9px; min-width: 0; }
 .choices, .fields { display: grid; gap: 6px; max-height: 160px; overflow: auto; padding: 3px 0; }
 .choices { grid-template-columns: repeat(auto-fit,minmax(min(255px, 100%), 1fr)); }
-article { padding: 10px; border: 1px solid var(--line); border-radius: 7px; display: grid; gap: 7px; }
+article { padding: 10px; border: 1px solid var(--line); border-radius: 7px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 7px; }
 .field { display: grid; grid-template-columns: repeat(2,minmax(0, 1fr)); align-items: center; gap: 8px; }
 </style>

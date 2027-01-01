@@ -27,6 +27,7 @@ import { resolveTable } from './sqlCompletion'
 import { templatesFor, type SQLTemplate } from './sqlTemplates'
 import SessionViews from './SessionViews.vue'
 import type { RedisTarget, RedisView } from './redisKey'
+import type { AssistantComposerState } from './assistant'
 import SqlTemplateMenu from './SqlTemplateMenu.vue'
 import { alt, shortcutTitle } from './sqlShortcuts'
 import ObjectBrowser from './ObjectBrowser.vue'
@@ -63,7 +64,10 @@ const monitorVisible = ref(false)
 const monitorBackground = ref(false)
 const relationRoot = shallowRef<DBObject>()
 const lineageRoot = shallowRef<{ table: DBObject; column?: string }>()
-const assistant = shallowRef<{ selection: string | null }>()
+const assistant = shallowRef<{
+  selection: string | null; reference?: { table: DBObject }; remember: (value?: AssistantComposerState) => void
+}>()
+const assistantDraft = shallowRef<AssistantComposerState>()
 const props = defineProps<{ session: Session, active: boolean, agent: string }>()
 const databaseActive = computed(() => props.active && !props.session.expired && !props.session.closing)
 watch(() => props.session.connection.sessionId, () => {
@@ -157,6 +161,7 @@ const scriptsWidth = ref(144)
 const preview = ref<InstanceType<typeof StructurePreview>>()
 const previewOpen = ref(false)
 const previewWidth = ref(320)
+const assistantWidth = ref(420)
 const sortChoice = shallowRef<{ item: Tab, fields: string[] }>()
 const locating = ref<string[][]>()
 // Keep CodeMirror's per-document undo history alive while every script is
@@ -222,9 +227,18 @@ watch([databaseActive, first, scopeBlocked, () => props.session.connection.sessi
     if (databaseActive.value && first.value && !scopeBlocked.value) void switchScope()
   }, { immediate: true })
 const query = computed(() => first.value && !fullscreen.value)
-watch([databaseActive, current, query, () => props.session.connection.sessionId], () => { assistant.value = undefined })
+const assistantScope = computed(() => JSON.stringify([props.session.connection.sessionId, profile.value.id, engine.value,
+  executionContext.value.catalog, executionContext.value.schema, production.value]))
+watch(assistantScope, () => { assistant.value = undefined; assistantDraft.value = undefined })
+watch([databaseActive, query], () => { if (!databaseActive.value || !query.value) assistant.value = undefined })
 const showPreview = computed(() => previewOpen.value && query.value)
-const showList = computed(() => showScripts.value && !fullscreen.value && !showPreview.value)
+const showList = computed(() => showScripts.value && !fullscreen.value && !showPreview.value && !assistant.value)
+const mainColumns = computed(() => {
+  if (assistant.value) return `minmax(0,1fr) 4px min(${assistantWidth.value}px, max(320px, 55%), calc(100% - 4px))`
+  if (showPreview.value) return `minmax(0,1fr) 4px min(${previewWidth.value}px, 48%)`
+  if (showList.value) return `minmax(0,1fr) 4px min(${scriptsWidth.value}px, 35%)`
+  return 'minmax(0,1fr)'
+})
 const scope = computed(() => {
   return scopeNames(engine.value, executionContext.value).join(' / ') || profile.value.database || ''
 })
@@ -238,6 +252,33 @@ const mainRows = computed(() => {
 })
 function focus() { void nextTick(() => { if (databaseActive.value && commandActive.value) sqlEditor.value?.focus() }) }
 watch(commandActive, active => { if (active && query.value) focus() })
+function readSelection() { return sqlEditor.value ? sqlEditor.value.selectionOnly() : '' }
+function readStatement() { return sqlEditor.value ? sqlEditor.value.currentStatement() : '' }
+function showAssistant(table?: DBObject) {
+  const key = assistantScope.value
+  const remember = (value?: AssistantComposerState) => { if (key === assistantScope.value) assistantDraft.value = value }
+  assistant.value = { selection: table ? '' : readSelection(), reference: table ? { table } : undefined, remember }
+  previewOpen.value = false
+}
+function toggleAssistant() {
+  if (assistant.value) {
+    assistant.value = undefined
+    focus()
+  } else if (query.value && !native.value && databaseActive.value) {
+    showAssistant()
+  }
+}
+async function askAboutTable(table: DBObject) {
+  contextMenu.value = undefined
+  if (native.value || gridBusy.value || !databaseActive.value || !baseTable(table)) return
+  if (!first.value) {
+    if (editor.value) select(editor.value)
+    else createQuery()
+  }
+  fullscreen.value = false
+  await nextTick()
+  if (databaseActive.value && query.value) showAssistant(table)
+}
 async function openPreview(table?: DBObject) {
   contextMenu.value = undefined
   if (native.value || gridBusy.value || !databaseActive.value) return
@@ -246,6 +287,7 @@ async function openPreview(table?: DBObject) {
     else createQuery()
   }
   fullscreen.value = false
+  assistant.value = undefined
   previewOpen.value = true
   await nextTick()
   preview.value?.open(table)
@@ -255,7 +297,8 @@ function closePreview() {
   focus()
 }
 function toggleList() {
-  if (showPreview.value) { showScripts.value = true; closePreview() }
+  if (assistant.value) { showScripts.value = true; toggleAssistant() }
+  else if (showPreview.value) { showScripts.value = true; closePreview() }
   else showScripts.value = !showScripts.value
 }
 function createQuery(sql = '', title = '', origin = '') {
@@ -713,6 +756,10 @@ function key(event: KeyboardEvent) {
     select(tabs.value[(index + tabs.value.length) % tabs.value.length])
     if (!first.value) void nextTick(() => strip.value?.reveal(true))
   } else if (event.altKey && event.key.toLowerCase() === 't') createQuery()
+  else if (!event.altKey && !event.shiftKey && !native.value && query.value && event.key.toLowerCase() === 'j' &&
+    !(event.target as HTMLElement)?.closest('input, textarea, .db-grid')) {
+    if (!event.repeat) toggleAssistant()
+  }
   else if (!event.altKey && event.shiftKey && event.key.toLowerCase() === 'o') void openPreview()
   else if (!event.altKey && event.key.toLowerCase() === 'o') void scriptFile(false)
   else if (event.shiftKey && event.key.toLowerCase() === 's') void scriptFile(true)
@@ -860,8 +907,9 @@ watch(databaseActive, active => {
           <span class="db-divider" />
           <el-button v-if="!native" class="db-btn" :disabled="busy || transactionLost || !tab.sql.trim()" title="查看执行计划"
             aria-label="执行计划" @click="sqlEditor?.run('explain')"><Zap :size="14" /><span class="label">计划</span></el-button>
-          <el-button v-if="!native && query && databaseActive" class="db-btn" title="SQL 智能辅助 · 发送前确认" aria-label="SQL 智能辅助"
-            @click="assistant = { selection: sqlEditor ? sqlEditor.selectionOnly() : '' }"><Sparkles :size="14" /><span class="label">辅助</span></el-button>
+          <el-button v-if="!native && query && databaseActive" class="db-btn sql-ai" :class="{ picked: !!assistant }"
+            :title="shortcutTitle(assistant ? '收起 SQLAI助手' : 'SQLAI助手', 'J')" aria-label="SQLAI助手"
+            :aria-expanded="!!assistant" @click="toggleAssistant"><Sparkles :size="14" aria-hidden="true" /><strong>AI</strong></el-button>
           <el-button v-if="!native" class="db-btn" :title="shortcutTitle('格式化 SQL', 'Shift', 'F')"
             aria-label="格式化" @click="sqlEditor?.format()"><AlignLeft :size="15" /><span class="label">格式化</span></el-button>
           <SqlCleanupButtons :native="native" :disabled="!query || !tab.sql" :clean="sqlEditor?.cleanup" @clear="askClear" />
@@ -927,13 +975,20 @@ watch(databaseActive, active => {
             </el-button>
           </div>
         </div>
-        <div class="query-area" :class="{ editing: query, previewing: showPreview }" :style="{ gridTemplateRows: mainRows,
-          gridTemplateColumns: showPreview ? 'minmax(0,1fr) 4px min(' + previewWidth + 'px, 48%)' :
-            showList ? 'minmax(0,1fr) 4px min(' + scriptsWidth + 'px, 35%)' : 'minmax(0,1fr)' }">
+        <div class="query-area" :class="{ editing: query, previewing: showPreview || !!assistant }"
+          :style="{ gridTemplateRows: mainRows, gridTemplateColumns: mainColumns }">
           <SqlEditor v-if="editorDocument" v-show="query" ref="sqlEditor" :key="engine" :engine="engine" :version="session.connection.version" :doc="editorDocument" :split="!!editorDocument.split" :connection="contextFor(editorDocument)"
             :remember="!!recovery.state.options.draftDays" :tables="objects" :describe="describe" :lookup="browser?.lookup" @focusin="strip?.reveal()" @pointerdown="strip?.reveal()"
             @change="changeSQL" @run="run" @save="saveScript" @structure="(table, column) => openObject(table, 'columns', undefined, column)" @error="issue = $event"
             @position="(line,column,selection) => position = { line, column, selection }" />
+          <ResizeHandle v-if="assistant" class="scripts-handle" reverse v-model="assistantWidth" :min="320" :max="720" :reset="420" aria-label="调整 SQLAI助手 宽度" />
+          <SQLAssistant v-if="assistant && !native && query && databaseActive" :key="assistantScope" :engine="engine" :selection="assistant.selection"
+            :profile-id="profile.id" :catalog="executionContext.catalog || ''" :schema="executionContext.schema || ''"
+            :editor-id="current" :draft="assistantDraft" :reference="assistant.reference" @remember="assistant.remember"
+            :has-selection="!!position.selection" :read-selection="readSelection" :read-statement="readStatement"
+            :tables="objects" :lookup="browser?.lookup" :revision="objectsRevision" :load-description="loadDescription" :production="production"
+            :blocked="!!(busy || gridBusy || metadataBusy || metadataBlocked || scopeBlocked || session.transaction || session.independentTransaction || session.busy || transactionLost)"
+            @close="toggleAssistant" @review="(sql,title) => createQuery(sql,title,scope)" />
           <ResizeHandle v-if="showPreview" class="scripts-handle" reverse v-model="previewWidth" :min="210" :max="570" :reset="320" aria-label="调整结构预览宽度" />
           <StructurePreview v-if="showPreview" ref="preview" :engine="engine" :tables="objects" :lookup="browser?.lookup"
             :load-description="loadDescription" :description-for="descriptionFor" :busy="metadataBlocked"
@@ -1013,6 +1068,9 @@ watch(databaseActive, active => {
         <button v-if="tableTarget" role="menuitem" :disabled="gridBusy" @click="openPreview(tableTarget)"><ListTree :size="14" />结构预览</button>
         <button v-if="exportTarget" role="menuitem" :disabled="exportBlocked" @click="exportTables(exportTarget)"><Download :size="14" />导出整表数据</button>
         <template v-if="tableTarget && baseTable(tableTarget)">
+          <el-button v-if="!native" text role="menuitem" :disabled="gridBusy" @click="askAboutTable(tableTarget)">
+            <Sparkles :size="14" />用 SQLAI助手 分析此表
+          </el-button>
           <button role="menuitem" :disabled="busy" @click="tableAction('view')"><View :size="14" />转为视图</button>
           <button role="menuitem" :disabled="busy || readOnly" @click="tableAction('alter')"><TableProperties :size="14" />结构变更</button>
           <button role="menuitem" :disabled="busy || readOnly" @click="tableAction('copy')"><CopyPlus :size="14" />复制表</button>
@@ -1060,10 +1118,6 @@ watch(databaseActive, active => {
       :load="loadRelations" :read="loadLineage" :scripts="scripts" :active-script-id="editor?.id" :context-for="contextFor"
       :local-only="!parallel && session.transaction" :view-sources="!!session.connection.metadata?.viewSources"
       @visit="visitRelation" @close="lineageRoot = undefined" />
-    <SQLAssistant v-if="assistant && !native && query && databaseActive" :engine="engine" :selection="assistant.selection"
-      :tables="objects" :load-description="loadDescription" :production="production"
-      :blocked="!!(busy || gridBusy || metadataBusy || metadataBlocked || scopeBlocked || session.transaction || session.independentTransaction || session.busy || transactionLost)"
-      @close="assistant = undefined" @review="(sql,title) => { assistant = undefined; createQuery(sql,title) }" />
     <TableTools v-if="tableTool && databaseActive" v-bind="tableTool" :engine="engine" :session="session"
       :busy="!!session.busy || busy || !!metadataBusy" :request="metadata" :run="runTableOperation" @sql="createQuery" @stop="stop" @close="tableTool = undefined" />
     <Modal v-if="renameTarget && active" title="重命名脚本" :busy="saving" @open-auto-focus="selectScriptName" @close="renameTarget = undefined">

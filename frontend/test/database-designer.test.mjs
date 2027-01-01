@@ -1,8 +1,9 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { quote, qualified } from '../src/database/dialect.ts'
+import { dialect, quote, qualified } from '../src/database/dialect.ts'
+import { splitSQL } from '../src/database/sqlScript.ts'
 import {
-  buildTableDDL, newDesign, newField, setFieldType, fieldTypes, templateNote,
+  buildTableDDL, createCommentNote, newDesign, newField, setFieldType, fieldTypes, templateNote,
 } from '../src/database/tableDesigner.ts'
 
 const ids = { quote, qualified }
@@ -52,6 +53,110 @@ test('the designer creates one non-executing DDL statement in each supported nam
   assert.ok(templateNote('custom').includes('模板'))
   assert.doesNotMatch(setup('trino').ddl(), /PRIMARY KEY|NOT NULL/)
   setup('trino', 'sample', 'memory', '').invalid(/模式/)
+})
+
+test('inline remarks follow defaults and constraints, using the column syntax of each engine', () => {
+  for (const engine of ['mysql', 'mariadb', 'tidb', 'oceanbase', 'clickhouse', 'trino', 'iris', 'iotdb', 'hive', 'doris', 'selectdb', 'starrocks']) {
+    const { id, ddl } = setup(engine)
+    assert.equal(id.comment, '')
+    const before = ddl()
+    id.comment = "备注 O'Brien; DROP TABLE sales; --"
+    const sql = ddl()
+    const keyword = engine === 'iris' ? '%DESCRIPTION' : 'COMMENT'
+    const escaped = ['doris', 'selectdb', 'starrocks', 'hive'].includes(engine) ? "O\\'Brien" : "O''Brien"
+    assert.ok(sql.includes(keyword + " '备注 " + escaped + "; DROP TABLE sales; --'"), engine)
+    assert.deepEqual(splitSQL(sql, dialect(engine).language).map(s => s.verb), ['CREATE'], engine)
+    assert.equal(createCommentNote(engine), '')
+    if (engine === 'selectdb') assert.match(sql, /ENGINE = OLAP\nUNIQUE KEY \(id\)/)
+    if (engine === 'iotdb') assert.doesNotMatch(sql, /PRIMARY KEY|NOT NULL/)
+    id.comment = '  '
+    assert.equal(ddl(), before)
+  }
+  const { add, ddl } = setup('mysql')
+  const field = add('label', 'VARCHAR', { comment: "O'Connor" })
+  setFieldType('mysql', field, 'CHAR')
+  Object.assign(field, { mode: 'literal', value: 'A', nullable: false })
+  assert.ok(ddl().includes("label CHAR(1) NOT NULL DEFAULT 'A' COMMENT 'O''Connor'"))
+})
+
+test('Hive keeps comments on partition columns, escapes quotes and prevents variable substitution', () => {
+  const { design, add, ddl, invalid } = setup('hive')
+  const key = add('region', 'STRING', { comment: "客户的 '地区'" })
+  design.partition = key.id
+  assert.ok(ddl().includes("PARTITIONED BY (region STRING COMMENT '客户的 \\'地区\\'')"))
+  key.comment = '${hiveconf:unsafe}'
+  invalid(/Hive.*变量/)
+})
+
+test('COMMENT ON COLUMN uses the same qualified names as CREATE and remains one statement per remark', () => {
+  const engines = 'postgres postgresql cockroachdb highgo opengauss opengauss-b gaussdb gaussdb-b kingbase vastbase db2 h2 duckdb oracle dm yashandb gbase shenzhou'
+  for (const engine of engines.split(' ')) {
+    const { target, design, id, ddl, add } = setup(engine, 'Order List', 'Catalog A', 'Schema A')
+    id.comment = "编号'; DROP TABLE t; --"
+    const field = add('select', id.type, { comment: '列二' })
+    const table = qualified(engine, { ...target, name: design.name })
+    const statements = splitSQL(ddl(), dialect(engine).language)
+    assert.deepEqual(statements.map(s => s.verb), ['CREATE', 'COMMENT', 'COMMENT'], engine)
+    assert.ok(statements.every(s => s.write))
+    assert.equal(statements[1].sql, 'COMMENT ON COLUMN ' + table + '.' + quote(engine, id.name) + " IS '编号''; DROP TABLE t; --'")
+    assert.equal(statements[2].sql, 'COMMENT ON COLUMN ' + table + '.' + quote(engine, field.name) + " IS '列二'")
+    assert.match(createCommentNote(engine), /运行脚本/)
+  }
+  const { id, ddl } = setup('postgresql')
+  id.comment = "C:\\O'Brien"
+  assert.ok(ddl().endsWith(" IS E'C:\\\\O''Brien';"))
+})
+
+test('SQL Server qualifies MS_Description in the chosen catalog, requires a schema and checks UTF-16 size', () => {
+  const { id, target, ddl, invalid } = setup('sqlserver', "Sales'2026", 'DB]1', "Team's")
+  id.name = "user's id"
+  id.comment = "所有者'编号"
+  const statements = splitSQL(ddl(), 'transactsql')
+  assert.deepEqual(statements.map(s => s.verb), ['CREATE', 'EXEC'])
+  assert.ok(statements[1].sql.startsWith("EXEC [DB]]1].sys.sp_addextendedproperty @name=N'MS_Description', @value=N'所有者''编号'"))
+  assert.ok(statements[1].sql.includes("@level0name=N'Team''s'"))
+  assert.ok(statements[1].sql.includes("@level1name=N'Sales''2026'"))
+  assert.ok(statements[1].sql.endsWith("@level2name=N'user''s id'"))
+  assert.match(createCommentNote('sqlserver'), /扩展属性/)
+  target.schema = ''
+  invalid(/架构/)
+  target.schema = 'dbo'
+  id.comment = '𠮷'.repeat(1876)
+  invalid(/7500/)
+})
+
+test('unsafe or oversized remarks report the offending field and return no partial script', () => {
+  const { add, invalid, build } = setup('mysql')
+  const field = add('notes', 'TEXT', { comment: '甲'.repeat(1025) })
+  invalid(/1024/)
+  assert.equal(build().fieldId, field.id)
+  field.comment = "x\\'; SELECT 1;"
+  invalid(/反斜杠/)
+  field.comment = 'abc\nGO'
+  invalid(/换行/)
+})
+
+test('SQLite, TDengine and unrecognized JDBC engines preserve plain notes without breaking the statement', async () => {
+  for (const engine of ['sqlite', 'tdengine', 'generic', 'custom']) {
+    const { id, ddl } = setup(engine, 'sample', 'main', '')
+    id.comment = "生成时间 */); DROP TABLE sample; -- /*/"
+    const sql = ddl()
+    assert.match(createCommentNote(engine), /SQL 文本/)
+    assert.ok(sql.includes('/* 生成时间 * /'))
+    assert.deepEqual(splitSQL(sql, dialect(engine).language).map(s => s.verb), ['CREATE'])
+    if (engine === 'tdengine') {
+      assert.match(sql, /ts TIMESTAMP .*?,\n  reading DOUBLE/)
+      assert.doesNotMatch(sql, /PRIMARY KEY|NOT NULL/)
+    }
+    if (engine === 'sqlite') {
+      const { DatabaseSync } = await import('node:sqlite')
+      const db = new DatabaseSync(':memory:')
+      try {
+        db.exec(sql)
+        assert.match(db.prepare("SELECT sql FROM sqlite_master WHERE name='sample'").get().sql, /生成时间/)
+      } finally { db.close() }
+    }
+  }
 })
 
 test('Dolphin DDL uses AUTO_INCREMENT and DATETIME and rejects unsupported backticks in names', () => {

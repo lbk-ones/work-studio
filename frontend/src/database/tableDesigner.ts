@@ -14,6 +14,7 @@ export const defaultLabels: Record<DefaultMode, string> = {
 export type Field = {
   id: number
   name: string
+  comment: string
   type: string
   size: string
   scale: string
@@ -45,6 +46,8 @@ const types: Record<string, string> = {
   opengauss: pg, 'opengauss-b': pg + ' DATETIME JSON JSONB', kingbase: pg, vastbase: pg,
   gaussdb: pg + ' JSON JSONB', 'gaussdb-b': pg + ' JSON JSONB',
   postgres: postgresql, postgresql, highgo: postgresql,
+  tdengine: 'TIMESTAMP DOUBLE FLOAT BIGINT INT SMALLINT TINYINT BOOL VARCHAR NCHAR',
+  iotdb: 'INT64 INT32 DOUBLE FLOAT BOOLEAN TEXT STRING BLOB TIMESTAMP DATE',
   hive: 'BIGINT INT SMALLINT TINYINT DECIMAL DOUBLE FLOAT STRING VARCHAR CHAR DATE TIMESTAMP BOOLEAN BINARY',
   iris: 'BIGINT INTEGER SMALLINT TINYINT NUMERIC DOUBLE_PRECISION REAL VARCHAR CHAR DATE TIME TIMESTAMP BIT VARBINARY',
   clickhouse: 'UInt64 UInt32 UInt16 UInt8 Int64 Int32 Int16 Int8 Float32 Float64 Decimal String Bool Date DateTime UUID',
@@ -68,10 +71,17 @@ export function fieldTypes(engine: string): readonly string[] {
 }
 export function isOlap(engine: string) { return engine === 'doris' || engine === 'starrocks' }
 export function isDolphin(engine: string) { return engine === 'opengauss-b' || engine === 'gaussdb-b' }
+// SelectDB shares Doris' CREATE TABLE syntax. Keep ALTER capabilities separate.
+export function tableDesignEngine(engine: string) {
+  const name = engine.toLowerCase()
+  return name === 'selectdb' ? 'doris' : name
+}
 
 export function templateNote(engine: string) {
   if (!Object.hasOwn(types, engine)) return '通用 SQL 模板，请按数据库语法核对类型和约束。'
   if (engine === 'oceanbase') return 'MySQL 租户模板，请核对当前租户的兼容模式。'
+  if (engine === 'tdengine') return 'TDengine 普通表首列必须是时间戳，至少再添加一个数据列。'
+  if (engine === 'iotdb') return 'IoTDB 表模型自动添加时间列。此模板只创建数据列。'
   if (engine === 'hive') return 'Hive 表默认允许空值。主键不保证唯一，不生成主键和默认值约束。'
   if (engine === 'trino') return 'Trino 的建表和非空约束支持取决于连接器。此模板不生成主键和默认值。'
   if (isDolphin(engine)) return 'B 兼容模式使用反引号限定模式名、表名和列名。自增列使用 AUTO_INCREMENT。'
@@ -110,7 +120,7 @@ export function dimensions(engine: string, type: string) {
 }
 
 export function keyAllowed(engine: string, type: string) {
-  if (engine === 'hive' || engine === 'trino') return false
+  if (engine === 'hive' || engine === 'trino' || engine === 'tdengine' || engine === 'iotdb') return false
   if (isOlap(engine)) return integer.test(type) || /^(?:VARCHAR|CHAR|DATETIME|DATE)$/.test(type)
   if (engine === 'sqlite') return true
   if (engine === 'postgresql' || engine === 'postgres' || engine === 'highgo') return type !== 'JSON'
@@ -130,7 +140,7 @@ export function setFieldType(engine: string, field: Field, type: string) {
 export function newField(engine: string, id: number, primary = false): Field {
   const options = fieldTypes(engine)
   const field: Field = {
-    id, name: primary ? 'id' : '', type: '', size: '', scale: '',
+    id, name: primary ? (engine === 'tdengine' ? 'ts' : 'id') : '', comment: '', type: '', size: '', scale: '',
     key: primary && keyAllowed(engine, options[0]), nullable: !primary || !keyAllowed(engine, options[0]), mode: 'none', value: '',
   }
   setFieldType(engine, field, primary ? options[0] :
@@ -139,8 +149,16 @@ export function newField(engine: string, id: number, primary = false): Field {
 }
 
 export function newDesign(engine: string): Design {
+  const template = tableDesignEngine(engine)
+  const fields = [newField(template, 1, true)]
+  if (template === 'tdengine') {
+    const reading = newField(template, 2)
+    setFieldType(template, reading, 'DOUBLE')
+    reading.name = 'reading'
+    fields.push(reading)
+  }
   return {
-    name: '', fields: [newField(engine, 1, true)], model: 'primary', bucketKey: 0,
+    name: '', fields, model: 'primary', bucketKey: 0,
     buckets: '8', replicas: '', monthKey: 0, storage: 'ORC', partition: 0,
   }
 }
@@ -148,7 +166,7 @@ export function newDesign(engine: string): Design {
 export function defaultModes(engine: string, field: Field): DefaultMode[] {
   const { type, key, nullable } = field
   const options: DefaultMode[] = ['none']
-  if (engine === 'hive' || engine === 'trino') return options
+  if (engine === 'hive' || engine === 'trino' || engine === 'tdengine' || engine === 'iotdb') return options
   const pgLiteral = (engine === 'postgresql' || engine === 'postgres' || engine === 'highgo') && /^(TEXT|JSONB?)$/.test(type)
   if (large.test(type) && !pgLiteral && !(engine === 'sqlite' && type === 'TEXT')) return options
   options.push('literal')
@@ -311,10 +329,49 @@ function columnDefinition(engine: string, field: Field, ids: Identifiers, adding
   return { sql: name + ' ' + sqlType + suffix, issue: '' }
 }
 
+function createCommentKind(engine: string) {
+  if (mysqlFamily.has(engine) || isOlap(engine) || ['clickhouse', 'hive', 'trino', 'iotdb'].includes(engine))
+    return 'COMMENT'
+  if (engine === 'iris') return '%DESCRIPTION'
+  if (engine === 'sqlserver') return 'extended'
+  if (pgFamily.has(engine) || ['cockroachdb', 'vastbase', 'db2', 'h2', 'duckdb', 'oracle', 'dm', 'yashandb', 'gbase', 'shenzhou'].includes(engine))
+    return 'separate'
+  return 'note'
+}
+
+function createCommentIssue(engine: string, text: string) {
+  if (/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/u.test(text)) return '字段备注不能含换行或控制字符'
+  if (engine === 'hive' && text.includes('${')) return 'Hive 字段备注不能包含变量替换表达式'
+  if ((mysqlFamily.has(engine) || isDolphin(engine) || isOlap(engine)) && text.includes('\\'))
+    return '当前兼容模式下字段备注不能包含反斜杠'
+  if (mysqlFamily.has(engine) && Array.from(text).length > 1024) return '字段备注不能超过 1024 个字符'
+  return ''
+}
+
+function commentLiteral(engine: string, text: string) {
+  // Doris and Hive do not round-trip SQL's doubled apostrophe in column metadata.
+  if (engine === 'hive' || isOlap(engine)) return "'" + text.replaceAll('\\', '\\\\').replaceAll("'", "\\'") + "'"
+  if (text.includes('\\')) {
+    if (engine === 'clickhouse') return sqlString(text.replaceAll('\\', '\\\\'))
+    if (pgFamily.has(engine) || ['vastbase', 'cockroachdb', 'duckdb'].includes(engine))
+      return 'E' + sqlString(text.replaceAll('\\', '\\\\'))
+  }
+  return sqlString(text)
+}
+
+export function createCommentNote(engine: string) {
+  switch (createCommentKind(tableDesignEngine(engine))) {
+    case 'note': return '此模板仅在 SQL 文本中保留备注，不写入字段元数据。'
+    case 'extended': return '字段备注使用 SQL Server 扩展属性，请核对架构后选择「运行脚本」。'
+    case 'separate': return '建表后会附加 COMMENT ON COLUMN 语句，请在编辑器中选择「运行脚本」以写入备注。'
+    default: return ''
+  }
+}
+
 // An invalid design never returns partially executable SQL. The component may
 // render a separate sample while the table name is still empty.
 export function buildTableDDL(target: Target, design: Design, ids: Identifiers): DesignResult {
-  const engine = target.engine.toLowerCase()
+  const engine = tableDesignEngine(target.engine)
   const { fields, model } = design
   const fail = (issue: string, fieldId?: number) => ({ issue, fieldId, sql: '' })
   const tableIssue = identifierIssue(engine, design.name)
@@ -324,6 +381,14 @@ export function buildTableDDL(target: Target, design: Design, ids: Identifiers):
   if ([target.catalog, target.schema].some(value => value && /[\u0000-\u001f\u007f\\]/u.test(value)))
     return fail('当前库或模式名称含特殊字符，请在查询编辑器中手动核对')
   if (!fields.length) return fail('请至少添加一个字段')
+  if (engine === 'tdengine') {
+    if (fields[0].type !== 'TIMESTAMP') return fail('TDengine 首列必须是 TIMESTAMP', fields[0].id)
+    if (fields.length < 2) return fail('TDengine 普通表至少需要一个时间戳和一个数据列')
+  }
+  const object = { catalog: target.catalog, schema: target.schema, name: design.name }
+  const table = ids.qualified(engine, object)
+  const commentKind = createCommentKind(engine)
+  const comments: string[] = []
   const seen = new Set<string>()
   const definitions: string[] = []
   const keyFields = fields.filter(f => f.key)
@@ -335,6 +400,8 @@ export function buildTableDDL(target: Target, design: Design, ids: Identifiers):
     const problem = (message: string) => fail(`第 ${index + 1} 列 · ${message}`, field.id)
     const badName = identifierIssue(engine, name)
     if (badName) return problem(badName)
+    if (engine === 'iotdb' && name.toLowerCase() === 'time') return problem('time 已由 IoTDB 自动创建，请使用其他字段名')
+    if ((engine === 'iotdb' || engine === 'tdengine') && !field.nullable) return problem('此时序表模板不生成非空约束')
     const folded = name.normalize('NFC').toLowerCase()
     if (seen.has(folded)) return problem('字段名称重复')
     seen.add(folded)
@@ -348,6 +415,23 @@ export function buildTableDDL(target: Target, design: Design, ids: Identifiers):
       identity = true
     }
     definitions.push(definition.sql)
+    const { comment } = field
+    if (!comment?.trim()) continue
+    const issue = createCommentIssue(engine, comment)
+    if (issue) return problem(issue)
+    if (commentKind === 'note') {
+      // Neutralize both delimiters, including overlapping and nested pairs.
+      definitions[index] += ' /* ' + comment.replace(/\/(?=\*)|\*(?=\/)/gu, '$& ') + ' */'
+    } else if (commentKind === 'extended') {
+      if (!target.schema) return problem('请先选择 SQL Server 表架构以写入字段备注')
+      const result = sqlServerComment(object, ids, comment, '', name)
+      if (result.issue) return problem(result.issue)
+      comments.push(result.sql)
+    } else if (commentKind === 'separate') {
+      comments.push('COMMENT ON COLUMN ' + table + '.' + ident(field) + ' IS ' + commentLiteral(engine, comment) + ';')
+    } else {
+      definitions[index] += ' ' + commentKind + ' ' + commentLiteral(engine, comment)
+    }
   }
 
   const keys = keyFields.map(ident).join(', ')
@@ -382,8 +466,8 @@ export function buildTableDDL(target: Target, design: Design, ids: Identifiers):
   } else if (keys && !(engine === 'sqlite' && identity)) {
     definitions.push(`PRIMARY KEY (${keys})`)
   }
-  const table = ids.qualified(engine, { catalog: target.catalog, schema: target.schema, name: design.name })
-  return { sql: `CREATE TABLE ${table} (\n  ${definitions.join(',\n  ')}\n)${storage};`, issue: '' }
+  const create = `CREATE TABLE ${table} (\n  ${definitions.join(',\n  ')}\n)${storage};`
+  return { sql: [create, ...comments].join('\n'), issue: '' }
 }
 
 export type ChangeTarget = {
@@ -593,7 +677,7 @@ const statement = (sql: string): DesignResult => ({ issue: '', sql: sql + ';' })
 
 // SQL Server's system procedures resolve @objname inside the database in
 // which the procedure runs. Qualify both the procedure and the object.
-function sqlServerProcedure(table: DBObject, ids: Identifiers, name: string) {
+function sqlServerProcedure(table: Pick<DBObject, 'catalog'>, ids: Identifiers, name: string) {
   return 'EXEC ' + (table.catalog ? ids.quote('sqlserver', table.catalog) + '.' : '') + 'sys.' + name
 }
 function sqlServerRename(table: DBObject, ids: Identifiers, to: string, column?: string) {
@@ -602,26 +686,29 @@ function sqlServerRename(table: DBObject, ids: Identifiers, to: string, column?:
     ' @objname=N' + sqlString(from) + ', @newname=N' + sqlString(to) + ", @objtype=N'" + (column ? 'COLUMN' : 'OBJECT') + "'")
 }
 
+function sqlServerComment(table: Pick<DBObject, 'catalog' | 'schema' | 'name'>, ids: Identifiers,
+    comment: string, previous: string, columnName?: string) {
+  if (comment.length > 3750) return invalid('SQL Server 扩展属性不能超过 7500 字节')
+  const action = !comment ? 'drop' : previous ? 'update' : 'add'
+  return statement(sqlServerProcedure(table, ids, 'sp_' + action + 'extendedproperty') +
+    " @name=N'MS_Description'" + (comment ? ', @value=N' + sqlString(comment) : '') +
+    ",\n  @level0type=N'SCHEMA', @level0name=N" + sqlString(table.schema) +
+    ",\n  @level1type=N'TABLE', @level1name=N" + sqlString(table.name) +
+    (columnName ? ",\n  @level2type=N'COLUMN', @level2name=N" + sqlString(columnName) : ''))
+}
+
 function changeComment(target: ChangeTarget, ids: Identifiers, comment: string, column?: Column) {
   const { engine, table } = target
   const previous = (column ?? table).comment || ''
   if (previous === comment) return invalid('注释尚未更改')
   if (/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f\\]/u.test(comment)) return invalid('注释不能含控制字符或反斜杠')
+  if (engine === 'sqlserver') return sqlServerComment(table, ids, comment, previous, column?.name)
   const value = sqlString(comment)
   const name = ids.qualified(engine, table)
   const col = column && ids.quote(engine, column.name)
   if (isOlap(engine)) {
     const clause = col ? 'MODIFY COLUMN ' + col + ' COMMENT ' : engine === 'doris' ? 'MODIFY COMMENT ' : 'COMMENT = '
     return statement('ALTER TABLE ' + name + ' ' + clause + value)
-  }
-  if (engine === 'sqlserver') {
-    if (comment.length > 3750) return invalid('SQL Server 扩展属性不能超过 7500 字节')
-    const action = !comment ? 'drop' : previous ? 'update' : 'add'
-    return statement(sqlServerProcedure(table, ids, 'sp_' + action + 'extendedproperty') +
-      " @name=N'MS_Description'" + (comment ? ', @value=N' + value : '') +
-      ",\n  @level0type=N'SCHEMA', @level0name=N" + sqlString(table.schema) +
-      ",\n  @level1type=N'TABLE', @level1name=N" + sqlString(table.name) +
-      (column ? ",\n  @level2type=N'COLUMN', @level2name=N" + sqlString(column.name) : ''))
   }
   if (mysqlFamily.has(engine)) {
     if (Array.from(comment).length > (column ? 1024 : 2048)) return invalid('注释超过数据库允许的长度')

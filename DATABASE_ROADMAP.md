@@ -31,9 +31,9 @@
 - [x] 为项目配置开发、测试、预发布、生产等环境，支持关联连接、比对、发布前校验。
 - [x] 数据库流水线组件先提供只读校验和可审查变更，限定独立授权、凭证和执行目标。保留执行状态、校验结果、发布与监控时间线。
 
-## 第五阶段 · 智能辅助与专用数据模型
+## 第五阶段 · SQLAI助手与专用数据模型
 
-- [x] 选择模型服务，按需发送选定元数据，生成、解释、优化 SQL 并回到编辑器审核。默认不上传数据，不自动运行。
+- [x] 在右侧栏切换模型，按需引用表和 SQL，连续追问和恢复历史会话。支持业务分析、生成建表语句、解释、优化和审查等场景。只在用户请求时发送，生成的 SQL 不自动运行。
 - [x] 展示字段上下游依赖及证据，区分显式约束、已解析定义、脚本推断和未解析对象。
 - [x] 新增 Qdrant、Milvus、Neo4j、崖山 YashanDB、瀚高 HighGo，按对应数据模型支持集合、向量检索、图查询或厂商 JDBC。
 
@@ -55,7 +55,7 @@
 | 二 | 已完成 | [执行计划与实库验证](docs/database/phase-2.md) · [结构对比](docs/database/schema-compare.md) · [数据对比](docs/database/data-compare.md) · [关系图](docs/database/relations.md) |
 | 三 | 已完成 | [实测记录](docs/database/phase-3.md) · [监控](docs/database/instance-monitor.md) · [备份](docs/database/backup.md) · [迁移](docs/database/migration.md) · [大脚本](docs/database/sql-files.md) · [文件快查](docs/database/file-query.md) · [时序库](docs/database/timeseries.md) |
 | 四 | 已完成 | [项目环境与实测](docs/database/phase-4.md) · [Kafka 和 RocketMQ](docs/database/middleware-mq.md) · [Nacos 和 RabbitMQ](docs/database/middleware-http.md) · [流水线校验](docs/database/pipeline.md) |
-| 五 | 已完成 | [实测与厂商驱动](docs/database/phase-5.md) · [SQL 辅助](docs/database/assistant.md) · [字段血缘](docs/database/lineage.md) · [向量检索](docs/database/vector.md) · [图查询](docs/database/graph.md) |
+| 五 | 已完成 | [实测与厂商驱动](docs/database/phase-5.md) · [SQLAI助手](docs/database/assistant.md) · [字段血缘](docs/database/lineage.md) · [向量检索](docs/database/vector.md) · [图查询](docs/database/graph.md) |
 
 本轮新增 11 种数据库和 4 种中间件。目前数据库选择器提供 30 种 JDBC 产品（63 个版本选项）、9 种内置客户端和通用 JDBC。中间件有单独入口。实测环境及复测条件见 [Kiri 复验](docs/database/kiri.md)。
 

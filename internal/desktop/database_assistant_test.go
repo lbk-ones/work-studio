@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"work-studio/internal/studio"
+	p "work-studio/pkg/agentprotocol"
 )
 
 // Exercise the desktop entry points with the actual vault, settings DB and
@@ -66,6 +67,31 @@ func TestDatabaseAssistantDesktop(t *testing.T) {
 	}
 	if sent := <-posted; sent != preview.Payload {
 		t.Fatal("outbound content differs from preview")
+	}
+	profile, err := svc.DatabaseSave(ctx, studio.DatabaseSettings{Profile: studio.DatabaseProfile{
+		AgentID: "local", Engine: "postgresql", DriverID: "postgresql@42.7.15", Name: p.ID(), Host: "localhost", Port: 5432, User: "local",
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	scope := studio.DatabaseAssistantScope{ProfileID: profile.ID, Engine: "postgresql", Schema: "do-not-forward", Revision: cfg.Revision}
+	chat, err := svc.DatabaseAssistantChat(ctx, studio.DatabaseAssistantChatRequest{RequestID: p.ID(), Scope: scope, Input: in})
+	if err != nil || !chat.Saved || chat.Turn.ContextTurns != 0 || requests.Load() != 2 {
+		t.Fatal("single-step chat", err)
+	}
+	if sent := <-posted; strings.Contains(sent, "do-not-forward") || strings.Contains(sent, profile.ID) {
+		t.Fatal("leaked local fields in chat")
+	}
+	history, err := svc.DatabaseAssistantThreads(ctx, scope)
+	if err != nil || len(history) != 1 || history[0].ID != chat.ThreadID {
+		t.Fatal("list conversations", err)
+	}
+	thread, err := svc.DatabaseAssistantOpenThread(ctx, scope, chat.ThreadID)
+	if err != nil || len(thread.Turns) != 1 || thread.Turns[0].Answer != result {
+		t.Fatal("read conversation", err)
+	}
+	if err = svc.DatabaseAssistantDeleteThread(ctx, scope, thread.ID, thread.Version); err != nil || requests.Load() != 2 {
+		t.Fatal("history operations must stay local", err)
 	}
 	if err = svc.DatabaseAssistantClear(ctx, cfg.Revision); err != nil {
 		t.Fatal(err)

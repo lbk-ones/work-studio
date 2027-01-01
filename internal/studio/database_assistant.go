@@ -3,24 +3,22 @@ package studio
 import (
 	"context"
 	"crypto/sha256"
-	"encoding/base64"
-	"encoding/json"
 	"errors"
 	"regexp"
 	"strings"
 	"sync"
 	"time"
-
-	"github.com/gogf/gf/v2/database/gdb"
+	"unicode/utf8"
 )
 
-// Only configuration is persistent. Tickets are short-lived and store a
-// digest, never a copy of the question, selection, schema or reply.
+// The legacy preview API keeps only short-lived digests. Chat requests use
+// a single call and save completed turns separately in local encrypted storage.
 type databaseAssistant struct {
 	mu       sync.Mutex
 	closed   bool
 	previews map[string]assistantApproval
 	running  map[string]context.CancelFunc
+	writing  map[string]bool
 	wg       sync.WaitGroup
 }
 type assistantApproval struct {
@@ -30,15 +28,28 @@ type assistantApproval struct {
 }
 
 type DatabaseAssistantConfig struct {
-	Revision    string `json:"revision"`
-	Endpoint    string `json:"endpoint"`
-	Model       string `json:"model"`
-	Timeout     int    `json:"timeout"`
-	HasKey      bool   `json:"hasKey"`
-	Unavailable bool   `json:"unavailable"`
+	Revision    string                     `json:"revision"`
+	ID          string                     `json:"id"`
+	Name        string                     `json:"name"`
+	Endpoint    string                     `json:"endpoint"`
+	Model       string                     `json:"model"`
+	Timeout     int                        `json:"timeout"`
+	HasKey      bool                       `json:"hasKey"`
+	Unavailable bool                       `json:"unavailable"`
+	Profiles    []DatabaseAssistantProfile `json:"profiles"`
+}
+type DatabaseAssistantProfile struct {
+	ID       string `json:"id"`
+	Name     string `json:"name"`
+	Endpoint string `json:"endpoint"`
+	Model    string `json:"model"`
+	Timeout  int    `json:"timeout"`
+	HasKey   bool   `json:"hasKey"`
 }
 type DatabaseAssistantSettings struct {
 	Revision string `json:"revision"`
+	Name     string `json:"name,omitempty"`
+	Create   bool   `json:"create,omitempty"`
 	Endpoint string `json:"endpoint"`
 	Model    string `json:"model"`
 	Timeout  int    `json:"timeout"`
@@ -79,21 +90,18 @@ const (
 )
 
 var (
-	errAssistantConfig    = errors.New("无法读取模型设置，请检查本机密钥或重新保存")
-	errAssistantStorage   = errors.New("无法保存模型设置，请检查本地存储")
-	errAssistantChanged   = errors.New("模型设置已变化，请重新加载设置并预览")
-	errAssistantApproval  = errors.New("未确认、内容已变化或预览已失效，请重新预览")
-	errAssistantBusy      = errors.New("请先等待其他模型请求结束或取消请求")
-	errAssistantCancelled = errors.New("模型请求已取消")
-	errAssistantTimeout   = errors.New("模型请求超时")
-	errAssistantClosed    = errors.New("应用正在关闭")
-	assistantModel        = regexp.MustCompile("^[A-Za-z0-9][A-Za-z0-9_.:/-]{0,127}$")
-	assistantKey          = regexp.MustCompile("^[A-Za-z0-9._+/\x7e=:-]+$")
+	errAssistantConfig     = errors.New("无法读取模型设置，请检查本机密钥或重新保存")
+	errAssistantStorage    = errors.New("无法保存模型设置，请检查本地存储")
+	errAssistantChanged    = errors.New("模型设置已变化，请重新加载设置")
+	errAssistantApproval   = errors.New("未确认、内容已变化或预览已失效，请重新预览")
+	errAssistantBusy       = errors.New("请先等待其他模型请求结束或取消请求")
+	errAssistantCancelled  = errors.New("模型请求已取消")
+	errAssistantTimeout    = errors.New("模型请求超时")
+	errAssistantClosed     = errors.New("应用正在关闭")
+	errAssistantKeyVisible = errors.New("请勿将密钥填入配置名称、服务地址或模型标识")
+	assistantModel         = regexp.MustCompile("^[A-Za-z0-9][A-Za-z0-9_.:/-]{0,127}$")
+	assistantKey           = regexp.MustCompile("^[A-Za-z0-9._+/\x7e=:-]+$")
 )
-
-func (in DatabaseAssistantSettings) public() DatabaseAssistantConfig {
-	return DatabaseAssistantConfig{Revision: in.Revision, Endpoint: in.Endpoint, Model: in.Model, Timeout: in.Timeout, HasKey: in.APIKey != ""}
-}
 
 func (in DatabaseAssistantSettings) validate() error {
 	if _, err := assistantURL(in.Endpoint); err != nil {
@@ -102,6 +110,9 @@ func (in DatabaseAssistantSettings) validate() error {
 	if !assistantModel.MatchString(in.Model) || assistantSensitive(in.Model) {
 		return errors.New("请填写有效的模型标识，最多 128 个字符")
 	}
+	if utf8.RuneCountInString(in.Name) > 64 || !assistantCleanText(in.Name) || strings.ContainsAny(in.Name, "\r\n\t") || assistantSensitive(in.Name) {
+		return errors.New("请填写有效的配置名称，最多 64 个字符")
+	}
 	if in.Timeout < 5 || in.Timeout > 180 {
 		return errors.New("超时时间应为 5 到 180 秒")
 	}
@@ -109,141 +120,10 @@ func (in DatabaseAssistantSettings) validate() error {
 		if len(in.APIKey) > 4096 || !assistantKey.MatchString(in.APIKey) {
 			return errors.New("密钥格式无效，请填写 Bearer 密钥本身，不带前缀或空白")
 		}
-		if strings.Contains(in.Endpoint, in.APIKey) || strings.Contains(in.Model, in.APIKey) {
-			return errors.New("请勿将密钥填入服务地址或模型标识")
+		if strings.Contains(in.Endpoint, in.APIKey) || strings.Contains(in.Model, in.APIKey) || strings.Contains(in.Name, in.APIKey) {
+			return errAssistantKeyVisible
 		}
 	}
-	return nil
-}
-
-func (s *Studio) readAssistant(ctx context.Context) (DatabaseAssistantSettings, error) {
-	record, err := s.db.GetOne(ctx, "SELECT revision,secret FROM database_assistant WHERE id=1")
-	if err != nil {
-		return DatabaseAssistantSettings{}, errAssistantConfig
-	}
-	if record.IsEmpty() {
-		return DatabaseAssistantSettings{Timeout: assistantDefaultTimeout}, nil
-	}
-	revision := record["revision"].String()
-	unavailable := DatabaseAssistantSettings{Revision: revision}
-	stored := record["secret"].String()
-	if !validID(revision) || len(stored) > 32768 {
-		return unavailable, errAssistantConfig
-	}
-	sealed, err := base64.StdEncoding.DecodeString(stored)
-	if err != nil {
-		return unavailable, errAssistantConfig
-	}
-	plain, err := s.openSecret("database-assistant:"+revision, sealed)
-	if err != nil {
-		return unavailable, errAssistantConfig
-	}
-	defer clear(plain)
-	var settings DatabaseAssistantSettings
-	if json.Unmarshal(plain, &settings) != nil || settings.Revision != revision || settings.validate() != nil {
-		return unavailable, errAssistantConfig
-	}
-	return settings, nil
-}
-
-func (s *Studio) DatabaseAssistantConfig(ctx context.Context) (DatabaseAssistantConfig, error) {
-	a := &s.assistant
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	if a.closed {
-		return DatabaseAssistantConfig{}, errAssistantClosed
-	}
-	current, err := s.readAssistant(ctx)
-	if err != nil && validID(current.Revision) {
-		// The workspace may have been moved to a different machine. A user
-		// can clear or replace this unreadable revision, never reuse its key.
-		return DatabaseAssistantConfig{Revision: current.Revision, Timeout: assistantDefaultTimeout, Unavailable: true}, nil
-	}
-	return current.public(), err
-}
-
-func (s *Studio) DatabaseAssistantSave(ctx context.Context, in DatabaseAssistantSettings) (DatabaseAssistantConfig, error) {
-	a := &s.assistant
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	if a.closed {
-		return DatabaseAssistantConfig{}, errAssistantClosed
-	}
-	if len(a.running) > 0 {
-		return DatabaseAssistantConfig{}, errAssistantBusy
-	}
-	old, err := s.readAssistant(ctx)
-	if err != nil && (!validID(old.Revision) || in.KeepKey) {
-		return DatabaseAssistantConfig{}, errAssistantConfig
-	}
-	if old.Revision != in.Revision {
-		return DatabaseAssistantConfig{}, errAssistantChanged
-	}
-	in.Endpoint = strings.TrimSpace(in.Endpoint)
-	in.Model = strings.TrimSpace(in.Model)
-	if in.KeepKey {
-		if old.APIKey == "" || in.APIKey != "" || old.Endpoint != in.Endpoint {
-			return DatabaseAssistantConfig{}, errors.New("变更服务地址后请重新输入密钥，或明确选择不使用密钥")
-		}
-		in.APIKey = old.APIKey
-		in.KeepKey = false
-	}
-	if err := in.validate(); err != nil {
-		return DatabaseAssistantConfig{}, err
-	}
-	in.Revision = id()
-	err = s.db.Transaction(ctx, func(_ context.Context, tx gdb.TX) error {
-		plain, err := json.Marshal(in)
-		if err != nil {
-			return errAssistantStorage
-		}
-		defer clear(plain)
-		sealed, err := s.sealSecret("database-assistant:"+in.Revision, plain)
-		if err != nil {
-			return errAssistantStorage
-		}
-		res, err := tx.Exec(`INSERT INTO database_assistant(id,revision,secret)
-            SELECT 1,?,? WHERE COALESCE((SELECT revision FROM database_assistant WHERE id=1),'')=?
-            ON CONFLICT(id) DO UPDATE SET revision=excluded.revision,secret=excluded.secret`, in.Revision, base64.StdEncoding.EncodeToString(sealed), old.Revision)
-		if err != nil {
-			return errAssistantStorage
-		}
-		if n, err := res.RowsAffected(); err != nil || n != 1 {
-			return errAssistantChanged
-		}
-		return nil
-	})
-	if err != nil {
-		if errors.Is(err, errAssistantChanged) {
-			return DatabaseAssistantConfig{}, errAssistantChanged
-		}
-		return DatabaseAssistantConfig{}, errAssistantStorage
-	}
-	clear(a.previews)
-	return in.public(), nil
-}
-
-func (s *Studio) DatabaseAssistantClear(ctx context.Context, revision string) error {
-	a := &s.assistant
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	if a.closed {
-		return errAssistantClosed
-	}
-	if len(a.running) > 0 {
-		return errAssistantBusy
-	}
-	if !validID(revision) {
-		return errAssistantChanged
-	}
-	result, err := s.db.Exec(ctx, "DELETE FROM database_assistant WHERE id=1 AND revision=?", revision)
-	if err != nil {
-		return errAssistantStorage
-	}
-	if n, err := result.RowsAffected(); err != nil || n != 1 {
-		return errAssistantChanged
-	}
-	clear(a.previews)
 	return nil
 }
 

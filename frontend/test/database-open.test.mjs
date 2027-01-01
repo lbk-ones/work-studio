@@ -26,6 +26,7 @@ async function workbench(t, engine = 'mysql') {
   }
   const placeholder = 'export default () => null'
   const View = await databaseComponent(t, '../views/AgentDatabase', {
+    'element-plus': 'export const ElPopover={inheritAttrs:false, render(){return [this.$slots.reference(),this.$slots.default()]}}',
     'vue-router': 'export const useRoute=()=>({path:"/agent-database",query:{}})',
     '../studio': 'export const api=globalThis.openTest, useStudio=()=>api, errorText=e=>e.message',
     '../windowControls': 'export const workspaceExpanded=false, titleDoubleClick=()=>{}',
@@ -64,6 +65,42 @@ async function workbench(t, engine = 'mysql') {
   const hide = async () => { active.value = false; await nextTick() }
   return { env, ui, open, sessions, panel, expire, hide, listeners, closes, notices, reads }
 }
+
+test('the database header manages independent font sizes and resets one or both without opening a connection', async t => {
+  const previous = Object.getOwnPropertyDescriptor(globalThis, 'localStorage')
+  const storage = new Map([['work-studio.sql.font-size', '17']])
+  Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: {
+    getItem: key => storage.get(key), setItem: (key, value) => storage.set(key, value),
+  } })
+  t.after(() => { if (previous) Object.defineProperty(globalThis, 'localStorage', previous); else delete globalThis.localStorage })
+  const { ui, sessions } = await workbench(t)
+  const control = label => ui.all().find(node => node.props['aria-label'] === label).props
+  const browser = () => control('对象浏览器字号')
+  const editor = () => control('SQL 编辑器字号')
+  const css = () => ui.find('database-studio').props.style['--db-browser-font-size']
+  const reset = () => control('全部恢复默认字号')
+  assert.ok(control('数据库字号设置'))
+  assert.deepEqual([browser().modelValue, editor().modelValue, css()], [12, 17, '12px'])
+  browser()['onUpdate:modelValue'](20)
+  editor()['onUpdate:modelValue'](23)
+  await nextTick()
+  assert.deepEqual([css(), editor().modelValue], ['20px', 23])
+  assert.equal(storage.get('work-studio.database.browser.font-size'), '20')
+  assert.equal(storage.get('work-studio.sql.font-size'), '23')
+  control('恢复对象浏览器默认字号').onClick()
+  await nextTick()
+  assert.deepEqual([css(), editor().modelValue], ['12px', 23])
+  assert.ok(control('恢复对象浏览器默认字号').disabled)
+  browser()['onUpdate:modelValue'](16)
+  await nextTick()
+  reset().onClick()
+  await nextTick()
+  assert.deepEqual([browser().modelValue, editor().modelValue, css()], [12, 13, '12px'])
+  assert.equal(storage.get('work-studio.database.browser.font-size'), '12')
+  assert.equal(storage.get('work-studio.sql.font-size'), '13')
+  assert.ok(reset().disabled)
+  assert.equal(sessions().length, 0)
+})
 
 test('changing or clearing the database or changing drivers drops both remembered scopes only for that profile', async t => {
   const storage = new Map()

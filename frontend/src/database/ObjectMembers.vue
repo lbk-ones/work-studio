@@ -104,12 +104,12 @@ watch([() => props.revision, () => props.busy], ([revision, busy]) => {
 <style scoped>
 .members { margin: 0 3px 4px 33px; padding-left: 5px; border-left: 1px solid var(--line); }
 .member-status, .member-group { display: flex; align-items: center; gap: 4px; }
-.member-status, .members small { color: var(--muted); font-size: 11px; }
+.member-status, .members small { color: var(--muted); font-size: var(--object-caption-size, 11px); }
 .member-status span { flex: 1; overflow-wrap: anywhere; }
 .member-status [role=alert] { color: #9c2942; }
 .member-status .db-btn { height: 22px; padding: 3px; }
-.member-group, .member-item { background: transparent; width: 100%; height: 24px; text-align: left; border: 0;
-  color: #454b68; font-size: 12px; cursor: pointer; border-radius: 4px; padding: 0 3px; }
+.member-group, .member-item { background: transparent; width: 100%; min-height: max(24px, 1.55em); text-align: left; border: 0;
+  color: #454b68; cursor: pointer; border-radius: 4px; padding: 0 3px; }
 .member-group[aria-expanded=true] svg { transform: rotate(90deg); }
 .member-item { display: block; padding-left: 18px; }
 .member-group:hover, .member-item:hover { background: #eff1f9; }

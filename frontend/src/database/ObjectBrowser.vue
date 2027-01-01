@@ -149,7 +149,7 @@ function preview(event: Event, item: DBObject) {
   const box = (event.currentTarget as HTMLElement).getBoundingClientRect()
   hover.value = {
     item, left: Math.max(8, Math.min(box.right + 8, window.innerWidth - 330)),
-    top: Math.max(8, Math.min(box.top, window.innerHeight - 144)),
+    top: box.top,
   }
 }
 const isRelation = computed(() => selected.value && !!directory(selected.value))
@@ -710,19 +710,21 @@ onBeforeUnmount(() => {
   <aside class="db-objects" aria-label="对象浏览器">
     <div class="object-top">
       <div class="object-head">
-        <ListTree :size="15" /><b class="truncate">对象浏览器</b>
-        <el-button title="折叠所有文件夹" aria-label="折叠所有文件夹" text
-          :disabled="!canCollapse" @click="collapseAll"><FoldVertical :size="14" /></el-button>
-        <el-button v-if="!native" title="定位当前结果表" aria-label="定位当前结果表" text
-          :disabled="!canLocate || disabled || busy" @click="emit('locate')"><LocateFixed :size="14" /></el-button>
-        <el-button v-if="!native && !session.connection.readOnly && !session.profile.readOnly" title="新建表，生成 SQL 预览" aria-label="新建表" text :disabled="disabled || (!!parent && !nameOf(scope))" @click="designing = true">
-          <TableProperties :size="14" />
-        </el-button>
-        <el-button v-if="createFolder" class="create-top" text :title="createLabel" :aria-label="createLabel"
-          :disabled="disabled || busy || createFolder.loading" @click="startCreate(createFolder)"><Plus :size="15" /></el-button>
-        <el-button title="刷新对象和结构缓存" aria-label="刷新对象" text :disabled="busy || loading" @click="emit('refresh')">
-          <LoaderCircle v-if="loading" class="db-spin" :size="14" /><RefreshCw v-else :size="14" />
-        </el-button>
+        <div class="object-heading"><ListTree :size="15" /><b>对象浏览器</b></div>
+        <div class="object-tools">
+          <el-button title="折叠所有文件夹" aria-label="折叠所有文件夹" text
+            :disabled="!canCollapse" @click="collapseAll"><FoldVertical :size="14" /></el-button>
+          <el-button v-if="!native" title="定位当前结果表" aria-label="定位当前结果表" text
+            :disabled="!canLocate || disabled || busy" @click="emit('locate')"><LocateFixed :size="14" /></el-button>
+          <el-button v-if="!native && !session.connection.readOnly && !session.profile.readOnly" title="新建表，生成 SQL 预览" aria-label="新建表" text :disabled="disabled || (!!parent && !nameOf(scope))" @click="designing = true">
+            <TableProperties :size="14" />
+          </el-button>
+          <el-button v-if="createFolder" class="create-top" text :title="createLabel" :aria-label="createLabel"
+            :disabled="disabled || busy || createFolder.loading" @click="startCreate(createFolder)"><Plus :size="15" /></el-button>
+          <el-button title="刷新对象和结构缓存" aria-label="刷新对象" text :disabled="busy || loading" @click="emit('refresh')">
+            <LoaderCircle v-if="loading" class="db-spin" :size="14" /><RefreshCw v-else :size="14" />
+          </el-button>
+        </div>
       </div>
       <el-input v-model="search" aria-label="搜索对象" placeholder="搜索对象，展开分类查看" :disabled="disabled" clearable @keydown.enter="loadOpen">
         <template #prefix><Search :size="13" /></template>
@@ -739,7 +741,7 @@ onBeforeUnmount(() => {
         <small v-if="session.connection.product && !connectionName.toLowerCase().includes(session.connection.product.toLowerCase())"
           class="truncate">{{ session.connection.product }}</small>
       </button>
-      <ScopePicker v-if="!parent && primary?.field" :key="session.connection.sessionId" multiple :model-value="chosen"
+      <ScopePicker v-if="!parent && primary?.field" :key="session.connection.sessionId" browser multiple :model-value="chosen"
         :action="primary.field === 'catalog' ? 'catalogs' : 'schemas'" :label="scopeLabel"
         :catalog="primary.field === 'schema' ? scope.catalog : undefined" :request="request"
         :revision="revision" :disabled="busy || disabled" @update:model-value="chooseScopes" />
@@ -769,7 +771,7 @@ onBeforeUnmount(() => {
                 <div class="folder-trigger">
                   <button class="folder" :aria-expanded="folder.open" title="单击展开或收起，右键查看更多操作" @click="toggle(folder)">
                     <ChevronRight :size="13" class="caret" /><component :is="folder.open ? FolderOpen : Folder" :size="15" />
-                    {{ folder.label }}<span v-if="folder.global" class="folder-scope">{{ folder.global === 'server' ? '管理' : '存储' }}</span>
+                    <span class="truncate">{{ folder.label }}</span><span v-if="folder.global" class="folder-scope">{{ folder.global === 'server' ? '管理' : '存储' }}</span>
                     <small v-if="folder.loaded">{{ isKeyFolder(folder) ? folder.entries.length : folder.end }}{{ folder.more ? '+' : '' }}</small>
                   </button>
                   <el-button v-if="folder.kind === createKind" class="db-btn create-object" :title="createLabel"
@@ -882,7 +884,7 @@ onBeforeUnmount(() => {
         </NamespaceBranch>
       </div>
     </div>
-    <div v-if="hover" role="tooltip" class="object-preview" :style="{ left: hover.left + 'px', top: hover.top + 'px' }">
+    <div v-if="hover" role="tooltip" class="object-preview" :style="{ left: hover.left + 'px', '--row-top': hover.top + 'px' }">
       <strong>{{ routine(hover.item) ? rowLabel(hover.item) : hover.item.comment?.trim() || hover.item.name }}</strong>
       <small>{{ hover.item.type }} · {{ native ? hover.item.name : qualified(engine, hover.item) }}</small>
     </div>
@@ -914,38 +916,42 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
-.db-objects { min-width: 0; min-height: 0; display: flex; flex-direction: column; background: #fbfcff; }
-.object-top { padding: 4px 10px 10px; display: grid; gap: 7px; }
+.db-objects { min-width: 0; min-height: 0; display: flex; flex-direction: column; background: #fbfcff;
+  font-size: var(--db-browser-font-size, 12px);
+  --object-caption-size: max(10px, calc(var(--db-browser-font-size, 12px) - 1px)); }
+.object-top { padding: 4px 10px 10px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 7px; }
+.object-top .ep-input { font-size: inherit; }
 .object-head, .object-row, .objects-count, .object-identity { display: flex; align-items: center; gap: 6px; }
-.object-head { min-height: var(--ep-component-size); gap: 2px; color: #454b68; }
-.object-head b { margin-left: 4px; }
+.object-head { min-height: var(--ep-component-size); gap: 2px; color: #454b68; flex-wrap: wrap; justify-content: flex-end; }
+.object-heading { display: flex; align-items: center; gap: 6px; margin-right: auto; white-space: nowrap; }
+.object-tools { display: flex; gap: 2px; flex-wrap: wrap; }
 .object-head .ep-button, .object-identity .ep-button { width: var(--ep-component-size); margin: 0; padding: 0; color: #495577; }
 .object-head .create-top, .object-head .ep-button:hover, .object-identity .ep-button:hover { color: var(--accent-dark); }
-.object-head b, .object-identity b, .objects-count span { flex: 1; min-width: 0; }
+.object-identity b, .objects-count span { flex: 1; min-width: 0; }
 .connection-head { display: flex; align-items: center; gap: 5px; flex: none; padding: 4px 9px 2px 6px; border-top: 1px solid var(--line); }
-.connection-node { flex: 1; min-width: 0; display: flex; gap: 6px; align-items: center; height: 31px; padding: 0 5px;
+.connection-node { flex: 1; min-width: 0; display: flex; gap: 6px; align-items: center; min-height: max(31px, 1.65em); padding: 0 5px;
   border: 0; background: transparent; border-radius: 5px; color: #363d5b; cursor: pointer; }
 .connection-node:hover { background: #eff1f9; }
 .connection-node svg { color: #6254bb; flex: none; }
 .connection-node .caret { color: #7c86a2; }
 .connection-node[aria-expanded=true] .caret { transform: rotate(90deg); }
 .connection-children { margin-left: 11px; padding-left: 2px; border-left: 1px solid #e2e6f0; }
-.connection-node small, .folder-scope { color: var(--muted); font-size: 11px; font-weight: 400; }
-.scope-note { display: flex; align-items: center; gap: 5px; font-size: 11px; color: var(--muted); line-height: 1.4; overflow-wrap: anywhere; }
+.connection-node small, .folder-scope { color: var(--muted); font-size: var(--object-caption-size); font-weight: 400; }
+.scope-note { display: flex; align-items: center; gap: 5px; font-size: var(--object-caption-size); color: var(--muted); line-height: 1.4; overflow-wrap: anywhere; }
 .scope-note svg { flex: none; }
 .object-list { flex: 1; overflow-y: auto; scrollbar-gutter: stable; padding: 0 6px 2px; min-height: 0; }
 .server-tools { display: grid; padding: 3px 5px 6px; border-bottom: 1px solid var(--line); }
 .server-tools strong { display: flex; align-items: center; gap: 6px; padding: 6px; color: #454b68; }
 .server-tools strong svg { color: #268373; }
 .server-tools .db-btn { justify-content: space-between; padding-left: 25px; }
-.folder { display: flex; align-items: center; gap: 6px; width: 100%; border: 0; border-radius: 5px; background: transparent; color: #454b68; padding: 0 7px; height: 29px; font-weight: 600; }
+.folder { display: flex; align-items: center; gap: 6px; width: 100%; border: 0; border-radius: 5px; background: transparent; color: #454b68; padding: 0 7px; min-height: max(29px, 1.65em); font-weight: 600; }
 .folder:hover { background: #eff1f9; }
 .folder-menu, .folder-trigger { display: flex; align-items: center; width: 100%; min-width: 0; font-size: inherit; }
 .folder-trigger .folder { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; }
 .folder-trigger .refresh-folder { min-width: 22px; height: 23px; padding: 0 3px; color: #75809d; }
 .folder-trigger .refresh-folder:hover { color: var(--accent-dark); }
 .folder-trigger .create-object { min-width: 22px; height: 23px; padding: 0 3px; color: var(--accent-dark); }
-.folder svg { color: #8376cf; }
+.folder svg { color: #8376cf; flex: none; }
 .folder .caret { color: #7c86a2; }
 .folder[aria-expanded=true] .caret { transform: rotate(90deg); }
 .folder small { font-weight: 500; margin-left: auto; }
@@ -957,7 +963,7 @@ onBeforeUnmount(() => {
 .key-icon[data-type=set] { background: #fff0d7; color: #a46012; }
 .key-icon[data-type=zset] { background: #ffe3e9; color: #af3651; }
 .key-icon[data-type=stream] { background: #d9f2fa; color: #156680; }
-.object-row { padding: 0 3px 0 27px; height: 28px; border-radius: 5px; cursor: pointer; outline-offset: -2px; gap: 3px; }
+.object-row { padding: 0 3px 0 27px; min-height: max(28px, 1.65em); border-radius: 5px; cursor: pointer; outline-offset: -2px; gap: 3px; }
 .object-row[aria-level] { margin-left: min(calc(var(--key-depth) * 14px), 40%); }
 .object-row[aria-level] span { white-space: pre; }
 .key-prefix { padding: 0 8px 0 11px; color: #454b68; font-weight: 500; }
@@ -970,21 +976,22 @@ onBeforeUnmount(() => {
 .object-row[aria-selected=true] { color: #4b3db3; background: #eae7fd; box-shadow: inset 3px 0 var(--accent); font-weight: 600; }
 .object-row span { flex: 1; padding-left: 4px; }
 .object-preview { position: fixed; z-index: 20; pointer-events: none; max-width: min(320px, 92vw); padding: 9px 12px; color: #383758;
+  top: clamp(8px, var(--row-top), 100vh - 9.2em - 32px);
   background: white; border: 1px solid #dcdfef; border-radius: 7px; box-shadow: 0 4px 18px #27304d20; line-height: 1.55; overflow-wrap: anywhere; }
 .object-preview strong, .object-preview small { display: -webkit-box; -webkit-box-orient: vertical; overflow: hidden; }
 .object-preview strong { white-space: pre-line; font-weight: 600; -webkit-line-clamp: 4; }
-.object-preview small { margin-top: 3px; -webkit-line-clamp: 2; color: var(--muted); font: 11px/1.5 Consolas, monospace; }
+.object-preview small { margin-top: 3px; -webkit-line-clamp: 2; color: var(--muted); font: var(--object-caption-size)/1.5 Consolas, monospace; }
 .table-icon { color: #397cb7; }
 .view-icon { color: #27866f; }
 .object-row:not(:hover, :focus-within, [aria-selected=true]) .quick { display: none; }
-.objects-count { padding: 2px 8px 2px 12px; font-size: 11px; color: var(--muted); }
+.objects-count { padding: 2px 8px 2px 12px; font-size: var(--object-caption-size); color: var(--muted); }
 .objects-count, .selected-object, .object-tip { border-top: 1px solid var(--line); }
 .selected-object { padding: 7px 10px 10px; }
 .object-identity { gap: 1px; }
 .selected-object small { display: block; margin-top: 2px; }
 .object-actions { display: flex; gap: 4px; margin-top: 7px; }
 .object-actions .ep-button { flex: 1; padding-inline: 4px; margin: 0; }
-.object-tip { padding: 10px; text-align: center; font-size: 11px; }
-.browser-empty, .browser-error { padding: 13px 8px; font-size: 12px; text-align: center; color: var(--muted); }
+.object-tip { padding: 10px; text-align: center; font-size: var(--object-caption-size); }
+.browser-empty, .browser-error { padding: 13px 8px; text-align: center; color: var(--muted); }
 .browser-error { color: #9c2942; max-height: 96px; overflow: auto; overflow-wrap: anywhere; }
 </style>

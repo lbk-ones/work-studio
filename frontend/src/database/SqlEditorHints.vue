@@ -45,7 +45,7 @@ const shortcuts = computed(() => [
 
 <style scoped>
 .sql-hints {
-  position: absolute; inset: calc(16px + 1.72 * var(--sql-font-size)) 16px 8px calc(35px + 1.7 * var(--sql-font-size));
+  position: absolute; inset: calc(6px + 1.72 * var(--sql-font-size)) 16px 8px calc(35px + 1.7 * var(--sql-font-size));
   z-index: 1; pointer-events: none; user-select: none; overflow: hidden; container: sql-help / size;
   display: grid; place-items: center; color: #68738c; font-size: 12px; line-height: 1.4;
 }

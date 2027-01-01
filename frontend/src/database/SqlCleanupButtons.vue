@@ -44,18 +44,18 @@ function apply(action: SQLCleanup) {
 
 <style scoped>
 .sql-cleanup, button { display: inline-flex; align-items: center; flex: none; }
-.sql-cleanup { border: 1px solid #dce0ef; border-radius: 6px; background: #f6f7fc; padding: 1px; }
+.sql-cleanup { box-shadow: inset 0 0 0 1px #dce0ef; border-radius: 5px; background: #f6f7fc; }
 button {
-  height: 22px; gap: 4px; padding: 0 6px; border: 0; border-radius: 4px; background: transparent;
+  height: 24px; min-width: 24px; gap: 3px; padding: 0 4px; border: 0; border-radius: 4px; background: transparent;
   font-size: 12px; font-weight: 500; color: #4a536d; white-space: nowrap;
 }
+.sql-cleanup button :deep(> span) { gap: inherit; }
 .sql-cleanup button svg { flex: none; margin: 0; color: #6655bc; }
 button:hover:enabled, button:focus-visible { background: #ebe9fb; color: var(--accent-dark); }
 .clear:hover:enabled, .clear:focus-visible { background: #feecec; color: #ba313b; }
 .sql-cleanup .clear:hover:enabled svg { color: inherit; }
 button:disabled { opacity: .47; cursor: default; }
-@container (max-width: 1100px) {
+@container (max-width: 1280px) {
   .sql-cleanup span { display: none; }
-  button { padding-inline: 5px; }
 }
 </style>

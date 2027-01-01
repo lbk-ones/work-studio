@@ -849,7 +849,7 @@ watch(databaseActive, active => {
             :title="shortcutTitle('运行选中内容或当前语句', 'Enter')" @click="sqlEditor?.run()">
             <Play :size="13" fill="currentColor" />{{ position.selection ? '运行选区' : '运行' }}
           </el-button>
-          <el-button v-if="!native" class="db-btn" :disabled="busy || transactionLost || !tab.sql.trim()"
+          <el-button v-if="!native" class="db-btn run-script" :disabled="busy || transactionLost || !tab.sql.trim()"
             :title="shortcutTitle('按顺序执行整个脚本', 'Shift', 'Enter')" @click="sqlEditor?.run('script')">
             <Rows3 :size="14" />运行脚本
           </el-button>

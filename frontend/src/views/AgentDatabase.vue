@@ -18,6 +18,8 @@ import Modal from '../components/Modal.vue'
 import ClientSignature from '../components/ClientSignature.vue'
 import SessionTabs from '../database/SessionTabs.vue'
 import RefreshTasks from '../database/RefreshTasks.vue'
+import DatabaseFontSettings from '../database/DatabaseFontSettings.vue'
+import { browserFontSize } from '../database/sqlFont'
 import '../database/workbench.css'
 
 const ScriptLibrary = defineAsyncComponent(() => import('../database/ScriptLibrary.vue'))
@@ -266,12 +268,13 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="database-studio" :class="{ 'database-expanded': expanded }">
+  <div class="database-studio" :class="{ 'database-expanded': expanded }" :style="{ '--db-browser-font-size': browserFontSize + 'px' }">
     <header class="db-header" @dblclick="expanded && store.info?.platform !== 'darwin' && titleDoubleClick($event)">
       <button class="db-home" :class="{ selected: !current }" @click="current = ''" title="连接管理">
         <Database :size="17" />{{ local ? '本地数据库' : 'Agent 数据库' }}<span v-if="sessions.length">{{ sessions.length }}</span>
       </button>
       <SessionTabs v-model="current" :active="active" :sessions="sessions" :agent-name="agentName" @disconnect="disconnect" />
+      <DatabaseFontSettings v-if="active" />
       <el-button class="db-btn db-tools-trigger" title="数据库工具" aria-label="数据库工具" @click="showTools = true">
         <Wrench :size="15" /><span>工具</span>
       </el-button>

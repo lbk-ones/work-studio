@@ -1130,6 +1130,26 @@ test('SQL Server keeps each database schema selection separate and renders globa
   assert.equal(folders().filter(el => content(el).includes('角色')).length, 1)
 })
 
+test('only object browser pickers carry the browser font through the Element Plus portal', async t => {
+  mockStorage(t).set('work-studio.database.browser.font-size', '24')
+  const Picker = await databaseComponent(t, 'ScopePicker', {
+    '../studio': 'export const errorText = e => e.message',
+    'element-plus': `import { h } from 'vue'
+      export const ElPopover = {
+        props: ['popperStyle'],
+        render() { return h('menu', { style: this.popperStyle }, this.$slots.default()) }
+      }`,
+  })
+  const pickers = [{ browser: true }, { execution: { independent: false, loading: false } }, { listedOnly: true }]
+  const { all } = mountClient(t, () => pickers.map(props => h(Picker, {
+    modelValue: [], action: 'catalogs', label: '数据库', disabled: false, revision: 0,
+    request: () => assert.fail('font changes must not fetch metadata'), ...props,
+  })))
+  await settle()
+  assert.deepEqual(all().filter(el => el.type === 'menu').map(el => el.props.style?.['--db-browser-font-size']),
+    ['24px', undefined, undefined])
+})
+
 test('the picker keeps a draft across pages and only applies confirmed selections', async t => {
   const Picker = await databaseComponent(t, 'ScopePicker', {
     '../studio': 'export const errorText = e => e.message',

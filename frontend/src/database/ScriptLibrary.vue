@@ -177,9 +177,12 @@ section { grid-template-rows: auto minmax(0, 1fr) auto; grid-template-columns: m
 .name, .actions { display: flex; align-items: center; gap: 6px; }
 .name { container-type: inline-size; flex-wrap: wrap; }
 .name .script-name { flex: 1 1 120px; }
+.name > .ep-button { height: 24px; padding: 0 6px; font-size: 12px; }
+.name > .ep-button :deep(> span) { gap: 3px; }
 .actions span { flex: 1; text-align: left; overflow-wrap: anywhere; }
 .name .el-button, .actions .el-button { margin-left: 0; }
 .scripts :deep(svg), .actions :deep(svg) { margin-right: 5px; vertical-align: middle; }
+.name :deep(svg) { margin-right: 0; }
 .sql-editor, .list { border: 1px solid #e2e5ed; border-radius: 7px; }
 .list { padding: 5px; overflow: auto; }
 .list button { display: block; width: 100%; border: 0; border-radius: 5px; text-align: left; padding: 10px; color: var(--text); background: transparent; cursor: pointer; }

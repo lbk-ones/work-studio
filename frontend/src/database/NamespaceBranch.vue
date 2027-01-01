@@ -47,13 +47,13 @@ const activate = () => { if (props.node.owner && !placeholder.value) emit('activ
         <component :is="group ? (open ? FolderOpen : Folder) : icons[node.kind] || Layers3" :size="14" />
         <span class="truncate">{{ name }}</span><small v-if="!group && !node.picker">{{ node.kind }}</small>
       </button>
-      <ScopePicker v-if="node.picker" multiple :model-value="node.picker.names" label="数据库"
+      <ScopePicker v-if="node.picker" browser multiple :model-value="node.picker.names" label="数据库"
         :action="node.picker.field === 'catalog' ? 'catalogs' : 'schemas'"
         :catalog="node.picker.field === 'schema' ? node.picker.parent.catalog : undefined"
         :schema="node.picker.field === 'catalog' ? node.picker.parent.schema || undefined : undefined"
         :request="request" :revision="revision" :disabled="disabled"
         @update:model-value="emit('databases', $event, node.picker.parent)" />
-      <ScopePicker v-else-if="node.childPicker && node.owner" :model-value="node.name ? [node.name] : []"
+      <ScopePicker v-else-if="node.childPicker && node.owner" browser :model-value="node.name ? [node.name] : []"
         :action="node.childPicker.field === 'catalog' ? 'catalogs' : 'schemas'" :label="label"
         :catalog="node.childPicker.field === 'schema' ? node.owner.catalog : undefined" :request="request"
         :revision="revision" :disabled="disabled" @update:model-value="emit('choose', node.owner, node.childPicker.index, $event[0] || '')" />
@@ -73,16 +73,17 @@ const activate = () => { if (props.node.owner && !placeholder.value) emit('activ
 
 <style scoped>
 .namespace-row.current { background: #f1f0fd; }
-.placeholder, .empty { padding: 6px 5px; color: var(--muted); font-size: 11px; }
+.placeholder, .empty { padding: 6px 5px; color: var(--muted); font-size: var(--object-caption-size, 11px); }
 .placeholder { flex: 1; }
 .namespace-row, .namespace-node { display: flex; align-items: center; }
 .namespace-row { border-radius: 5px; }
 .namespace-row:hover { background: #eff1f9; }
-.namespace-node { flex: 1; min-width: 0; height: 29px; gap: 6px; padding: 0 4px 0 5px; color: #393f59;
+.namespace-node { flex: 1; min-width: 0; min-height: max(29px, 1.65em); gap: 6px; padding: 0 4px 0 5px; color: #393f59;
   border: 0; background: transparent; cursor: pointer; text-align: left; }
 .namespace-node svg { flex: none; color: #5073a2; }
 .namespace-node .caret { color: #7c86a2; }
 .namespace-node[aria-expanded=true] .caret { transform: rotate(90deg); }
-.namespace-node small { color: var(--muted); font-size: 10px; letter-spacing: .03em; }
+.namespace-node small { color: var(--muted); font-size: max(10px, .83em); letter-spacing: .03em;
+  max-width: 45%; overflow: hidden; text-overflow: ellipsis; }
 .namespace-children { margin-left: 11px; padding-left: 2px; border-left: 1px solid #e2e6f0; }
 </style>

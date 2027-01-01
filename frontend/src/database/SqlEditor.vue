@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, ref, watch, nextTick } from 'vue'
+import { inject, onActivated, onBeforeUnmount, onMounted, ref, watch, nextTick } from 'vue'
 import { assistantSelection } from './assistantSelection'
 import { acceptCompletion, autocompletion, closeBrackets, closeBracketsKeymap, completionKeymap, snippetCompletion, startCompletion, type CompletionContext } from '@codemirror/autocomplete'
 import { defaultKeymap, historyKeymap, indentWithTab } from '@codemirror/commands'
@@ -15,6 +15,7 @@ import ResizeHandle from './ResizeHandle.vue'
 import SqlEditorHints from './SqlEditorHints.vue'
 import { sqlCharacterAt, useSqlHover } from './sqlHover'
 import { sqlFontSize, zoomSqlFont } from './sqlFont'
+import { editorFont, syncEditorFont } from './sqlEditorFont'
 import { clearScript, duplicateLine, lineBelow, mirrorEdits, primaryHistory, sharedHistory } from './sqlSplit'
 import { sqlStatementSelection } from './sqlSelection'
 import { showSQLExecution, sqlExecutionMarks } from './sqlExecutionMarks'
@@ -278,7 +279,8 @@ function foldIcon(open: boolean) {
 }
 function createState(doc: string | EditorState['doc'], peer = false) {
   const extensions: Extension[] = [
-    phrases, sqlMouse, native ? [] : EditorView.mouseSelectionStyle.of((view, event) => sqlStatementSelection(view, event, language)),
+    phrases, sqlMouse, editorFont(sqlFontSize.value),
+    native ? [] : EditorView.mouseSelectionStyle.of((view, event) => sqlStatementSelection(view, event, language)),
     lineNumbers(), canMark ? sqlExecutionMarks : [], foldGutter({ markerDOM: foldIcon }),
     drawSelection(), bracketMatching(), rectangularSelection(),
     syntax, sqlHighlight, search({ top: true }),
@@ -393,11 +395,18 @@ function focus() {
   view?.requestMeasure()
   view?.focus()
 }
-watch(sqlFontSize, () => {
+// Inactive connections remain mounted. Reconfigure them once on return,
+// instead of invalidating every hidden CodeMirror view for each wheel step.
+const databaseVisible = inject('databaseVisible', ref(true))
+function syncFont() {
+  if (!databaseVisible.value || !view || !primary.dom.isConnected) return
   clearHover()
-  primary.requestMeasure()
-  secondary?.requestMeasure()
-}, { flush: 'post' })
+  syncEditorFont(primary, sqlFontSize.value)
+  if (secondary) syncEditorFont(secondary, sqlFontSize.value)
+}
+// Restored tab snapshots can still carry the theme used before zooming.
+watch([sqlFontSize, databaseVisible, () => props.doc], syncFont, { flush: 'post' })
+onActivated(syncFont)
 onBeforeUnmount(() => { secondary?.destroy(); primary?.destroy(); view = undefined })
 defineExpose({ run, insert, insertQuery, selected, selectionOnly, format, cleanup, clear, find, focus })
 </script>
@@ -453,8 +462,8 @@ defineExpose({ run, insert, insertQuery, selected, selectionOnly, format, cleanu
 .sql-hover-tip p { margin: 7px 0 0; padding-top: 6px; border-top: 1px solid #eceef6; -webkit-line-clamp: 3; }
 .sql-hover-tip small { display: block; margin-top: 5px; color: var(--accent); }
 .sql-editor :deep(.cm-editor) { height: 100%; outline: none; }
-.sql-editor :deep(.cm-scroller) { font: var(--sql-font-size)/1.72 "Cascadia Mono", "SF Mono", Consolas, monospace; }
-.sql-editor :deep(.cm-content) { padding-block: 10px; }
+.sql-editor :deep(.cm-scroller) { line-height: 1.72; font-family: "Cascadia Mono", "SF Mono", Consolas, monospace; }
+.sql-editor :deep(.cm-content) { padding-block: 0 10px; }
 .sql-editor :deep(.cm-line) { padding-inline: 12px; }
 .sql-editor :deep(.cm-gutters) { background: #fafbfe; color: #8790a7; border-right: 1px solid #eceef5; }
 .sql-editor.can-mark :deep(.cm-lineNumbers .cm-gutterElement) { position: relative; padding-left: 1.66em; }
@@ -492,15 +501,15 @@ defineExpose({ run, insert, insertQuery, selected, selectionOnly, format, cleanu
 }
 .sql-editor :deep(.cm-panels) { background: #f8f9fd; border-color: #e5e7f2; max-height: 75%; }
 .sql-editor :deep(.cm-panel.cm-search) {
-  display: grid; grid-template-columns: minmax(116px, 300px) repeat(3, max-content) 1fr;
-  gap: 6px; align-items: center; padding: 9px 40px 9px 12px; overflow-x: auto;
+  display: grid; grid-template-columns: minmax(88px, 300px) repeat(3, max-content) 1fr;
+  gap: 4px; align-items: center; padding: 6px 34px 6px 8px; overflow-x: auto;
   color: #4c5470; background: #f8f9fd; font: 12px/1.4 Inter, "Segoe UI", "Microsoft YaHei", sans-serif;
 }
 .sql-editor :deep(.cm-panel.cm-search br) { display: none; }
 .sql-editor :deep(.cm-panel.cm-search :is(input,button,label)) { margin: 0; font: inherit; }
 .sql-editor :deep(.cm-panel.cm-search :is(.cm-textfield,button)) {
-  box-sizing: border-box; height: 27px; border: 1px solid #dcdfee; background: white;
-  border-radius: 6px; color: #4c5470; padding: 0 9px; white-space: nowrap; cursor: pointer;
+  box-sizing: border-box; height: 24px; border: 1px solid #dcdfee; background: white;
+  border-radius: 5px; color: #4c5470; padding: 0 6px; white-space: nowrap; cursor: pointer;
 }
 .sql-editor :deep(.cm-panel.cm-search input.cm-textfield) { width: 100%; min-width: 0; cursor: text; color: var(--text); }
 .sql-editor :deep(.cm-panel.cm-search input.cm-textfield:focus) {
@@ -510,8 +519,8 @@ defineExpose({ run, insert, insertQuery, selected, selectionOnly, format, cleanu
 .sql-editor :deep(.cm-panel.cm-search button[name=replace]) { grid-area: 2 / 2; }
 .sql-editor :deep(.cm-panel.cm-search button[name=replaceAll]) { grid-area: 2 / 3 / 3 / 5; }
 .sql-editor :deep(.cm-panel.cm-search button[name=close]) {
-  position: absolute; top: 9px; right: 9px; padding: 0; width: 25px;
-  font-size: 18px; border-color: transparent; background: transparent;
+  position: absolute; top: 6px; right: 6px; padding: 0; width: 24px;
+  font-size: 16px; border-color: transparent; background: transparent;
 }
 .sql-editor :deep(.cm-panel.cm-search button:hover) { color: var(--accent-dark); background: #eeebff; border-color: #d6d1fa; }
 .sql-editor :deep(.cm-panel.cm-search label) { display: inline-flex; width: max-content; align-items: center; gap: 4px; cursor: pointer; }
@@ -519,4 +528,9 @@ defineExpose({ run, insert, insertQuery, selected, selectionOnly, format, cleanu
 .sql-editor :deep(.cm-panel.cm-search label:nth-of-type(2)) { grid-area: 3 / 1; margin-left: 92px; }
 .sql-editor :deep(.cm-panel.cm-search label:nth-of-type(3)) { grid-area: 3 / 1 / 4 / 4; margin-left: 155px; }
 .sql-editor :deep(.cm-panel.cm-search input[type=checkbox]) { margin: 0; accent-color: var(--accent); }
+@container sql-pane (max-width: 300px) {
+  .sql-editor :deep(.cm-panel.cm-search) { display: flex; flex-wrap: wrap; padding-right: 8px; }
+  .sql-editor :deep(.cm-panel.cm-search input[name=search]) { width: calc(100% - 28px); }
+  .sql-editor :deep(.cm-panel.cm-search label:nth-of-type(n)) { margin-left: 0; }
+}
 </style>

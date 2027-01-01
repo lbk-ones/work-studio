@@ -5,9 +5,11 @@ import { BookOpenText, Check, ChevronDown, ChevronLeft, ChevronRight, Database, 
 import { errorText } from '../studio'
 import type { Request, Response } from './api'
 import type { Scope } from './metadata'
+import { browserFontSize } from './sqlFont'
 
 const props = defineProps<{
   modelValue: string[]
+  browser?: boolean
   multiple?: boolean
   action: 'catalogs' | 'schemas' | 'tables'
   selectionLabel?: string
@@ -147,7 +149,8 @@ onBeforeUnmount(cancelPending)
 
 <template>
   <ElPopover v-if="databaseActive" ref="popover" trigger="click" placement="bottom-end" :disabled="disabled"
-    :show-arrow="false" :offset="6" width="min(290px, calc(100vw - 20px))" popper-class="db-scope-popover"
+    :show-arrow="false" :offset="6" width="min(max(290px, var(--db-browser-font-size, 12px) * 10 + 88px), 100vw - 20px)" popper-class="db-scope-popover"
+    :popper-style="browser ? { '--db-browser-font-size': browserFontSize + 'px' } : undefined"
     @before-enter="open" @after-enter="input?.focus()" @before-leave="cancelPending">
     <template #reference>
       <button ref="trigger" type="button" class="scope-trigger" :class="{ 'execution-scope': execution }" :disabled="disabled"
@@ -211,11 +214,11 @@ onBeforeUnmount(cancelPending)
 
 <style scoped>
 .scope-trigger, .scope-panel button { border: 0; background: transparent; display: inline-flex; align-items: center; justify-content: center; }
-.scope-trigger { height: 24px; gap: 4px; padding: 0 6px; border-radius: 6px; flex: none; font-size: 11px;
+.scope-trigger { min-height: max(24px, 1.55em); gap: 4px; padding: 0 6px; border-radius: 6px; flex: none; font-size: var(--object-caption-size, 11px);
   color: var(--accent-dark); background: #f0effd; }
 .scope-trigger:hover, .scope-trigger[aria-expanded=true] { background: #e6e2ff; }
 .scope-trigger[aria-expanded=true] svg:last-child { transform: rotate(180deg); }
-.scope-trigger > span { font-size: 10px; background: #fff; min-width: 16px; padding: 1px 4px; border-radius: 5px; }
+.scope-trigger > span { font-size: max(10px, .91em); background: #fff; min-width: 16px; padding: 1px 4px; border-radius: 5px; }
 .execution-scope { max-width: clamp(92px, 18cqw, 235px); height: 26px; padding: 0 8px; font-size: 12px; }
 .execution-scope small { display: flex; align-items: center; gap: 4px; font-size: 11px; min-width: 0; max-width: 44%; color: #736ca0; }
 .execution-scope b { font-weight: 550; }
@@ -227,20 +230,22 @@ onBeforeUnmount(cancelPending)
 .scope-trigger:disabled, .scope-panel button:disabled { cursor: default; opacity: .5; }
 :global(.ep-popover.ep-popper.db-scope-popover) { padding: 0; border: 1px solid var(--line); border-radius: 11px;
   box-shadow: 0 8px 30px #2023421c, 0 2px 6px #2023420a; overflow: hidden; }
-.scope-panel { background: white; color: var(--text); font-size: 12px; padding: 12px 0 0; line-height: 1.45; }
+.scope-panel { background: white; color: var(--text); font-size: var(--db-browser-font-size, 12px); padding: 12px 0 0; line-height: 1.45;
+  max-height: calc(100dvh - 24px); overflow: auto; }
 .scope-panel button { color: inherit; border-radius: 6px; padding: 5px; gap: 7px; }
 .scope-panel button:hover:not(:disabled) { background: #f3f4fa; }
 .scope-panel .scope-parent { display: flex; margin: 0 11px 7px; width: calc(100% - 22px); background: #f5f4ff; color: var(--accent-dark); }
 .scope-parent span { flex: 1; text-align: left; }
 header, footer, .scope-status, .scope-controls, .scope-search { display: flex; align-items: center; gap: 6px; }
 header, .scope-controls { justify-content: space-between; padding: 0 13px 8px; }
-header strong { font-size: 13px; }
-header small, .scope-controls, .scope-status { color: var(--muted); font-size: 11px; }
-.scope-search { margin: 0 11px 6px; border: 1px solid #daddeb; border-radius: 6px; padding: 0 8px; height: 30px; color: #8187a2; }
+header, footer { flex-wrap: wrap; }
+header strong { font-size: calc(1em + 1px); }
+header small, .scope-controls, .scope-status { color: var(--muted); font-size: max(10px, 1em - 1px); }
+.scope-search { margin: 0 11px 6px; border: 1px solid #daddeb; border-radius: 6px; padding: 0 8px; min-height: max(30px, 1.65em); color: #8187a2; }
 .scope-search:focus-within { border-color: #9386e8; box-shadow: 0 0 0 2px #6f5fdb12; }
 .scope-search input { flex: 1; min-width: 0; outline: none; background: transparent; padding: 0; border: none; color: var(--text); }
 .scope-options { padding: 0 6px 6px; overflow-y: auto; max-height: min(252px, 44vh); scrollbar-width: thin; }
-.scope-panel .scope-option { padding: 0 9px; display: flex; justify-content: start; width: 100%; height: 30px; text-align: left; margin: 2px 0; }
+.scope-panel .scope-option { padding: 0 9px; display: flex; justify-content: start; width: 100%; min-height: max(30px, 1.65em); text-align: left; margin: 2px 0; }
 .scope-option .truncate { flex: 1; }
 .scope-option[aria-pressed=true] { background: #f0eefe; color: var(--accent-dark); font-weight: 550; }
 .scope-check { display: grid; place-items: center; width: 14px; height: 14px; border: 1px solid #c6cbdb; border-radius: 4px; }
